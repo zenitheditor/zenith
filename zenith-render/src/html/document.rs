@@ -137,9 +137,9 @@ pub fn render_html_deck(
 
     out.push_str("<script id=\"zen-deck-meta\" type=\"application/json\">");
     out.push_str(&meta);
-    out.push_str("</script>\n<script>\n");
+    out.push_str("</script>\n<script>");
     out.push_str(PRESENTER_JS);
-    out.push_str("\n</script>\n</body>\n</html>\n");
+    out.push_str("</script>\n</body>\n</html>\n");
 
     Ok(out.into_bytes())
 }

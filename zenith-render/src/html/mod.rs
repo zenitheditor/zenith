@@ -9,3 +9,4 @@ mod document;
 mod runtime;
 
 pub use document::{HtmlDeckOptions, HtmlSlide, render_html_deck};
+pub use runtime::PRESENTER_JS as PRESENTER_SCRIPT;

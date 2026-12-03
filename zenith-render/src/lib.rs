@@ -24,7 +24,7 @@ mod tiny_skia;
 pub use backend::{RasterBackend, RasterImage};
 pub use compose::composite_over;
 pub use error::RenderError;
-pub use html::{HtmlDeckOptions, HtmlSlide, render_html_deck};
+pub use html::{HtmlDeckOptions, HtmlSlide, PRESENTER_SCRIPT, render_html_deck};
 pub use intrinsic::{asset_intrinsic_size, asset_intrinsic_sizes};
 pub use pdf::{
     PdfExportOptions, PdfOptions, PdfOutput, PdfRasterizationReason, PdfRasterizedRegion,

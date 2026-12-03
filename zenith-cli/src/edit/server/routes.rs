@@ -12,7 +12,7 @@ use std::time::Duration;
 use super::api;
 use super::assets;
 use super::shared::Shared;
-use crate::edit::http::{HttpError, HttpRequest, Method, PAGE_CSP, Response, read_body, read_head};
+use crate::edit::http::{HttpError, HttpRequest, Method, Response, page_csp, read_body, read_head};
 
 /// Time one response write may take.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -121,7 +121,7 @@ fn page(req: &HttpRequest) -> Result<Response, HttpError> {
         response = response.with_header("Cache-Control", "no-cache");
     }
     if asset.content_type.starts_with("text/html") {
-        response = response.with_header("Content-Security-Policy", PAGE_CSP);
+        response = response.with_header("Content-Security-Policy", page_csp());
     }
     Ok(if head { response.for_head() } else { response })
 }

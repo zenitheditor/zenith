@@ -1,18 +1,52 @@
 //! Write one HTTP/1.1 response. Every response closes the connection.
 
 use std::io::Write;
+use std::sync::OnceLock;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::HttpError;
 
-/// The Content-Security-Policy of HTML pages: same-origin scripts, styles,
-/// and requests. Images may also be `blob:` and `data:` URLs. The page
-/// served by `zenith edit` starts no worker, so workers fall under
-/// `default-src 'self'`.
-pub(crate) const PAGE_CSP: &str = "default-src 'self'; img-src 'self' blob: data:; \
-style-src 'self' 'unsafe-inline'; connect-src 'self'; \
-object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+/// The Content-Security-Policy of HTML pages: same-origin scripts plus the
+/// exact SHA-256 hash of Zenith's embedded presenter runtime (so the sandboxed
+/// Present Mode `srcdoc` iframe executes without `'unsafe-inline'`), styles,
+/// and requests. Images may also be `blob:` and `data:` URLs. The page served
+/// by `zenith edit` starts no worker, so workers fall under `default-src 'self'`.
+pub(crate) fn page_csp() -> &'static str {
+    static CSP: OnceLock<String> = OnceLock::new();
+    CSP.get_or_init(|| {
+        let digest = Sha256::digest(zenith_render::PRESENTER_SCRIPT.as_bytes());
+        let hash = encode_base64(&digest);
+        format!(
+            "default-src 'self'; script-src 'self' 'sha256-{hash}'; \
+img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; \
+object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        )
+    })
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk.first().copied().unwrap_or(0));
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        let idx = |shift: u32| -> char {
+            TABLE
+                .get(((triple >> shift) & 0x3f) as usize)
+                .copied()
+                .map_or('=', char::from)
+        };
+        out.push(idx(18));
+        out.push(idx(12));
+        out.push(if chunk.len() > 1 { idx(6) } else { '=' });
+        out.push(if chunk.len() > 2 { idx(0) } else { '=' });
+    }
+    out
+}
 
 /// One response: status, extra headers, body.
 #[derive(Debug, Clone)]
@@ -158,7 +192,9 @@ mod tests {
 
     #[test]
     fn the_page_policy_allows_no_blob_workers() {
-        assert!(!PAGE_CSP.contains("worker-src"));
-        assert!(PAGE_CSP.contains("default-src 'self'"));
+        let csp = page_csp();
+        assert!(!csp.contains("worker-src"));
+        assert!(csp.contains("default-src 'self'"));
+        assert!(csp.contains("script-src 'self' 'sha256-"));
     }
 }

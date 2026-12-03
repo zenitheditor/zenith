@@ -27,7 +27,7 @@ body.show-notes #zen-notes-drawer{display:block}
 @media (prefers-reduced-motion:reduce){*{animation-duration:0.001ms!important;transition-duration:0.001ms!important}}"#;
 
 /// Zero-dependency vanilla JS presenter controller.
-pub(super) const PRESENTER_JS: &str = r#"(function(){
+pub const PRESENTER_JS: &str = r#"(function(){
   const slides = Array.from(document.querySelectorAll('.zen-slide'));
   const total = slides.length;
   if (!total) return;
@@ -38,7 +38,10 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   const motions = Array.isArray(meta.motion) ? meta.motion : [];
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const supportsLinear = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('animation-timing-function', 'linear(0, 1)');
-  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('zenith-presenter') : null;
+  let channel = null;
+  try {
+    if (typeof BroadcastChannel === 'function') channel = new BroadcastChannel('zenith-presenter');
+  } catch (_) { channel = null; }
   let index = 0;
   let step = 0;
   let timer = null;
@@ -549,7 +552,9 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     applyStepState(slides[index], m, step, animateStep);
     if (slideChanged) runSlideTransition(slides[index], m, dir, prevIndex);
     const nextHash = ms > 0 ? ('#p' + (index + 1) + '/s' + step) : ('#p' + (index + 1));
-    if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+    if (location.hash !== nextHash) {
+      try { history.replaceState(null, '', nextHash); } catch (_) {}
+    }
     if (broadcast && channel) channel.postMessage({ type: 'goto', index: index, step: step });
     scheduleAutoAdvance();
   }

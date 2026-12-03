@@ -11,7 +11,7 @@ mod request;
 mod response;
 
 pub(crate) use request::{HttpRequest, Limits, Method, read_body, read_head};
-pub(crate) use response::{PAGE_CSP, Response, reason};
+pub(crate) use response::{Response, page_csp, reason};
 
 /// An HTTP-level error: status, stable code, and a message naming the next
 /// action.
