@@ -25,6 +25,8 @@ zenith-editor = { workspace = true }
 # The faces the CLI and `zenith edit` bundle.
 zenith-core = { workspace = true, features = ["bundled-fonts-extended"] }
 serde_json = "1"
+
+[dev-dependencies]
 fluxbench = "0.2.0"
 
 [[bench]]
