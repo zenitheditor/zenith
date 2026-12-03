@@ -25,13 +25,15 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         && args.png.is_none()
         && args.svg.is_none()
         && args.html.is_none()
+        && args.frames.is_none()
+        && args.pipe_ffmpeg.is_none()
         && args.all_pages_svg.is_none()
         && args.pdf.is_none()
         && args.all_pages.is_none()
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
+            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --frames <DIR>, --pipe-ffmpeg <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
         )
         .emit(json);
     }
@@ -41,13 +43,19 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     };
     if scale.is_some()
         && args.png.is_none()
+        && args.frames.is_none()
+        && args.pipe_ffmpeg.is_none()
         && args.all_pages.is_none()
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: --scale applies only to PNG outputs; add --png <OUT>, --all-pages <DIR>, or --contact-sheet <OUT>",
+            "error: --scale applies only to PNG outputs; add --png <OUT>, --frames <DIR>, --pipe-ffmpeg <OUT>, --all-pages <DIR>, or --contact-sheet <OUT>",
         )
         .emit(json);
+    }
+    if args.fps.is_some() && args.frames.is_none() && args.pipe_ffmpeg.is_none() {
+        return CliError::usage("error: --fps requires --frames <DIR> or --pipe-ffmpeg <OUT>")
+            .emit(json);
     }
     if args.colorspace.is_some() && args.pdf.is_none() {
         return CliError::usage("error: --colorspace requires --pdf <OUT>").emit(json);
@@ -395,6 +403,46 @@ impl RenderRun<'_> {
                 &artifact.import_files,
                 "HTML",
             )?;
+        }
+        if args.frames.is_some() || args.pipe_ffmpeg.is_some() {
+            let fps = args.fps.unwrap_or(30);
+            let render_opts = RenderOptions::new(self.flags)
+                .with_scale(self.output_scale())
+                .with_locked(args.locked)
+                .with_construction_overlay(args.construction_overlay)
+                .with_data(self.data);
+            let summary = super::frames::stream_frames_output(
+                self.src,
+                dir,
+                args.page,
+                render_opts,
+                fps,
+                args.frames.as_deref(),
+                args.pipe_ffmpeg.as_deref(),
+            )?;
+            gate(&summary.diagnostics, &summary.import_files)?;
+            self.diagnostics.extend(summary.diagnostics);
+            self.import_files.extend(&summary.import_files);
+            if !args.json {
+                if let Some(fdir) = &args.frames {
+                    self.messages.push(format!(
+                        "frames written to '{}' ({} frame(s) @ {} fps, {}x{} px)",
+                        fdir.display(),
+                        summary.emitted_frames,
+                        summary.fps,
+                        summary.width,
+                        summary.height
+                    ));
+                }
+                if let Some(mp4) = &args.pipe_ffmpeg {
+                    self.messages.push(format!(
+                        "video encoded to '{}' ({} frame(s) @ {} fps)",
+                        mp4.display(),
+                        summary.emitted_frames,
+                        summary.fps
+                    ));
+                }
+            }
         }
         if let Some(out_dir) = &args.all_pages {
             self.render_pages(out_dir)?;

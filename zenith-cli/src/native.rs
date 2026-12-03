@@ -181,26 +181,43 @@ impl LocalFontSource for NativeLocalFonts {
     }
 }
 
-/// Runs page jobs on a scoped pool of `min(available_parallelism, 8, count)`
-/// threads. One thread, or a pool that fails to start, runs them in order on
-/// the calling thread.
+/// Cached rayon thread pool shared across all [`ThreadPoolRunner`] calls so
+/// streaming frame batches never rebuild OS threads per batch.
+static PAGE_POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+
+fn cached_page_pool() -> Option<&'static rayon::ThreadPool> {
+    PAGE_POOL
+        .get_or_init(|| {
+            let threads = std::thread::available_parallelism()
+                .map(std::num::NonZeroUsize::get)
+                .unwrap_or(1)
+                .min(MAX_PAGE_THREADS);
+            if threads <= 1 {
+                return None;
+            }
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
+/// Runs page jobs on a cached pool of `min(available_parallelism, 8)` threads.
+/// One job, one thread, or a pool that fails to start runs in order on the
+/// calling thread.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ThreadPoolRunner;
 
 impl PageRunner for ThreadPoolRunner {
     fn run(&self, count: usize, job: &(dyn Fn(usize) + Sync)) {
-        let threads = std::thread::available_parallelism()
-            .map(std::num::NonZeroUsize::get)
-            .unwrap_or(1)
-            .min(MAX_PAGE_THREADS)
-            .min(count);
-        if threads <= 1 {
+        if count <= 1 {
             (0..count).for_each(job);
             return;
         }
-        match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
-            Ok(pool) => pool.install(|| (0..count).into_par_iter().for_each(job)),
-            Err(_) => (0..count).for_each(job),
+        match cached_page_pool() {
+            Some(pool) => pool.install(|| (0..count).into_par_iter().for_each(job)),
+            None => (0..count).for_each(job),
         }
     }
 }

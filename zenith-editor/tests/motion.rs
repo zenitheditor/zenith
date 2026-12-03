@@ -72,4 +72,27 @@ fn editor_motion_inspect_and_html_pdf_steps_export() {
     assert_eq!(pdf_val["format"], "pdf_steps");
     assert_eq!(pdf_val["mime"], "application/pdf");
     assert!(pdf_val["bytes"].as_u64().unwrap() > 100);
+
+    let prev0 = execute(
+        &env,
+        pdf_out.session,
+        &Request::new("motion.preview_at", json!({ "step": 0, "scale": 0.25 })),
+    );
+    let p0 = prev0.result.expect("preview_at step 0 ok");
+    assert_eq!(p0["format"], "png");
+    assert_eq!(p0["step"], 0);
+    assert_eq!(p0["width"], 320);
+    assert_eq!(p0["height"], 180);
+
+    let prev1 = execute(
+        &env,
+        prev0.session,
+        &Request::new("motion.preview_at", json!({ "step": 1, "scale": 0.25 })),
+    );
+    let p1 = prev1.result.expect("preview_at step 1 ok");
+    assert_eq!(p1["step"], 1);
+    assert_ne!(
+        p0["base64"], p1["base64"],
+        "step 0 (hidden entrance) and step 1 (visible card) must render distinct PNGs"
+    );
 }

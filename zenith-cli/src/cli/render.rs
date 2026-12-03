@@ -261,6 +261,18 @@ pub struct RenderArgs {
     #[arg(long, value_name = "OUT")]
     pub html: Option<PathBuf>,
 
+    /// Stream a deterministic PNG frame sequence (`frame_000001.png` + `manifest.json`) into this directory.
+    #[arg(long, value_name = "DIR")]
+    pub frames: Option<PathBuf>,
+
+    /// Frames per second for `--frames` and `--pipe-ffmpeg` (default: 30).
+    #[arg(long, value_name = "FPS")]
+    pub fps: Option<u32>,
+
+    /// Stream deterministic PNG frames directly into user-installed `ffmpeg` to encode an MP4 video.
+    #[arg(long, value_name = "OUT")]
+    pub pipe_ffmpeg: Option<PathBuf>,
+
     /// Write a vector PDF (with print boxes + DeviceRGB/DeviceCMYK) to this path.
     #[arg(long, value_name = "OUT")]
     pub pdf: Option<PathBuf>,

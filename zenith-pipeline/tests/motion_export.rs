@@ -1,5 +1,9 @@
-use zenith_pipeline::io::{MemFs, NoConfig};
-use zenith_pipeline::render::{RenderOptions, render_html, render_pdf_pages};
+use std::ops::ControlFlow;
+
+use zenith_pipeline::io::{MemFs, NoConfig, PageRunner};
+use zenith_pipeline::render::{
+    FramesOptions, RenderOptions, render_frames, render_html, render_pdf_pages,
+};
 use zenith_pipeline::{Host, PolicyFlags};
 
 const MOTION_DECK: &str = r##"zenith version=1 {
@@ -180,4 +184,97 @@ fn html_export_emits_phase4_camera_draw_follow_code_lines_and_geometry_morph() {
         html.contains("function runGeometryMorph"),
         "missing GeometryMorph rAF runtime"
     );
+}
+
+struct MultiThreadTestRunner;
+
+impl PageRunner for MultiThreadTestRunner {
+    fn run(&self, count: usize, job: &(dyn Fn(usize) + Sync)) {
+        std::thread::scope(|s| {
+            let chunk = count.div_ceil(4).max(1);
+            for start in (0..count).step_by(chunk) {
+                let end = (start + chunk).min(count);
+                s.spawn(move || {
+                    for i in start..end {
+                        job(i);
+                    }
+                });
+            }
+        });
+    }
+}
+
+#[test]
+fn streaming_frames_are_deterministic_across_threads_and_support_early_cancel() {
+    let fs = MemFs::new();
+    let cfg = NoConfig;
+    let flags = PolicyFlags::default();
+    let frames_opts = FramesOptions {
+        fps: 4,
+        hold_sec: 0.25,
+        batch_size: 4,
+    };
+
+    let host_seq = Host::new(&fs, &cfg);
+    let mut seq_frames: Vec<Vec<u8>> = Vec::new();
+    let seq_summary = render_frames(
+        host_seq,
+        MOTION_DECK,
+        None,
+        Some(1),
+        RenderOptions::new(&flags).with_scale(0.25),
+        frames_opts,
+        &mut |frame| {
+            seq_frames.push(frame.png);
+            ControlFlow::Continue(())
+        },
+    )
+    .expect("sequential render_frames");
+    assert!(!seq_summary.cancelled);
+    assert!(seq_frames.len() >= 4);
+    assert_eq!(seq_summary.width, 320);
+    assert_eq!(seq_summary.height, 180);
+    assert!(seq_summary.manifest_json.contains("zenith-frames-v1"));
+
+    let host_par = Host::new(&fs, &cfg).with_runner(&MultiThreadTestRunner);
+    let mut par_frames: Vec<Vec<u8>> = Vec::new();
+    let par_summary = render_frames(
+        host_par,
+        MOTION_DECK,
+        None,
+        Some(1),
+        RenderOptions::new(&flags).with_scale(0.25),
+        frames_opts,
+        &mut |frame| {
+            par_frames.push(frame.png);
+            ControlFlow::Continue(())
+        },
+    )
+    .expect("parallel render_frames");
+    assert_eq!(seq_summary.emitted_frames, par_summary.emitted_frames);
+    assert_eq!(
+        seq_frames, par_frames,
+        "1-thread and 4-thread PNG frame bytes must be bit-identical"
+    );
+
+    let mut cancelled_count = 0usize;
+    let cancelled_summary = render_frames(
+        host_seq,
+        MOTION_DECK,
+        None,
+        Some(1),
+        RenderOptions::new(&flags).with_scale(0.25),
+        frames_opts,
+        &mut |_| {
+            cancelled_count += 1;
+            if cancelled_count >= 2 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        },
+    )
+    .expect("cancelled render_frames");
+    assert!(cancelled_summary.cancelled);
+    assert_eq!(cancelled_summary.emitted_frames, 2);
 }
