@@ -33,7 +33,7 @@ pub fn overview(json: bool) -> (String, u8) {
         let diag_count = core_schema::diagnostic_codes().len();
         let text = format!(
             "Zenith schema — {node_count} node kinds, {op_count} tx ops, \
-             {token_type_count} token types, 10 non-node surfaces, \
+             {token_type_count} token types, 11 non-node surfaces, \
              {diag_count} diagnostic codes\n\n\
              To write a document, read `zenith schema write` first: a working example, the layout rules, and the common attributes in one page.\n\n\
              Drill in:\n  \
@@ -48,6 +48,7 @@ pub fn overview(json: bool) -> (String, u8) {
              zenith schema asset              # asset declaration attributes\n  \
              zenith schema document           # document root attributes\n  \
              zenith schema ports              # ports block + port entry structure\n  \
+             zenith schema motion             # transitions, build steps, morph, camera, video pacing\n  \
              zenith schema variant            # variants block + override entry structure\n  \
              zenith schema diagnostics        # diagnostic-policy verbs + codes\n  \
              zenith schema brand              # brand-contract block (allowed colors/fonts/weights)\n  \

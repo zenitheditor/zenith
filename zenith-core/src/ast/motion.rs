@@ -10,6 +10,43 @@ use std::collections::BTreeMap;
 use crate::ast::Span;
 use crate::ast::value::format_number;
 
+/// Cue `preset` names the motion compiler recognizes, in documentation order.
+///
+/// Entrance: `fade` .. `write`. Exit: `fade-out`, `scale-out`. Emphasis: `pulse`.
+/// A cue without a preset falls back to `motion-defaults enter`, then `fade`.
+pub const CUE_PRESETS: &[&str] = &[
+    "fade",
+    "fade-up",
+    "fade-down",
+    "fade-left",
+    "fade-right",
+    "scale-in",
+    "pop",
+    "draw",
+    "write",
+    "fade-out",
+    "scale-out",
+    "pulse",
+];
+
+/// Cue `trigger` values. `on-click` is the default.
+pub const CUE_TRIGGERS: &[&str] = &["on-click", "with-prev", "after-prev"];
+
+/// Page `transition kind` values. `fade` is the default.
+pub const TRANSITION_KINDS: &[&str] = &["cut", "fade", "slide", "morph"];
+
+/// Named easing strings accepted wherever an easing literal is allowed.
+pub const NAMED_EASINGS: &[&str] = &[
+    "linear",
+    "ease",
+    "ease-in",
+    "ease-out",
+    "ease-in-out",
+    "snappy",
+    "gentle",
+    "bouncy",
+];
+
 /// Time unit for [`Duration`] values in `.zen` documents.
 ///
 /// Kept separate from spatial [`crate::ast::Unit`] so spatial properties never

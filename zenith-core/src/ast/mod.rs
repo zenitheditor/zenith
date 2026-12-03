@@ -39,8 +39,9 @@ pub use document::{
 pub use kerning::KerningPair;
 pub use library::LibraryDef;
 pub use motion::{
-    CameraKeyframe, Duration, DurationUnit, EasingLiteral, MotionCue, MotionDefaults,
-    MotionDurationRef, MotionEasingRef, NodeMotion, PageMotion, PageTransition,
+    CUE_PRESETS, CUE_TRIGGERS, CameraKeyframe, Duration, DurationUnit, EasingLiteral, MotionCue,
+    MotionDefaults, MotionDurationRef, MotionEasingRef, NAMED_EASINGS, NodeMotion, PageMotion,
+    PageTransition, TRANSITION_KINDS,
 };
 pub use node::{
     Anchor, AnchorEdge, AnchorKind, AnchorRefs, AnchorSiblings, AnchorView, ChartNode, ChartSeries,

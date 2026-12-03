@@ -529,3 +529,74 @@ fn bezier(x1: f64, y1: f64, x2: f64, y2: f64) -> ResolvedEasing {
     CubicBezierEasing::new(x1, y1, x2, y2)
         .map_or(ResolvedEasing::Linear, ResolvedEasing::CubicBezier)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zenith_core::ast::{CUE_PRESETS, CUE_TRIGGERS, NAMED_EASINGS};
+
+    fn bare_cue() -> MotionCue {
+        MotionCue {
+            step: 1,
+            trigger: None,
+            preset: None,
+            delay: None,
+            duration: None,
+            easing: None,
+            tx: None,
+            ty: None,
+            scale: None,
+            rotate: None,
+            opacity: None,
+            follow: None,
+            auto_orient: None,
+            lines: None,
+            series: None,
+            source_span: None,
+        }
+    }
+
+    #[test]
+    fn every_documented_preset_has_a_pose() {
+        let cue = bare_cue();
+        let unknown = pose_for_cue("not-a-preset", &cue);
+        for preset in CUE_PRESETS {
+            assert_ne!(
+                pose_for_cue(preset, &cue),
+                unknown,
+                "preset '{preset}' is listed in CUE_PRESETS but falls through to the custom arm"
+            );
+        }
+    }
+
+    #[test]
+    fn every_documented_named_easing_resolves() {
+        for name in NAMED_EASINGS {
+            let resolved = resolve_named_easing(name);
+            if *name != "ease-out" {
+                assert_ne!(
+                    resolved,
+                    default_ease_out(),
+                    "named easing '{name}' falls through to the default"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_documented_trigger_parses() {
+        assert_eq!(
+            CueTrigger::from_str_opt(Some("on-click")),
+            CueTrigger::OnClick
+        );
+        for trigger in CUE_TRIGGERS {
+            let parsed = CueTrigger::from_str_opt(Some(trigger));
+            let expected = match *trigger {
+                "with-prev" => CueTrigger::WithPrev,
+                "after-prev" => CueTrigger::AfterPrev,
+                _ => CueTrigger::OnClick,
+            };
+            assert_eq!(parsed, expected, "trigger '{trigger}'");
+        }
+    }
+}

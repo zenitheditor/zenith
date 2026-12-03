@@ -1,6 +1,6 @@
 ---
 name: zenith
-description: "Author and modify editable .zen designs with the Zenith CLI. Use for posters, slides, diagrams, charts, brand kits, size variants, and CSV mail-merge. Export PNG, self-contained SVG with outlined text, or PDF with explicit raster fallback reports. Use other tools for photo generation, raster editing, and unrelated coding tasks."
+description: "Author and modify editable .zen designs with the Zenith CLI. Use for posters, slides, diagrams, charts, brand kits, size variants, CSV mail-merge, and animated decks or motion videos (transitions, build steps, morphs). Export PNG, self-contained SVG with outlined text, PDF with explicit raster fallback reports, an offline HTML presenter, PNG frames, or MP4. Use other tools for photo generation, raster editing, live-action footage, and unrelated coding tasks."
 allowed-tools:
   - Bash(zenith:*)
   - Read
@@ -26,6 +26,8 @@ To revise a document:
 2. Run `zenith tx --help` once. It lists the common edits as runnable ops. Run `zenith schema op <name>` for any other op.
 3. Check an edit on page N in the same call: `zenith tx <file> --ops '[...]' --apply --png out.png --page N`. Check many pages with `zenith render --contact-sheet`.
 
+To animate a deck or make a video, run `zenith schema motion` once. It holds the step model, every preset, and which export renders each feature. Read `references/motion.md` for the render and review loop.
+
 When no op covers an edit, edit the `.zen` source with your file-edit tool. Never invent attributes or transaction fields. Never fabricate execution results. Without the CLI, use the installer at https://github.com/zenitheditor/zenith#install.
 
 Read a reference only when a step fails or the task is not covered above:
@@ -35,6 +37,7 @@ Read a reference only when a step fails or the task is not covered above:
 | Tokens, primitives, transactions, pointer edits (`zenith edit`) | `references/authoring-workflow.md` |
 | A brief no starter matches | `references/by-kind.md` |
 | Export, print CMYK, imposition, fallback reports | `references/export.md` |
+| Animation, presenter HTML, frames, MP4 video | `references/motion.md` |
 | Auto-layout, anchors, safe zones | `references/layout.md` |
 | Themes, styles, defaults | `references/themes.md` |
 | Diagnostics, contrast, fonts | `references/diagnostics.md` |

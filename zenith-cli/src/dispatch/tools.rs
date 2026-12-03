@@ -239,6 +239,7 @@ pub(super) fn dispatch_schema(args: SchemaArgs) -> ExitCode {
         Some(cli::SchemaSub::Asset) => commands::schema::asset(json),
         Some(cli::SchemaSub::Document) => commands::schema::document(json),
         Some(cli::SchemaSub::Ports) => commands::schema::ports(json),
+        Some(cli::SchemaSub::Motion) => commands::schema::motion(json),
         Some(cli::SchemaSub::Variant) => commands::schema::variant(json),
         Some(cli::SchemaSub::Diagnostics { filter }) => match filter {
             Some(filter) => commands::schema::diagnostics_matching(json, &filter),

@@ -115,3 +115,93 @@ fn motion_validation_flags_errors_and_choreography_hygiene() {
     assert!(codes.contains(&"motion.high_overshoot_spring"), "{codes:?}");
     assert!(codes.contains(&"motion.unmatched_morph_key"), "{codes:?}");
 }
+
+#[test]
+fn motion_keyword_and_target_typos_are_reported() {
+    let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.fg" type="color" value="#f8fafc"
+  }
+  styles {}
+  document id="doc.typos" {
+    page id="page.one" w=(px)800 h=(px)600 {
+      transition kind="dissolve"
+      motion-defaults enter="fly-in"
+      camera step=1 focus="ghost.node" zoom=1.5
+      rect id="card" x=(px)10 y=(px)10 w=(px)100 h=(px)100 fill=(token)"color.fg" {
+        motion {
+          cue step=1 preset="slide-in" trigger="on-hover" easing="springy"
+          cue step=2 preset="fade-up" follow="card"
+        }
+      }
+    }
+  }
+}
+"##;
+
+    let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+    let report = validate(&doc);
+    let keyword: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "motion.unknown_keyword")
+        .map(|d| d.message.as_str())
+        .collect();
+    for needle in [
+        "transition kind 'dissolve'",
+        "motion-defaults enter 'fly-in'",
+        "cue preset 'slide-in'",
+        "cue trigger 'on-hover'",
+        "easing 'springy'",
+    ] {
+        assert!(
+            keyword.iter().any(|m| m.contains(needle)),
+            "missing '{needle}' in {keyword:?}"
+        );
+    }
+    let targets: Vec<&zenith_core::Diagnostic> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "motion.unknown_target")
+        .collect();
+    assert_eq!(targets.len(), 2, "{targets:?}");
+    assert!(targets.iter().all(|d| d.severity == Severity::Error));
+}
+
+#[test]
+fn documented_motion_keywords_and_on_page_targets_are_clean() {
+    let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.fg" type="color" value="#f8fafc"
+  }
+  styles {}
+  document id="doc.clean" {
+    page id="page.one" w=(px)800 h=(px)600 {
+      transition kind="slide" easing="snappy"
+      motion-defaults enter="pop"
+      camera step=1 focus="card" zoom=1.5
+      path id="track" stroke=(token)"color.fg" {
+        anchor x=(px)10 y=(px)10
+        anchor x=(px)400 y=(px)300
+      }
+      rect id="card" x=(px)10 y=(px)10 w=(px)100 h=(px)100 fill=(token)"color.fg" {
+        motion {
+          cue step=1 preset="write" trigger="after-prev" easing="gentle"
+          cue step=2 follow="track"
+        }
+      }
+    }
+  }
+}
+"##;
+
+    let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+    let report = validate(&doc);
+    let bad: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str())
+        .filter(|c| *c == "motion.unknown_keyword" || *c == "motion.unknown_target")
+        .collect();
+    assert!(bad.is_empty(), "{:?}", report.diagnostics);
+}

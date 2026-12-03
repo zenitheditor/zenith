@@ -24,6 +24,7 @@ mod content;
 mod defaults;
 pub mod enums;
 mod kinds;
+mod motion;
 mod surfaces;
 mod tokens;
 
@@ -34,6 +35,7 @@ pub use attributes::{
 pub use content::{NodeContentDescriptor, node_content};
 pub use defaults::attribute_default;
 pub use kinds::{node_example, node_kinds, node_summary};
+pub use motion::{MotionDescriptor, MotionRow, motion_descriptor, motion_vocabularies};
 pub use surfaces::{
     PortsDescriptor, VariantDescriptor, diagnostic_codes, diagnostics_summary, diagnostics_verbs,
     ports_descriptor, variant_descriptor,

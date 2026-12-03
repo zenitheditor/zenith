@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use zenith_geometry::SpringParams;
 
 use crate::ast::document::Document;
-use crate::ast::motion::{Duration, EasingLiteral, MotionDurationRef, MotionEasingRef};
+use crate::ast::motion::{
+    CUE_PRESETS, CUE_TRIGGERS, Duration, EasingLiteral, MotionDurationRef, MotionEasingRef,
+    NAMED_EASINGS, TRANSITION_KINDS,
+};
 use crate::diagnostics::Diagnostic;
 use crate::tokens::{ResolvedToken, ResolvedValue};
 
@@ -27,11 +30,25 @@ pub(super) fn check_motion(
     for page in &doc.body.pages {
         let mut keys_on_page = BTreeSet::new();
         let mut steps_on_page = BTreeSet::new();
+        let mut ids_on_page = BTreeSet::new();
+        super::passes::collect_local_ids(&page.children, &mut ids_on_page);
+        let mut paths_on_page = BTreeSet::new();
+        collect_path_ids(&page.children, &mut paths_on_page);
 
         if let Some(dur) = &page.motion.auto_advance {
             check_duration_literal(dur, &page.id, "auto-advance", page.source_span, diagnostics);
         }
         if let Some(tr) = &page.motion.transition {
+            check_keyword(
+                Keyword {
+                    field: "transition kind",
+                    value: &tr.kind,
+                    allowed: TRANSITION_KINDS,
+                },
+                &page.id,
+                tr.source_span,
+                diagnostics,
+            );
             if let Some(dur) = &tr.duration {
                 if let MotionDurationRef::Token(id) = dur {
                     referenced_token_ids.insert(id.clone());
@@ -46,6 +63,18 @@ pub(super) fn check_motion(
             }
         }
         if let Some(defaults) = &page.motion.defaults {
+            if let Some(enter) = &defaults.enter {
+                check_keyword(
+                    Keyword {
+                        field: "motion-defaults enter",
+                        value: enter,
+                        allowed: CUE_PRESETS,
+                    },
+                    &page.id,
+                    defaults.source_span,
+                    diagnostics,
+                );
+            }
             if let Some(dur) = &defaults.duration {
                 if let MotionDurationRef::Token(id) = dur {
                     referenced_token_ids.insert(id.clone());
@@ -82,6 +111,18 @@ pub(super) fn check_motion(
                     cam.source_span,
                     Some(page.id.clone()),
                 ));
+            }
+            if let Some(focus) = &cam.focus {
+                check_target(
+                    Target {
+                        field: "camera focus",
+                        node: focus,
+                    },
+                    &ids_on_page,
+                    &page.id,
+                    cam.source_span,
+                    diagnostics,
+                );
             }
             if let Some(dur) = &cam.duration {
                 if let MotionDurationRef::Token(id) = dur {
@@ -136,6 +177,42 @@ pub(super) fn check_motion(
                     ));
                 } else {
                     steps_on_page.insert(cue.step);
+                }
+                if let Some(preset) = &cue.preset {
+                    check_keyword(
+                        Keyword {
+                            field: "cue preset",
+                            value: preset,
+                            allowed: CUE_PRESETS,
+                        },
+                        node_id,
+                        cue.source_span,
+                        diagnostics,
+                    );
+                }
+                if let Some(trigger) = &cue.trigger {
+                    check_keyword(
+                        Keyword {
+                            field: "cue trigger",
+                            value: trigger,
+                            allowed: CUE_TRIGGERS,
+                        },
+                        node_id,
+                        cue.source_span,
+                        diagnostics,
+                    );
+                }
+                if let Some(follow) = &cue.follow {
+                    check_target(
+                        Target {
+                            field: "cue follow",
+                            node: follow,
+                        },
+                        &paths_on_page,
+                        node_id,
+                        cue.source_span,
+                        diagnostics,
+                    );
                 }
                 if let Some(delay) = &cue.delay {
                     if let MotionDurationRef::Token(id) = delay {
@@ -198,6 +275,80 @@ pub(super) fn check_motion(
             }
         }
     }
+}
+
+/// A keyword-valued motion field and the vocabulary it must come from.
+#[derive(Clone, Copy)]
+struct Keyword<'a> {
+    field: &'a str,
+    value: &'a str,
+    allowed: &'a [&'a str],
+}
+
+/// Warn when a motion keyword is outside its vocabulary. The engine falls back
+/// silently at render time, so the typo is otherwise invisible.
+fn check_keyword(
+    keyword: Keyword<'_>,
+    subject: &str,
+    span: Option<crate::ast::Span>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if keyword.allowed.contains(&keyword.value) {
+        return;
+    }
+    diagnostics.push(Diagnostic::warning(
+        "motion.unknown_keyword",
+        format!(
+            "{subject} {} '{}' is not recognized; use one of: {}",
+            keyword.field,
+            keyword.value,
+            keyword.allowed.join(", ")
+        ),
+        span,
+        Some(subject.to_owned()),
+    ));
+}
+
+/// A motion field that names another node on the same page.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    field: &'a str,
+    node: &'a str,
+}
+
+/// Collect the ids of every `path` node in `children`, descending into containers.
+fn collect_path_ids(children: &[crate::ast::node::Node], out: &mut BTreeSet<String>) {
+    for child in children {
+        if let crate::ast::node::Node::Path(path) = child {
+            out.insert(path.id.clone());
+        }
+        if let Some(grandchildren) = child.children() {
+            collect_path_ids(grandchildren, out);
+        }
+    }
+}
+
+/// Error when `camera focus` names a node absent from the page, or `cue follow`
+/// names no `path` node on the page.
+fn check_target(
+    target: Target<'_>,
+    ids_on_page: &BTreeSet<String>,
+    subject: &str,
+    span: Option<crate::ast::Span>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if ids_on_page.contains(target.node) {
+        return;
+    }
+    diagnostics.push(Diagnostic::error(
+        "motion.unknown_target",
+        format!(
+            "{subject} {} references '{}', which is not a matching node on this page",
+            target.field, target.node
+        ),
+        span,
+        Some(subject.to_owned()),
+    ));
 }
 
 fn check_duration_literal(
@@ -322,6 +473,18 @@ fn check_easing_literal(
     span: Option<crate::ast::Span>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    if let EasingLiteral::Named(name) = lit {
+        check_keyword(
+            Keyword {
+                field: "easing",
+                value: name,
+                allowed: NAMED_EASINGS,
+            },
+            subject,
+            span,
+            diagnostics,
+        );
+    }
     if let EasingLiteral::Spring {
         stiffness,
         damping,

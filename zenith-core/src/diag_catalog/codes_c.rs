@@ -706,6 +706,16 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "A motion property references an easing token id that does not exist or has the wrong type.",
     ),
     info(
+        "motion.unknown_keyword",
+        Severity::Warning,
+        "A motion `preset`, `trigger`, transition `kind`, `motion-defaults enter`, or named easing is outside its vocabulary; render falls back silently.",
+    ),
+    info(
+        "motion.unknown_target",
+        Severity::Error,
+        "A `camera focus` names a node that is not on the same page, or a cue `follow` names no `path` node on that page.",
+    ),
+    info(
         "motion.unmatched_morph_key",
         Severity::Warning,
         "A `morph-key` appears on only one page in the document.",
