@@ -14,6 +14,7 @@ mod geometry;
 mod instance_override;
 mod layout;
 mod lock;
+mod motion;
 mod node_props;
 mod path;
 mod pattern;

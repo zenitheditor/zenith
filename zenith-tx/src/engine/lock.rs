@@ -51,7 +51,9 @@ pub(crate) fn op_lock_targets(op: &Op) -> Vec<&str> {
         | Op::SetTextOverflow { node_id: node, .. }
         | Op::SetTextDirection { node, .. }
         | Op::AlignToEdge { node, .. }
-        | Op::DetachPattern { node } => vec![node.as_str()],
+        | Op::DetachPattern { node }
+        | Op::SetNodeMotion { node, .. }
+        | Op::ClearNodeMotion { node } => vec![node.as_str()],
         // Doc-wide mode returns empty (lock handling is inside apply_find_replace_text).
         // Scoped mode: guard the named node.
         Op::FindReplaceText { node, .. } => {
@@ -75,6 +77,8 @@ pub(crate) fn op_lock_targets(op: &Op) -> Vec<&str> {
         | Op::DuplicatePage { .. }
         | Op::Group { .. }
         | Op::Ungroup { .. }
+        | Op::SetPageTransition { .. }
+        | Op::SetPageNotes { .. }
         // Page-structure ops act on `Page` structs, which have no `locked`
         // dimension (locking is a per-`Node` property). There is no node-level
         // lock target to enforce here, so these are exempt (empty).

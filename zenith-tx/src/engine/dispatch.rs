@@ -14,6 +14,10 @@ use super::geometry::{
 };
 use super::instance_override::{OverrideEdit, apply_set_override};
 use super::layout::apply_set_layout;
+use super::motion::{
+    NodeMotionInput, PageTransitionInput, apply_clear_node_motion, apply_set_node_motion,
+    apply_set_page_notes, apply_set_page_transition,
+};
 use super::node_props::{apply_set_node_token, apply_set_span_text};
 use super::path::{
     MakePathSymmetricArgs, MovePathAnchorArgs, MovePathHandleArgs, PathBooleanArgs,
@@ -705,6 +709,66 @@ pub(super) fn apply_op(
         }
         Op::SetLayout(edit) => {
             apply_set_layout(edit, doc, diagnostics, affected);
+        }
+        Op::SetPageTransition {
+            page,
+            kind,
+            duration_ms,
+            duration_token,
+            easing,
+            easing_token,
+        } => {
+            apply_set_page_transition(
+                PageTransitionInput {
+                    page,
+                    kind: kind.as_deref(),
+                    duration_ms: *duration_ms,
+                    duration_token: duration_token.as_deref(),
+                    easing: easing.as_deref(),
+                    easing_token: easing_token.as_deref(),
+                },
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::SetPageNotes { page, notes } => {
+            apply_set_page_notes(page, notes.as_deref(), doc, diagnostics, affected);
+        }
+        Op::SetNodeMotion {
+            node,
+            morph_key,
+            stagger_ms,
+            step,
+            preset,
+            trigger,
+            delay_ms,
+            duration_ms,
+            duration_token,
+            easing,
+            easing_token,
+        } => {
+            apply_set_node_motion(
+                NodeMotionInput {
+                    node,
+                    morph_key: morph_key.as_deref(),
+                    stagger_ms: *stagger_ms,
+                    step: *step,
+                    preset: preset.as_deref(),
+                    trigger: trigger.as_deref(),
+                    delay_ms: *delay_ms,
+                    duration_ms: *duration_ms,
+                    duration_token: duration_token.as_deref(),
+                    easing: easing.as_deref(),
+                    easing_token: easing_token.as_deref(),
+                },
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::ClearNodeMotion { node } => {
+            apply_clear_node_motion(node, doc, diagnostics, affected);
         }
     }
 }

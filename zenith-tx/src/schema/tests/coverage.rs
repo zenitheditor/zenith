@@ -388,6 +388,34 @@ fn op_tag_strings_match_exhaustive_set() {
             node: String::new(),
         },
         Op::SetLayout(Box::default()),
+        Op::SetPageTransition {
+            page: String::new(),
+            kind: None,
+            duration_ms: None,
+            duration_token: None,
+            easing: None,
+            easing_token: None,
+        },
+        Op::SetPageNotes {
+            page: String::new(),
+            notes: None,
+        },
+        Op::SetNodeMotion {
+            node: String::new(),
+            morph_key: None,
+            stagger_ms: None,
+            step: None,
+            preset: None,
+            trigger: None,
+            delay_ms: None,
+            duration_ms: None,
+            duration_token: None,
+            easing: None,
+            easing_token: None,
+        },
+        Op::ClearNodeMotion {
+            node: String::new(),
+        },
     ];
 
     for op in samples {

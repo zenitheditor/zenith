@@ -621,6 +621,46 @@ fn op_fields_names_match_serde_keys() {
                 margin_left: Some(None),
             })),
         ),
+        (
+            "set_page_transition",
+            Op::SetPageTransition {
+                page: "page.1".into(),
+                kind: Some("morph".into()),
+                duration_ms: Some(300.0),
+                duration_token: Some("motion.fast".into()),
+                easing: Some("snappy".into()),
+                easing_token: Some("motion.spring".into()),
+            },
+        ),
+        (
+            "set_page_notes",
+            Op::SetPageNotes {
+                page: "page.1".into(),
+                notes: Some("Hello".into()),
+            },
+        ),
+        (
+            "set_node_motion",
+            Op::SetNodeMotion {
+                node: "card.1".into(),
+                morph_key: Some("hero".into()),
+                stagger_ms: Some(60.0),
+                step: Some(1),
+                preset: Some("fade-up".into()),
+                trigger: Some("on-click".into()),
+                delay_ms: Some(40.0),
+                duration_ms: Some(220.0),
+                duration_token: Some("motion.fast".into()),
+                easing: Some("ease-out".into()),
+                easing_token: Some("motion.spring".into()),
+            },
+        ),
+        (
+            "clear_node_motion",
+            Op::ClearNodeMotion {
+                node: "card.1".into(),
+            },
+        ),
     ];
 
     for (name, op) in samples {

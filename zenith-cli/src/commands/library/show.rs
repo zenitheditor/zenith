@@ -501,6 +501,10 @@ fn op_name(op: &zenith_tx::Op) -> &'static str {
         zenith_tx::Op::RemoveDefault { .. } => "remove_default",
         zenith_tx::Op::DetachPattern { .. } => "detach_pattern",
         zenith_tx::Op::SetLayout(_) => "set_layout",
+        zenith_tx::Op::SetPageTransition { .. } => "set_page_transition",
+        zenith_tx::Op::SetPageNotes { .. } => "set_page_notes",
+        zenith_tx::Op::SetNodeMotion { .. } => "set_node_motion",
+        zenith_tx::Op::ClearNodeMotion { .. } => "clear_node_motion",
     }
 }
 

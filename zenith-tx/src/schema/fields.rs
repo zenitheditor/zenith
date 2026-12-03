@@ -12,6 +12,7 @@ mod group_b;
 mod group_c;
 mod group_d;
 mod group_e;
+mod motion;
 
 /// One JSON field belonging to a transaction op (excluding the `"op"` tag).
 #[derive(Debug, Clone, PartialEq)]
@@ -35,4 +36,5 @@ pub fn op_fields(name: &str) -> Option<&'static [OpFieldSchema]> {
         .or_else(|| group_c::op_fields(name))
         .or_else(|| group_d::op_fields(name))
         .or_else(|| group_e::op_fields(name))
+        .or_else(|| motion::op_fields(name))
 }

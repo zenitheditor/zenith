@@ -237,7 +237,11 @@ fn record_op_scope(op: &Op, scopes: &mut BTreeSet<String>) {
         | Op::SetTextDirection { .. }
         | Op::SetOverride { .. }
         | Op::SetLayout(_)
-        | Op::DetachPattern { .. } => {}
+        | Op::DetachPattern { .. }
+        | Op::SetPageTransition { .. }
+        | Op::SetPageNotes { .. }
+        | Op::SetNodeMotion { .. }
+        | Op::ClearNodeMotion { .. } => {}
     }
 }
 

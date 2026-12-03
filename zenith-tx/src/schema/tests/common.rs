@@ -105,6 +105,10 @@ pub(super) fn op_tag(op: &Op) -> &'static str {
         Op::RemoveDefault { .. } => "remove_default",
         Op::DetachPattern { .. } => "detach_pattern",
         Op::SetLayout(_) => "set_layout",
+        Op::SetPageTransition { .. } => "set_page_transition",
+        Op::SetPageNotes { .. } => "set_page_notes",
+        Op::SetNodeMotion { .. } => "set_node_motion",
+        Op::ClearNodeMotion { .. } => "clear_node_motion",
     }
 }
 
@@ -185,5 +189,9 @@ pub(super) fn all_exhaustive_tags() -> BTreeSet<&'static str> {
         "remove_default",
         "detach_pattern",
         "set_layout",
+        "set_page_transition",
+        "set_page_notes",
+        "set_node_motion",
+        "clear_node_motion",
     ])
 }

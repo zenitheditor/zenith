@@ -912,6 +912,52 @@ pub enum Op {
         /// The stable id of the pattern node to detach into a native group.
         node: String,
     },
+    /// Set or clear a page's transition (`kind: null` clears it).
+    SetPageTransition {
+        page: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        easing: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        easing_token: Option<String>,
+    },
+    /// Set or clear a page's speaker notes (`notes: null` clears them).
+    SetPageNotes {
+        page: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<String>,
+    },
+    /// Upsert a node's inline `motion { ... }` metadata and/or step cue.
+    SetNodeMotion {
+        node: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        morph_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stagger_ms: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delay_ms: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        easing: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        easing_token: Option<String>,
+    },
+    /// Remove all inline motion metadata and cues from a node.
+    ClearNodeMotion { node: String },
 }
 
 fn default_anchor() -> String {

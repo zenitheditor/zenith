@@ -160,6 +160,16 @@ pub fn op_example(name: &str) -> Option<&'static str> {
         }
         "remove_default" => Some(r#"{"op":"remove_default","page":"page.1","kind":"shape"}"#),
         "detach_pattern" => Some(r#"{"op":"detach_pattern","node":"dots"}"#),
+        "set_page_transition" => Some(
+            r#"{"op":"set_page_transition","page":"page.1","kind":"morph","duration_ms":300,"easing":"snappy"}"#,
+        ),
+        "set_page_notes" => {
+            Some(r#"{"op":"set_page_notes","page":"page.1","notes":"Open with the architecture."}"#)
+        }
+        "set_node_motion" => Some(
+            r#"{"op":"set_node_motion","node":"card.1","morph_key":"hero","step":1,"preset":"fade-up","duration_ms":240}"#,
+        ),
+        "clear_node_motion" => Some(r#"{"op":"clear_node_motion","node":"card.1"}"#),
         _ => None,
     }
 }

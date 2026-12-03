@@ -189,6 +189,14 @@ pub fn op_summary(name: &str) -> Option<&'static str> {
         "detach_pattern" => {
             Some("Materialize a pattern node into an editable group of native shapes.")
         }
+        "set_page_transition" => {
+            Some("Set or clear a page's slide transition (kind, duration, easing).")
+        }
+        "set_page_notes" => Some("Set or clear a page's presenter speaker notes."),
+        "set_node_motion" => Some(
+            "Upsert inline motion metadata (morph-key, stagger) and/or a click-step cue on a node.",
+        ),
+        "clear_node_motion" => Some("Remove all inline motion metadata and cues from a node."),
         _ => None,
     }
 }

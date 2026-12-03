@@ -108,7 +108,11 @@ impl Op {
             | Op::SetDefault { .. }
             | Op::RemoveDefault { .. }
             | Op::SetLayout(_)
-            | Op::DetachPattern { .. } => None,
+            | Op::DetachPattern { .. }
+            | Op::SetPageTransition { .. }
+            | Op::SetPageNotes { .. }
+            | Op::SetNodeMotion { .. }
+            | Op::ClearNodeMotion { .. } => None,
         }
     }
 }
