@@ -79,7 +79,8 @@ pub use suggest::{find_suggestion, format_candidate_list, nearest_names};
 pub use tokens::{
     HighlightToken, ResolvedFilter, ResolvedFilterOp, ResolvedGradient, ResolvedMask,
     ResolvedShadow, ResolvedShadowLayer, ResolvedToken, ResolvedValue, SyntaxTheme, TokenKind,
-    TokenResolution, builtin_color, is_supported, resolve_tokens, scan, token_id_for_kind,
+    TokenResolution, builtin_color, is_supported, resolve_tokens, scan, supported_languages,
+    token_id_for_kind,
 };
 pub use util::pattern::{PatternLayout, pattern_positions};
 pub use util::{LineIndex, hash_unit, line_col};

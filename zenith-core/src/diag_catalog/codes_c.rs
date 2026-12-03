@@ -654,6 +654,16 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         Severity::Warning,
         "A `diagnostics { … }` entry names a code the engine does not emit.",
     ),
+    info(
+        "text.collapsed_indent",
+        Severity::Warning,
+        "A plain `text` span indents a line after a newline; text collapses whitespace, so the indent is lost.",
+    ),
+    info(
+        "code.unknown_language",
+        Severity::Warning,
+        "A `code` node names a `language` with no syntax highlighting; every line draws in `fill`.",
+    ),
     // ── Motion & animation validation (emitted by zenith-core/validate/check/motion) ──
     info(
         "motion.duplicate_morph_key",

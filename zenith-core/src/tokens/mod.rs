@@ -3,11 +3,12 @@
 //! This module owns the public resolution API. All logic lives in
 //! `resolve`; this file is declarations and re-exports only.
 
+mod highlight;
 mod resolve;
 mod syntax;
 
+pub use highlight::{is_supported, scan, supported_languages};
 pub use oxidoc_highlight::token::Token as HighlightToken;
-pub use oxidoc_highlight::{is_supported, scan};
 pub use resolve::{
     ResolvedFilter, ResolvedFilterOp, ResolvedGradient, ResolvedMask, ResolvedShadow,
     ResolvedShadowLayer, ResolvedToken, ResolvedValue, TokenResolution, resolve_tokens,

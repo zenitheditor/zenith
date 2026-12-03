@@ -69,6 +69,10 @@ pub fn document_attributes() -> Vec<&'static str> {
 
 // ── Attribute type hints ──────────────────────────────────────────────────────
 
+/// The `code language` row: highlighted names. Others draw in `fill` and warn
+/// `code.unknown_language`. A test keeps every name highlighted.
+const CODE_LANGUAGE_TYPE: &str = "string, highlighted: kdl|zen, rust, javascript|js, typescript|ts, jsx, tsx, python|py, bash|sh, html, css, json, toml, yaml, go, c, cpp, java, kotlin, php, sql, markdown|md, xml|svg, diff (other names draw in `fill`)";
+
 /// Return a concise, agent-readable type hint for the named attribute on the
 /// given node kind.
 ///
@@ -370,8 +374,8 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         // source and the rest are empty continuation boxes. See `zenith schema node text`.
         "chain" => "string (chain id)",
         "tab-leader" | "text-exclusion" | "bullet" => "string",
-        "language" => "string",
-        "syntax-theme" => "string",
+        "language" => CODE_LANGUAGE_TYPE,
+        "syntax-theme" => "enum: dark|light (default dark)",
 
         // ── Data binding (on a `span`) ────────────────────────────────────
         "data-ref" => "string",
@@ -888,5 +892,29 @@ mod tests {
             "enum: absolute|row|column|grid",
             "frame.layout must enumerate the four layout modes",
         );
+    }
+}
+
+#[cfg(test)]
+mod code_language_tests {
+    use super::CODE_LANGUAGE_TYPE;
+
+    #[test]
+    fn every_listed_code_language_is_highlighted() {
+        let list = CODE_LANGUAGE_TYPE
+            .trim_start_matches("string, highlighted: ")
+            .split(" (")
+            .next()
+            .unwrap_or("");
+        for name in list
+            .split([',', '|'])
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            assert!(
+                crate::tokens::is_supported(name),
+                "'{name}' is not highlighted"
+            );
+        }
     }
 }

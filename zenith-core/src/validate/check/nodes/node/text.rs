@@ -283,6 +283,24 @@ pub(in crate::validate::check) fn check_text(
         diagnostics,
     );
 
+    // Plain text wraps by words, so a newline followed by spaces or a tab
+    // loses its indentation. Point at `code`, which keeps it.
+    if t.content_format.as_deref() != Some("markdown")
+        && t.spans
+            .iter()
+            .any(|span| span.text.contains("\n ") || span.text.contains("\n\t"))
+    {
+        diagnostics.push(Diagnostic::warning(
+            "text.collapsed_indent",
+            format!(
+                "text '{}' indents a line after a newline; text collapses whitespace, so the indent is lost. Use a `code` node (`content \"…\"`) for preformatted text",
+                t.id
+            ),
+            t.source_span,
+            Some(t.id.clone()),
+        ));
+    }
+
     // Validate content format value (an unrecognized value is an Error).
     if let Some(fmt) = t.content_format.as_deref()
         && !TEXT_FORMATS.contains(&fmt)

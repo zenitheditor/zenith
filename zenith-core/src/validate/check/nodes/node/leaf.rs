@@ -601,6 +601,23 @@ pub(in crate::validate::check) fn check_code(
         );
     }
 
+    // An unhighlighted language draws every line in the node `fill`, which
+    // reads as missing text on a dark card. Warn and name the valid languages.
+    if let Some(lang) = c.language.as_deref()
+        && !crate::tokens::is_supported(lang)
+    {
+        diagnostics.push(Diagnostic::warning(
+            "code.unknown_language",
+            format!(
+                "code '{}' language '{lang}' has no syntax highlighting; every line draws in `fill`. Highlighted languages: {}",
+                c.id,
+                crate::tokens::supported_languages().join(", ")
+            ),
+            c.source_span,
+            Some(c.id.clone()),
+        ));
+    }
+
     // Visual properties (mirror text).
     check_visual_prop(
         &c.id,
