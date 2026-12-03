@@ -266,6 +266,9 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         }
         "style" => "string",
         "source" => "string",
+        "auto-advance" => "duration literal: (ms)N or (s)N",
+        "loop" => "boolean",
+        "fps" => "positive integer (e.g. 30 or 60)",
 
         // ── Geometry (px literals) ────────────────────────────────────────
         "x" | "y" | "w" | "h" => "px literal or token ref: dimension",

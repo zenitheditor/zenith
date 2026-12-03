@@ -1,0 +1,93 @@
+zenith version=1 {
+  project id="proj.motion-showcase" name="Zenith Motion Showcase"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#0f172a"
+    token id="color.surface" type="color" value="#1e293b"
+    token id="color.accent" type="color" value="#38bdf8"
+    token id="color.mint" type="color" value="#34d399"
+    token id="color.fg" type="color" value="#f8fafc"
+    token id="color.muted" type="color" value="#94a3b8"
+    token id="font.sans" type="fontFamily" value="Noto Sans"
+    token id="font.mono" type="fontFamily" value="Noto Sans Mono"
+    token id="weight.bold" type="fontWeight" value=700
+    token id="weight.semibold" type="fontWeight" value=600
+    token id="size.h1" type="dimension" value=(pt)40
+    token id="size.h2" type="dimension" value=(pt)24
+    token id="size.body" type="dimension" value=(pt)18
+    token id="stroke.thin" type="dimension" value=(px)3
+    token id="radius.card" type="dimension" value=(px)16
+    token id="motion.fast" type="duration" value=(ms)320
+    token id="motion.morph" type="duration" value=(ms)520
+    token id="motion.snappy" type="easing" {
+      spring stiffness=260 damping=24 mass=1
+    }
+    token id="motion.gentle" type="easing" {
+      spring stiffness=160 damping=22 mass=1
+    }
+  }
+  styles {}
+  document id="doc.motion-showcase" {
+    page id="slide.intro" w=(px)1280 h=(px)720 background=(token)"color.bg" {
+      notes "Slide 1: Press Right Arrow to reveal analytical spring builds, Draw, Follow, and code focus."
+      camera step=3 focus="snippet" zoom=1.25 duration=(token)"motion.morph" easing=(token)"motion.gentle"
+      text id="title.main" x=(px)80 y=(px)64 w=(px)1120 h=(px)72 fill=(token)"color.fg" font-family=(token)"font.sans" font-size=(token)"size.h1" font-weight=(token)"weight.bold" {
+        span "Zenith Deterministic Motion"
+      }
+      text id="subtitle.main" x=(px)80 y=(px)140 w=(px)1120 h=(px)60 fill=(token)"color.muted" font-family=(token)"font.sans" font-size=(token)"size.body" {
+        span "Analytical springs, Procrustes morphing, zero-dependency HTML, and multi-core frames"
+      }
+      rect id="card.hero" x=(px)80 y=(px)210 w=(px)480 h=(px)180 radius=(token)"radius.card" fill=(token)"color.surface" {
+        motion morph-key="hero-card" {
+          cue step=1 preset="fade-up" duration=(token)"motion.fast" easing=(token)"motion.snappy"
+        }
+      }
+      path id="shape.a" closed=#true fill=(token)"color.accent" {
+        anchor x=(px)116 y=(px)248
+        anchor x=(px)216 y=(px)248
+        anchor x=(px)216 y=(px)348
+        anchor x=(px)116 y=(px)348
+        motion morph-key="blob" {
+          cue step=1 preset="draw" duration=(token)"motion.fast" easing=(token)"motion.snappy"
+        }
+      }
+      text id="card.label" x=(px)248 y=(px)276 w=(px)280 h=(px)64 fill=(token)"color.fg" font-family=(token)"font.sans" font-size=(token)"size.h2" font-weight=(token)"weight.semibold" {
+        span "Vector + Spring IR"
+        motion {
+          cue step=1 preset="fade" duration=(token)"motion.fast" easing=(token)"motion.snappy"
+        }
+      }
+      path id="track.curve" closed=#false stroke=(token)"color.muted" stroke-width=(token)"stroke.thin" {
+        anchor x=(px)80 y=(px)520
+        anchor x=(px)560 y=(px)520
+      }
+      rect id="dot.runner" x=(px)72 y=(px)512 w=(px)16 h=(px)16 fill=(token)"color.mint" {
+        motion {
+          cue step=2 preset="fade" follow="track.curve" auto-orient=#true duration=(token)"motion.morph" easing=(token)"motion.gentle"
+        }
+      }
+      code id="snippet" x=(px)620 y=(px)210 w=(px)580 h=(px)320 font-family=(token)"font.mono" language="kdl" {
+        content "page id=\"slide.1\" w=(px)1280 h=(px)720 {\n  transition kind=\"morph\" easing=(token)\"motion.snappy\"\n  camera step=3 focus=\"snippet\" zoom=1.25\n}"
+        motion {
+          cue step=3 lines="2-3"
+        }
+      }
+    }
+    page id="slide.morph" w=(px)1280 h=(px)720 background=(token)"color.bg" {
+      transition kind="morph" duration=(token)"motion.morph" easing=(token)"motion.snappy"
+      notes "Slide 2: Cross-page CompiledBox FLIP TransformMorph and Procrustes GeometryMorph."
+      text id="title.morph" x=(px)80 y=(px)64 w=(px)1120 h=(px)72 fill=(token)"color.fg" font-family=(token)"font.sans" font-size=(token)"size.h1" font-weight=(token)"weight.bold" {
+        span "Topology-Preserving Morph"
+      }
+      rect id="card.hero.expanded" x=(px)160 y=(px)190 w=(px)960 h=(px)400 radius=(token)"radius.card" fill=(token)"color.surface" {
+        motion morph-key="hero-card"
+      }
+      path id="shape.b" closed=#true fill=(token)"color.accent" {
+        anchor x=(px)540 y=(px)250
+        anchor x=(px)740 y=(px)290
+        anchor x=(px)690 y=(px)510
+        anchor x=(px)490 y=(px)470
+        motion morph-key="blob"
+      }
+    }
+  }
+}

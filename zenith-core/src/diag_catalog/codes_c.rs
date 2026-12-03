@@ -570,6 +570,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "A transaction op references a token id that is not declared.",
     ),
     info(
+        "tx.unknown_page",
+        Severity::Error,
+        "A transaction op references a page id that is not declared.",
+    ),
+    info(
         "tx.unsupported_closed_path",
         Severity::Error,
         "A transaction path operation does not support closed paths.",
@@ -648,6 +653,62 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "policy.unknown_code",
         Severity::Warning,
         "A `diagnostics { … }` entry names a code the engine does not emit.",
+    ),
+    // ── Motion & animation validation (emitted by zenith-core/validate/check/motion) ──
+    info(
+        "motion.duplicate_morph_key",
+        Severity::Error,
+        "Two nodes on the same page declare the same `morph-key`.",
+    ),
+    info(
+        "motion.excessive_duration",
+        Severity::Warning,
+        "A slide build cue duration exceeds 1500ms, which slows presentation pacing.",
+    ),
+    info(
+        "motion.high_overshoot_spring",
+        Severity::Warning,
+        "An easing spring has damping ratio below 0.35, producing excessive bounce.",
+    ),
+    info(
+        "motion.invalid_camera_zoom",
+        Severity::Error,
+        "A page `camera` keyframe specifies a non-positive or non-finite `zoom`.",
+    ),
+    info(
+        "motion.invalid_spring_params",
+        Severity::Error,
+        "A spring easing specifies non-positive `stiffness`, `damping`, or `mass`.",
+    ),
+    info(
+        "motion.invalid_step_order",
+        Severity::Error,
+        "A motion cue specifies `step=0`; build steps must be >= 1.",
+    ),
+    info(
+        "motion.negative_duration",
+        Severity::Error,
+        "A duration token or motion cue specifies a negative or non-finite duration.",
+    ),
+    info(
+        "motion.too_many_steps",
+        Severity::Warning,
+        "A single page declares more than 8 build steps.",
+    ),
+    info(
+        "motion.unknown_duration_token",
+        Severity::Error,
+        "A motion property references a duration token id that does not exist or has the wrong type.",
+    ),
+    info(
+        "motion.unknown_easing_token",
+        Severity::Error,
+        "A motion property references an easing token id that does not exist or has the wrong type.",
+    ),
+    info(
+        "motion.unmatched_morph_key",
+        Severity::Warning,
+        "A `morph-key` appears on only one page in the document.",
     ),
     info(
         "policy.ineffective_on_error",
