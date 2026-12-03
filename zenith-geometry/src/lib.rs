@@ -14,6 +14,7 @@ pub mod fit;
 pub mod guide;
 pub mod intersection;
 pub mod math;
+pub mod motion;
 pub mod offset;
 pub mod outline;
 pub mod path;
@@ -63,6 +64,10 @@ pub use guide::{ConstructionGuide, modular_guides, polar_guides, ratio_guides};
 pub use intersection::{
     IntersectionPoint, LineIntersection, PolylineIntersection, SegmentIntersection,
     collect_open_polyline_intersections, intersect_lines, intersect_segments,
+};
+pub use motion::{
+    CubicBezierEasing, MotionError, SpringParams, SpringState, bake_css_linear, eval_spring,
+    eval_spring_state, format_css_linear, spring_settling_time,
 };
 pub use offset::{
     OffsetRailJoin, SegmentOffset, join_adjacent_segment_offsets, offset_open_polyline_segments,

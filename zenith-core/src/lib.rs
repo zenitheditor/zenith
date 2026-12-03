@@ -10,6 +10,7 @@
 pub mod asset;
 pub mod ast;
 pub mod color;
+pub mod color_interp;
 pub mod data;
 pub mod defaults;
 pub mod diag_catalog;
@@ -56,6 +57,9 @@ pub use ast::{
 pub use color::{
     BlendMode, Cmyk, Color, GradientPaint, GradientStop, apca_lc, best_text_color, cmyk_to_hex,
     cmyk_to_srgb, contrast_ratio, parse_cmyk, parse_rgb, relative_luminance,
+};
+pub use color_interp::{
+    Oklab, lerp_color_oklab, lerp_gradient_oklab, oklab_to_srgb, solid_as_gradient, srgb_to_oklab,
 };
 pub use data::{DataContext, DataFormat, format_data_value};
 pub use diagnostics::{Diagnostic, DiagnosticExtra, FixHint, Severity};
