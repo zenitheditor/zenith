@@ -640,6 +640,7 @@ fn emit_cell_children(
                 dy: content_y + v_offset,
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
+                motion_shift: ctx.motion_shift,
             };
             let _ = compile_node(
                 &effective_child,
@@ -670,6 +671,7 @@ fn emit_cell_children(
             dy: content_y + dy_align,
             baseline_grid: ctx.baseline_grid,
             page_origin: ctx.page_origin,
+            motion_shift: ctx.motion_shift,
         };
         let _ = compile_node(
             child,

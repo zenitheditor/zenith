@@ -51,7 +51,7 @@ pub(in crate::compile) fn compile_node(
     }
     let node_id = node.id().filter(|id| !id.is_empty());
     let motion_state = node_id
-        .and_then(|id| cx.motion_states.and_then(|map| map.get(id)))
+        .and_then(|id| cx.motion_states.and_then(|frame| frame.states.get(id)))
         .copied();
     if let Some(state) = motion_state
         && !state.visible
@@ -65,6 +65,7 @@ pub(in crate::compile) fn compile_node(
         effective_ctx.opacity *= state.opacity.clamp(0.0, 1.0);
         effective_ctx.dx += state.tx;
         effective_ctx.dy += state.ty;
+        effective_ctx.motion_shift = (ctx.motion_shift.0 + state.tx, ctx.motion_shift.1 + state.ty);
     }
 
     let start = commands.len();
@@ -86,11 +87,21 @@ pub(in crate::compile) fn compile_node(
     if let Some(state) = motion_state
         && ((state.scale - 1.0).abs() > 1.0e-6 || state.rotate_deg.abs() > 1.0e-6)
     {
-        let (pcx, pcy) = node_id
-            .and_then(|id| cx.anchors.get(id))
-            .map_or((effective_ctx.dx, effective_ctx.dy), |&(ax, ay)| {
-                (ax + effective_ctx.dx, ay + effective_ctx.dy)
+        let pivot = node_id
+            .and_then(|id| cx.motion_states.and_then(|frame| frame.pivots.get(id)))
+            .map(|&(px, py)| {
+                (
+                    px + ctx.page_origin.0 + effective_ctx.motion_shift.0,
+                    py + ctx.page_origin.1 + effective_ctx.motion_shift.1,
+                )
             });
+        let (pcx, pcy) = pivot.unwrap_or_else(|| {
+            node_id
+                .and_then(|id| cx.anchors.get(id))
+                .map_or((effective_ctx.dx, effective_ctx.dy), |&(ax, ay)| {
+                    (ax + effective_ctx.dx, ay + effective_ctx.dy)
+                })
+        });
         let (sin_r, cos_r) = zenith_geometry::math::sin_cos(state.rotate_deg.to_radians());
         let a = state.scale * cos_r;
         let b = state.scale * sin_r;

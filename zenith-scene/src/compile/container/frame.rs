@@ -181,6 +181,7 @@ pub(in crate::compile) fn compile_frame(
         // Page baseline grid cascades unchanged so all text shares one grid.
         baseline_grid: ctx.baseline_grid,
         page_origin: ctx.page_origin,
+        motion_shift: ctx.motion_shift,
     };
 
     if effect.is_none() && mask.is_none() {

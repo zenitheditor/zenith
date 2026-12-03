@@ -78,6 +78,17 @@ pub(in crate::compile) struct NodeCtx<'a> {
     pub(in crate::compile) emit_node_groups: bool,
     /// Optional page motion metadata for `BeginNode::motion_key` attribution.
     pub(in crate::compile) page_motion: Option<&'a PageMotion>,
-    /// Optional evaluated per-node motion state for `CompileOptions::motion_step`.
-    pub(in crate::compile) motion_states: Option<&'a BTreeMap<String, NodeMotionState>>,
+    /// Evaluated per-node motion for `CompileOptions::motion_query`, with
+    /// the pivot each node scales and rotates around.
+    pub(in crate::compile) motion_states: Option<&'a MotionFrame<'a>>,
+}
+
+/// One evaluated motion frame of a page.
+#[derive(Debug)]
+pub(in crate::compile) struct MotionFrame<'a> {
+    /// Evaluated motion state by node id.
+    pub(in crate::compile) states: BTreeMap<String, NodeMotionState>,
+    /// Center of each node's static box by id, in page-absolute px. Motion
+    /// scale and rotation pivot here, shifted by the motion translation.
+    pub(in crate::compile) pivots: &'a BTreeMap<String, (f64, f64)>,
 }

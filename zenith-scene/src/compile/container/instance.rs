@@ -107,6 +107,7 @@ pub(in crate::compile) fn compile_instance(
                 dy: 0.0,
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
+                motion_shift: ctx.motion_shift,
             };
             if is_identity_transform(sx, sy, tx, ty) {
                 compile_group(
@@ -293,6 +294,7 @@ fn compile_imported_instance(
                 dy: 0.0,
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
+                motion_shift: ctx.motion_shift,
             };
             if is_identity_transform(sx, sy, tx, ty) {
                 compile_group(

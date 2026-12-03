@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use zenith_core::{Diagnostic, Document, FontProvider, Style};
 use zenith_layout::{FontFaceStore, RustybuzzEngine};
@@ -49,6 +50,9 @@ pub struct PageCompiler<'p, F: ?Sized + FontProvider = dyn FontProvider> {
     pub(super) layout_boxes: Vec<BTreeMap<String, LayoutBox>>,
     /// Per page: layout pass and measure-probe counts.
     pub(super) layout_stats: Vec<LayoutStats>,
+    /// Per page: the static box center of every node, the pivot of motion
+    /// scale and rotation. Filled on the first motion compile of the page.
+    pub(super) motion_pivots: Vec<OnceLock<BTreeMap<String, (f64, f64)>>>,
 }
 
 impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
@@ -146,6 +150,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             page0_diagnostics,
             lowered,
             page_layout_diagnostics,
+            motion_pivots: (0..layout_stats.len()).map(|_| OnceLock::new()).collect(),
             layout_boxes,
             layout_stats,
         }

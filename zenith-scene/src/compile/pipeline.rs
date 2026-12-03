@@ -40,6 +40,9 @@ pub(in crate::compile) struct RenderCtx {
     /// (`(0, 0)` without bleed). Cascades unchanged. Page-space geometry that
     /// skips `dx` / `dy` (the runaround boxes) moves by it into render space.
     pub(super) page_origin: (f64, f64),
+    /// Sum of the motion translations (`tx`, `ty`) of this node's ancestors.
+    /// Moves the static-box motion pivot with the animated content.
+    pub(super) motion_shift: (f64, f64),
 }
 
 impl RenderCtx {
@@ -50,6 +53,7 @@ impl RenderCtx {
             dy: 0.0,
             baseline_grid: None,
             page_origin: (0.0, 0.0),
+            motion_shift: (0.0, 0.0),
         }
     }
 
@@ -64,6 +68,7 @@ impl RenderCtx {
             dy: 0.0,
             baseline_grid: None,
             page_origin: (0.0, 0.0),
+            motion_shift: (0.0, 0.0),
         }
     }
 
@@ -77,6 +82,7 @@ impl RenderCtx {
             dy,
             baseline_grid: None,
             page_origin: (dx, dy),
+            motion_shift: (0.0, 0.0),
         }
     }
 }

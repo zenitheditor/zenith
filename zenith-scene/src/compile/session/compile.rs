@@ -12,7 +12,7 @@ use super::super::backdrop::page_backdrop;
 use super::super::boxes::{BoxRecorder, CompiledBox, Recorded};
 use super::super::container;
 use super::super::crop;
-use super::super::ctx::NodeCtx;
+use super::super::ctx::{MotionFrame, NodeCtx};
 use super::super::dispatch::compile_node;
 use super::super::field::{
     FieldCtx, build_connector_targets, build_node_boxes, build_port_map, compute_live_area,
@@ -99,6 +99,22 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         let (result, recorded) =
             self.compile_page_with(page_index, true, lint, CompileOptions::default());
         (result, recorded.map(|r| r.boxes).unwrap_or_default())
+    }
+
+    /// The static box center of every node on `page_index`, computed once per
+    /// page. Motion scale and rotation pivot on it. Empty for an out-of-range
+    /// index.
+    fn motion_pivots(&self, page_index: usize) -> &BTreeMap<String, (f64, f64)> {
+        static EMPTY: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+        let Some(cell) = self.motion_pivots.get(page_index) else {
+            return &EMPTY;
+        };
+        cell.get_or_init(|| {
+            self.compiled_boxes(page_index)
+                .into_iter()
+                .map(|(id, b)| (id, (b.rect.x + b.rect.w / 2.0, b.rect.y + b.rect.h / 2.0)))
+                .collect()
+        })
     }
 
     /// The boxes of [`PageCompiler::compile_page_with_boxes`] without lint,
@@ -240,7 +256,10 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
                 None
             } else {
                 let plan = zenith_motion::compile_page_motion(page, resolved);
-                Some(zenith_motion::evaluate_plan(&plan, query))
+                Some(MotionFrame {
+                    states: zenith_motion::evaluate_plan(&plan, query),
+                    pivots: self.motion_pivots(page_index),
+                })
             }
         });
 
