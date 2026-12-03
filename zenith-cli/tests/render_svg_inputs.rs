@@ -18,6 +18,7 @@ fn options(flags: &PolicyFlags) -> RenderOptions<'_> {
         icc_profile: None,
         impose: None,
         bleed_px: None,
+        expand_steps: false,
         parsed: None,
     }
 }

@@ -55,6 +55,9 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     if args.print && args.pdf.is_none() {
         return CliError::usage("error: --print requires --pdf <OUT>").emit(json);
     }
+    if args.expand_steps && args.pdf.is_none() {
+        return CliError::usage("error: --expand-steps requires --pdf <OUT>").emit(json);
+    }
     if args.print && args.colorspace == Some(PdfColorspaceArg::Srgb) {
         return CliError::usage("error: --print cannot be combined with --colorspace srgb")
             .emit(json);
@@ -269,6 +272,7 @@ impl RenderRun<'_> {
             icc_profile: self.icc_profile,
             impose: self.impose,
             bleed_px: self.bleed_px,
+            expand_steps: self.args.expand_steps,
             parsed: None,
         }
     }

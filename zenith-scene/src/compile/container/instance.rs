@@ -252,6 +252,8 @@ fn compile_imported_instance(
         image_sizes: cx.image_sizes,
         boxes: cx.boxes,
         emit_node_groups: cx.emit_node_groups,
+        page_motion: cx.page_motion,
+        motion_states: cx.motion_states,
     };
 
     let mut imported_diagnostics: Vec<Diagnostic> = Vec::new();

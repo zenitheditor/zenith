@@ -6,7 +6,7 @@ use zenith_core::{BytesAssetProvider, Diagnostic};
 use zenith_render::{PdfExportOptions, PdfRasterizedRegion, render_pdf_multi_report_with_options};
 use zenith_scene::{DocumentPrep, PageCompiler};
 
-use super::compile::compile_local_for_render;
+use super::compile::{compile_local_for_render, compile_local_for_render_with_options};
 use super::options::RenderOptions;
 use super::scale::check_vector_raster_scale;
 use crate::assets::{
@@ -131,9 +131,42 @@ fn render_pages(
         compiler.document_diagnostics(),
         &policy,
     ));
-    let compiled = map_slice(host.runner, &indices, |&index| {
-        compile_local_for_render(&doc, &compiler, index, opts)
-    });
+    let compiled = if opts.expand_steps {
+        let token_res = zenith_core::resolve_tokens(&doc.tokens);
+        let mut jobs: Vec<(usize, Option<u32>)> = Vec::new();
+        for &index in &indices {
+            let max_step = doc
+                .body
+                .pages
+                .get(index)
+                .filter(|p| !p.motion.nodes.is_empty())
+                .map(|p| zenith_motion::compile_page_motion(p, &token_res.resolved).max_step)
+                .unwrap_or(0);
+            if max_step == 0 {
+                jobs.push((index, None));
+            } else {
+                for step in 0..=max_step {
+                    jobs.push((index, Some(step)));
+                }
+            }
+        }
+        map_slice(host.runner, &jobs, |&(index, motion_step)| {
+            compile_local_for_render_with_options(
+                &doc,
+                &compiler,
+                index,
+                opts,
+                zenith_scene::CompileOptions {
+                    emit_node_groups: false,
+                    motion_step,
+                },
+            )
+        })
+    } else {
+        map_slice(host.runner, &indices, |&index| {
+            compile_local_for_render(&doc, &compiler, index, opts)
+        })
+    };
     let mut scenes = Vec::with_capacity(compiled.len());
     for result in compiled {
         diagnostics.extend(govern_compile_diagnostics(result.diagnostics, &policy));

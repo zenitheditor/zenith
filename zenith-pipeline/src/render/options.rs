@@ -39,6 +39,9 @@ pub struct RenderOptions<'a> {
     /// Optional uniform bleed margin override in px (`--bleed 3mm`).
     /// When `Some(px)`, overrides `page.bleed` for every page during PDF export.
     pub bleed_px: Option<f64>,
+    /// `--expand-steps`: expand each click-step build `0..=max_step` into a
+    /// distinct vector PDF page for handouts and print review.
+    pub expand_steps: bool,
     /// The parse of the source the caller already holds. The render uses it
     /// instead of parsing the source again. It must be the parse of that
     /// source: the output then equals a render without it.
@@ -62,6 +65,7 @@ impl<'a> RenderOptions<'a> {
             icc_profile: None,
             impose: None,
             bleed_px: None,
+            expand_steps: false,
             parsed: None,
         }
     }
@@ -77,6 +81,13 @@ impl<'a> RenderOptions<'a> {
     #[must_use]
     pub fn with_subset(mut self, subset: bool) -> Self {
         self.subset = subset;
+        self
+    }
+
+    /// This options set with `--expand-steps` on or off for PDF handouts.
+    #[must_use]
+    pub fn with_expand_steps(mut self, expand_steps: bool) -> Self {
+        self.expand_steps = expand_steps;
         self
     }
 

@@ -294,6 +294,11 @@ pub struct RenderArgs {
     #[arg(long)]
     pub embed_full_fonts: bool,
 
+    /// Expand each motion build step `0..=max_step` into a distinct vector PDF
+    /// handout page. Requires `--pdf <OUT>`.
+    #[arg(long)]
+    pub expand_steps: bool,
+
     /// 1-based page number to render; for `--pdf`, the default renders all pages.
     ///
     /// Without `--page`, single-output flags (`--scene`/`--png`/`--svg`) render page 1,

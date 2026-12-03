@@ -100,6 +100,8 @@ impl<'a> TableEmitCtx<'a> {
             boxes: self.boxes,
             backdrop: self.backdrop,
             emit_node_groups: false,
+            page_motion: None,
+            motion_states: None,
         }
     }
 }

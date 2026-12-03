@@ -20,6 +20,7 @@ zenith-layout = { workspace = true }
 zenith-scene = { workspace = true }
 zenith-render = { workspace = true }
 zenith-geometry = { workspace = true }
+zenith-motion = { workspace = true }
 zenith-raster = { workspace = true }
 zenith-perception = { workspace = true }
 # The fallback chain manifest. A binary that wants the bytes enables `embed`.

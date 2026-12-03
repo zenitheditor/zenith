@@ -14,8 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use zenith_core::{BlockStyle, FontProvider, ResolvedToken, Style};
+use zenith_core::{BlockStyle, FontProvider, PageMotion, ResolvedToken, Style};
 use zenith_layout::RustybuzzEngine;
+use zenith_motion::NodeMotionState;
 
 use crate::ir::Color;
 
@@ -75,4 +76,8 @@ pub(in crate::compile) struct NodeCtx<'a> {
     /// When `true`, `compile_node` wraps each compiled node in
     /// [`crate::SceneCommand::BeginNode`] / [`crate::SceneCommand::EndNode`].
     pub(in crate::compile) emit_node_groups: bool,
+    /// Optional page motion metadata for `BeginNode::motion_key` attribution.
+    pub(in crate::compile) page_motion: Option<&'a PageMotion>,
+    /// Optional evaluated per-node motion state for `CompileOptions::motion_step`.
+    pub(in crate::compile) motion_states: Option<&'a BTreeMap<String, NodeMotionState>>,
 }

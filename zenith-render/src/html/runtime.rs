@@ -1,4 +1,9 @@
 //! Embedded CSS and vanilla JS presenter runtime for single-file HTML decks.
+//!
+//! Supports deterministic forward/reverse click-step builds, Rust-baked CSS
+//! `linear(...)` spring easing with Safari < 17.2 fallback, ~350-byte JS
+//! analytical spring interruption on rapid clicks, and `CompiledBox` SVG
+//! viewBox FLIP `TransformMorph` transitions.
 
 /// Base stylesheet for aspect-fit slide presentation, overview grid, HUD, and reduced motion.
 pub(super) const PRESENTER_CSS: &str = r#"*,*::before,*::after{box-sizing:border-box}
@@ -19,7 +24,8 @@ body.is-grid .zen-slide svg{max-width:100%;max-height:220px;box-shadow:none}
 body.show-notes #zen-notes-drawer{display:block}
 @media (prefers-reduced-motion:reduce){*{animation-duration:0.001ms!important;transition-duration:0.001ms!important}}"#;
 
-/// Zero-dependency vanilla JS presenter controller.
+/// Zero-dependency vanilla JS presenter controller with deterministic reverse-step,
+/// baked CSS `linear(...)` springs, mid-flight JS spring interruption, and viewBox FLIP Morph.
 pub(super) const PRESENTER_JS: &str = r#"(function(){
   const slides = Array.from(document.querySelectorAll('.zen-slide'));
   const total = slides.length;
@@ -28,18 +34,170 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   const notesEl = document.getElementById('zen-notes-drawer');
   const metaEl = document.getElementById('zen-deck-meta');
   const meta = metaEl ? JSON.parse(metaEl.textContent || '{}') : {};
+  const motions = Array.isArray(meta.motion) ? meta.motion : [];
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const supportsLinear = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('animation-timing-function', 'linear(0, 1)');
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('zenith-presenter') : null;
   let index = 0;
+  let step = 0;
   let timer = null;
+  const activeAnims = new Map();
 
-  function clamp(i) {
+  function slideMotion(i) { return motions[i] || null; }
+  function maxStep(i) { const m = slideMotion(i); return m && typeof m.max_step === 'number' ? m.max_step : 0; }
+  function pickEasing(item) { return supportsLinear ? item.css_easing : item.fallback_easing; }
+
+  function poseTransform(p) {
+    if (!p) return 'none';
+    const parts = [];
+    if (p.tx || p.ty) parts.push('translate(' + (p.tx || 0) + 'px,' + (p.ty || 0) + 'px)');
+    if (p.rotate_deg) parts.push('rotate(' + p.rotate_deg + 'deg)');
+    if (p.scale !== undefined && p.scale !== 1) parts.push('scale(' + p.scale + ')');
+    return parts.length ? parts.join(' ') : 'none';
+  }
+
+  function findNode(slideEl, id) {
+    const groups = slideEl.querySelectorAll('[data-zen-id]');
+    for (let i = 0; i < groups.length; i++) {
+      if (groups[i].getAttribute('data-zen-id') === id) return groups[i];
+    }
+    return null;
+  }
+
+  function cancelNodeAnim(el) {
+    const prev = activeAnims.get(el);
+    if (prev) {
+      if (prev.raf) cancelAnimationFrame(prev.raf);
+      if (prev.waapi) prev.waapi.cancel();
+      activeAnims.delete(el);
+      return prev;
+    }
+    return null;
+  }
+
+  // Analytical damped spring evaluator for mid-flight click interruption (inherits x, v).
+  function runSpringInterrupt(el, sp, fromPose, toPose, initProg, initVel) {
+    const k = sp.stiffness, c = sp.damping, m = sp.mass;
+    const w0 = Math.sqrt(k / m), z = c / (2 * Math.sqrt(k * m));
+    const y0 = initProg - 1, v0 = initVel;
+    const t0 = performance.now();
+    const rec = { raf: 0, prog: initProg, vel: initVel, from: fromPose, to: toPose };
+    function tick(now) {
+      const t = Math.max(0, (now - t0) / 1000);
+      let y, dy;
+      if (z < 1) {
+        const wd = w0 * Math.sqrt(1 - z * z), d = Math.exp(-z * w0 * t);
+        const co = Math.cos(wd * t), si = Math.sin(wd * t) / wd;
+        y = d * (y0 * co + (v0 + z * w0 * y0) * si);
+        dy = d * (v0 * co - (z * w0 * v0 + w0 * w0 * y0) * si);
+      } else {
+        const d = Math.exp(-w0 * t);
+        y = d * (y0 + (v0 + w0 * y0) * t);
+        dy = d * (v0 - (w0 * v0 + w0 * w0 * y0) * t);
+      }
+      const p = 1 + y;
+      rec.prog = p; rec.vel = dy;
+      const lerp = function(a, b){ return a + (b - a) * p; };
+      const cur = {
+        tx: lerp(fromPose.tx, toPose.tx),
+        ty: lerp(fromPose.ty, toPose.ty),
+        scale: Math.max(0.01, lerp(fromPose.scale, toPose.scale)),
+        rotate_deg: lerp(fromPose.rotate_deg, toPose.rotate_deg),
+        opacity: Math.max(0, Math.min(1, lerp(fromPose.opacity, toPose.opacity)))
+      };
+      el.style.transform = poseTransform(cur);
+      el.style.opacity = String(cur.opacity);
+      if (Math.abs(y) < 1e-3 && Math.abs(dy) / w0 < 1e-3) {
+        el.style.transform = poseTransform(toPose);
+        el.style.opacity = String(Math.max(0, Math.min(1, toPose.opacity)));
+        activeAnims.delete(el);
+      } else {
+        rec.raf = requestAnimationFrame(tick);
+      }
+    }
+    activeAnims.set(el, rec);
+    rec.raf = requestAnimationFrame(tick);
+  }
+
+  function applyStepState(slideEl, m, targetStep, animateStep) {
+    if (!m || !Array.isArray(m.cues) || !m.cues.length) return;
+    const settled = new Map();
+    m.cues.forEach(function(cue) {
+      if (cue.is_entrance && !settled.has(cue.node_id)) {
+        settled.set(cue.node_id, cue.from);
+      }
+    });
+    m.cues.forEach(function(cue) {
+      if (cue.step <= targetStep && cue.step !== animateStep) {
+        settled.set(cue.node_id, cue.to);
+      }
+    });
+    settled.forEach(function(pose, nodeId) {
+      const el = findNode(slideEl, nodeId);
+      if (!el) return;
+      cancelNodeAnim(el);
+      el.style.transform = poseTransform(pose);
+      el.style.opacity = String(Math.max(0, Math.min(1, pose.opacity)));
+    });
+    if (animateStep > 0 && !reducedMotion) {
+      m.cues.forEach(function(cue) {
+        if (cue.step !== animateStep) return;
+        const el = findNode(slideEl, cue.node_id);
+        if (!el) return;
+        const prev = cancelNodeAnim(el);
+        if (prev && cue.spring) {
+          runSpringInterrupt(el, cue.spring, cue.from, cue.to, prev.prog || 0, prev.vel || 0);
+          return;
+        }
+        el.style.transform = poseTransform(cue.to);
+        el.style.opacity = String(Math.max(0, Math.min(1, cue.to.opacity)));
+        if (typeof el.animate === 'function') {
+          const wa = el.animate(
+            [
+              { transform: poseTransform(cue.from), opacity: Math.max(0, Math.min(1, cue.from.opacity)) },
+              { transform: poseTransform(cue.to), opacity: Math.max(0, Math.min(1, cue.to.opacity)) }
+            ],
+            { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' }
+          );
+          const rec = { waapi: wa, prog: 0.5, vel: 0 };
+          wa.onfinish = function(){ activeAnims.delete(el); };
+          activeAnims.set(el, rec);
+        }
+      });
+    }
+  }
+
+  function runSlideTransition(slideEl, m, dir) {
+    if (reducedMotion || !m || !m.transition) return;
+    const tr = m.transition;
+    const dur = Math.max(1, tr.duration_ms || 320);
+    const easing = pickEasing(tr);
+    if (tr.kind === 'morph' && Array.isArray(m.morphs) && m.morphs.length) {
+      m.morphs.forEach(function(mp) {
+        const el = findNode(slideEl, mp.to_id);
+        if (!el || typeof el.animate !== 'function') return;
+        const fromT = 'translate(' + mp.cx + 'px,' + mp.cy + 'px) translate(' + mp.dx + 'px,' + mp.dy + 'px) scale(' + mp.sx + ',' + mp.sy + ') translate(' + (-mp.cx) + 'px,' + (-mp.cy) + 'px)';
+        el.animate([{ transform: fromT }, { transform: 'none' }], { duration: dur, easing: easing, fill: 'none' });
+      });
+    } else if (tr.kind === 'fade' && typeof slideEl.animate === 'function') {
+      slideEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur, easing: easing });
+    } else if (tr.kind === 'slide' && typeof slideEl.animate === 'function') {
+      const fromX = dir < 0 ? '-6vw' : '6vw';
+      slideEl.animate([{ transform: 'translateX(' + fromX + ')', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: dur, easing: easing });
+    }
+  }
+
+  function clampSlide(i) {
     if (meta.loop) return ((i % total) + total) % total;
     return Math.max(0, Math.min(total - 1, i));
   }
 
   function parseHash() {
-    const m = /^#p(\d+)/.exec(location.hash || '');
-    return m ? clamp(parseInt(m[1], 10) - 1) : 0;
+    const m = /^#p(\d+)(?:\/s(\d+))?/.exec(location.hash || '');
+    if (!m) return { i: 0, s: 0 };
+    const i = clampSlide(parseInt(m[1], 10) - 1);
+    const s = m[2] ? Math.max(0, Math.min(maxStep(i), parseInt(m[2], 10))) : 0;
+    return { i: i, s: s };
   }
 
   function updateNotes() {
@@ -51,40 +209,57 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   function scheduleAutoAdvance() {
     if (timer) { clearTimeout(timer); timer = null; }
     if (meta.autoAdvanceMs && meta.autoAdvanceMs > 0 && !document.body.classList.contains('is-grid')) {
-      timer = setTimeout(function(){ go(index + 1, true); }, meta.autoAdvanceMs);
+      timer = setTimeout(function(){ nextAction(true); }, meta.autoAdvanceMs);
     }
   }
 
-  function render(broadcast) {
+  function render(broadcast, animateStep, slideChanged, dir) {
     slides.forEach(function(el, i) {
       el.classList.toggle('is-active', i === index);
       el.setAttribute('aria-hidden', i === index ? 'false' : 'true');
     });
-    if (counter) counter.textContent = (index + 1) + ' / ' + total;
+    const m = slideMotion(index);
+    const ms = maxStep(index);
+    if (counter) counter.textContent = ms > 0 ? ((index + 1) + ' / ' + total + ' · ' + step + '/' + ms) : ((index + 1) + ' / ' + total);
     updateNotes();
-    const nextHash = '#p' + (index + 1);
+    applyStepState(slides[index], m, step, animateStep);
+    if (slideChanged) runSlideTransition(slides[index], m, dir);
+    const nextHash = ms > 0 ? ('#p' + (index + 1) + '/s' + step) : ('#p' + (index + 1));
     if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
-    if (broadcast && channel) channel.postMessage({ type: 'goto', index: index });
+    if (broadcast && channel) channel.postMessage({ type: 'goto', index: index, step: step });
     scheduleAutoAdvance();
   }
 
-  function go(next, broadcast) {
-    const target = clamp(next);
-    if (target === index && slides[index].classList.contains('is-active')) return;
-    index = target;
-    render(broadcast);
+  function gotoState(nextIndex, nextStep, broadcast, animateStep) {
+    const targetI = clampSlide(nextIndex);
+    const targetS = Math.max(0, Math.min(maxStep(targetI), nextStep));
+    const slideChanged = targetI !== index;
+    const dir = targetI >= index ? 1 : -1;
+    if (!slideChanged && targetS === step && slides[index].classList.contains('is-active')) return;
+    index = targetI;
+    step = targetS;
+    render(broadcast, animateStep, slideChanged, dir);
   }
 
-  function toggleGrid() {
-    document.body.classList.toggle('is-grid');
-    scheduleAutoAdvance();
+  function nextAction(broadcast) {
+    if (step < maxStep(index)) {
+      gotoState(index, step + 1, broadcast, step + 1);
+    } else {
+      gotoState(index + 1, 0, broadcast, 0);
+    }
   }
 
-  function toggleNotes() {
-    document.body.classList.toggle('show-notes');
-    updateNotes();
+  function prevAction(broadcast) {
+    if (step > 0) {
+      gotoState(index, step - 1, broadcast, 0);
+    } else {
+      const prevI = clampSlide(index - 1);
+      gotoState(prevI, maxStep(prevI), broadcast, 0);
+    }
   }
 
+  function toggleGrid() { document.body.classList.toggle('is-grid'); scheduleAutoAdvance(); }
+  function toggleNotes() { document.body.classList.toggle('show-notes'); updateNotes(); }
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
@@ -96,10 +271,10 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   document.addEventListener('keydown', function(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.key) {
-      case 'ArrowRight': case ' ': case 'PageDown': e.preventDefault(); go(index + 1, true); break;
-      case 'ArrowLeft': case 'Backspace': case 'PageUp': e.preventDefault(); go(index - 1, true); break;
-      case 'Home': e.preventDefault(); go(0, true); break;
-      case 'End': e.preventDefault(); go(total - 1, true); break;
+      case 'ArrowRight': case ' ': case 'PageDown': e.preventDefault(); nextAction(true); break;
+      case 'ArrowLeft': case 'Backspace': case 'PageUp': e.preventDefault(); prevAction(true); break;
+      case 'Home': e.preventDefault(); gotoState(0, 0, true, 0); break;
+      case 'End': e.preventDefault(); gotoState(total - 1, maxStep(total - 1), true, 0); break;
       case 'g': case 'G': e.preventDefault(); toggleGrid(); break;
       case 'n': case 'N': e.preventDefault(); toggleNotes(); break;
       case 'f': case 'F': e.preventDefault(); toggleFullscreen(); break;
@@ -111,9 +286,9 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     el.addEventListener('click', function() {
       if (document.body.classList.contains('is-grid')) {
         document.body.classList.remove('is-grid');
-        go(i, true);
+        gotoState(i, 0, true, 0);
       } else {
-        go(index + 1, true);
+        nextAction(true);
       }
     });
   });
@@ -126,14 +301,14 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     if (touchStartX === null || !e.changedTouches.length) return;
     const dx = e.changedTouches[0].clientX - touchStartX;
     touchStartX = null;
-    if (Math.abs(dx) > 40) go(dx < 0 ? index + 1 : index - 1, true);
+    if (Math.abs(dx) > 40) { if (dx < 0) nextAction(true); else prevAction(true); }
   }, { passive: true });
 
-  window.addEventListener('hashchange', function() { go(parseHash(), false); });
+  window.addEventListener('hashchange', function() { const st = parseHash(); gotoState(st.i, st.s, false, 0); });
   if (channel) {
     channel.onmessage = function(ev) {
       if (ev.data && ev.data.type === 'goto' && typeof ev.data.index === 'number') {
-        go(ev.data.index, false);
+        gotoState(ev.data.index, ev.data.step || 0, false, 0);
       }
     };
   }
@@ -143,12 +318,14 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   const gridBtn = document.getElementById('zen-grid');
   const notesBtn = document.getElementById('zen-notes');
   const fsBtn = document.getElementById('zen-fs');
-  if (prevBtn) prevBtn.addEventListener('click', function(e){ e.stopPropagation(); go(index - 1, true); });
-  if (nextBtn) nextBtn.addEventListener('click', function(e){ e.stopPropagation(); go(index + 1, true); });
+  if (prevBtn) prevBtn.addEventListener('click', function(e){ e.stopPropagation(); prevAction(true); });
+  if (nextBtn) nextBtn.addEventListener('click', function(e){ e.stopPropagation(); nextAction(true); });
   if (gridBtn) gridBtn.addEventListener('click', function(e){ e.stopPropagation(); toggleGrid(); });
   if (notesBtn) notesBtn.addEventListener('click', function(e){ e.stopPropagation(); toggleNotes(); });
   if (fsBtn) fsBtn.addEventListener('click', function(e){ e.stopPropagation(); toggleFullscreen(); });
 
-  index = parseHash();
-  render(false);
+  const init = parseHash();
+  index = init.i;
+  step = init.s;
+  render(false, 0, false, 1);
 })();"#;

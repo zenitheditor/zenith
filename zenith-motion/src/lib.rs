@@ -1,0 +1,19 @@
+//! Deterministic motion timeline compilation, reverse-step evaluation,
+//! cross-page `CompiledBox` Morph planning, and browser export IR for Zenith.
+//!
+//! Pure, C-free, wasm-safe, and `BTreeMap`-ordered. Depends only on
+//! `zenith-core` and `zenith-geometry`.
+
+mod eval;
+mod export_ir;
+mod morph;
+mod timeline;
+
+pub use eval::{MotionQuery, NodeMotionState, evaluate_plan};
+pub use export_ir::{
+    ExportCue, ExportSpring, ExportTransition, SlideMotionExportIr, build_slide_export_ir,
+};
+pub use morph::{BoxBounds, TransformMorphDelta, plan_transform_morph};
+pub use timeline::{
+    CompiledCue, CompiledTransition, CueTrigger, MotionPlan, ResolvedEasing, compile_page_motion,
+};

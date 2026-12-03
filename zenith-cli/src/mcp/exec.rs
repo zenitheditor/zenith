@@ -339,6 +339,7 @@ fn run_render(args: &Value) -> Result<Value, String> {
         icc_profile: None,
         impose: request.impose,
         bleed_px: request.bleed_px,
+        expand_steps: false,
         parsed: None,
     };
     let mut image_meta: Option<Value> = None;

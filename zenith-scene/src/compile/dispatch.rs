@@ -49,24 +49,48 @@ pub(in crate::compile) fn compile_node(
     if node.role() == Some("guide") {
         return 0.0;
     }
+    let node_id = node.id().filter(|id| !id.is_empty());
+    let motion_state = node_id
+        .and_then(|id| cx.motion_states.and_then(|map| map.get(id)))
+        .copied();
+    if let Some(state) = motion_state
+        && !state.visible
+    {
+        return 0.0;
+    }
+
+    let mut effective_ctx = ctx;
+    if let Some(state) = motion_state {
+        effective_ctx.opacity *= state.opacity.clamp(0.0, 1.0);
+        effective_ctx.dx += state.tx;
+        effective_ctx.dy += state.ty;
+    }
+
     let start = commands.len();
     let stream = StreamId::of(commands);
     // The rank is taken before the children compile: a parent ranks below
     // them.
     let rank = cx.boxes.map(|recorder| recorder.begin(stream, start));
-    let node_id = if cx.emit_node_groups {
-        node.id().filter(|id| !id.is_empty())
-    } else {
-        None
-    };
-    if let Some(id) = node_id {
+    let emit_group = if cx.emit_node_groups { node_id } else { None };
+    if let Some(id) = emit_group {
+        let motion_key = cx
+            .page_motion
+            .and_then(|m| m.nodes.get(id))
+            .and_then(|nm| nm.morph_key.clone());
         commands.push(SceneCommand::BeginNode {
             id: id.to_owned(),
-            motion_key: None,
+            motion_key,
         });
     }
-    let content_h = compile_kind(node, cx, commands, diagnostics, connector_strokes, ctx);
-    if node_id.is_some() {
+    let content_h = compile_kind(
+        node,
+        cx,
+        commands,
+        diagnostics,
+        connector_strokes,
+        effective_ctx,
+    );
+    if emit_group.is_some() {
         commands.push(SceneCommand::EndNode);
     }
     if let (Some(recorder), Some(rank)) = (cx.boxes, rank) {
@@ -111,6 +135,8 @@ fn compile_kind(
         boxes,
         backdrop,
         emit_node_groups: _,
+        page_motion: _,
+        motion_states: _,
     } = cx;
 
     match node {

@@ -2280,6 +2280,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenith-motion"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "zenith-core",
+ "zenith-geometry",
+]
+
+[[package]]
 name = "zenith-perception"
 version = "0.2.0"
 dependencies = [
@@ -2302,6 +2311,7 @@ dependencies = [
  "zenith-fonts-fallback",
  "zenith-geometry",
  "zenith-layout",
+ "zenith-motion",
  "zenith-perception",
  "zenith-raster",
  "zenith-render",
@@ -2357,6 +2367,7 @@ dependencies = [
  "zenith-fonts-fallback",
  "zenith-geometry",
  "zenith-layout",
+ "zenith-motion",
 ]
 
 [[package]]

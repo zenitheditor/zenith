@@ -1,12 +1,15 @@
-//! Single-file offline HTML presenter export.
+//! Single-file offline HTML presenter export with baked motion IR and
+//! `CompiledBox` viewBox FLIP `TransformMorph`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use zenith_core::{BytesAssetProvider, Diagnostic};
+use zenith_core::{BytesAssetProvider, Diagnostic, resolve_tokens};
+use zenith_motion::{BoxBounds, build_slide_export_ir, compile_page_motion, plan_transform_morph};
 use zenith_render::{
     HtmlDeckOptions, HtmlSlide, SvgOptions, render_html_deck, render_svg_with_prefix,
 };
-use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
+use zenith_scene::{CompileOptions, CompiledBox, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
 use super::options::RenderOptions;
@@ -41,7 +44,9 @@ pub struct HtmlArtifact {
 /// zero-dependency single-file HTML presenter deck.
 ///
 /// Each page's inline SVG uses a unique `<defs>` ID prefix (`p{index}_`) and
-/// wraps each authored node in `<g data-zen-id="…">`.
+/// wraps each authored node in `<g data-zen-id="…">`. Motion timelines, baked
+/// CSS `linear(...)` spring curves, and `CompiledBox` viewBox FLIP Morph deltas
+/// are serialized into embedded JSON.
 ///
 /// # Errors
 ///
@@ -110,6 +115,7 @@ pub fn render_html(
 
     let compile_opts = CompileOptions {
         emit_node_groups: true,
+        motion_step: None,
     };
     let mut compiled = map_slice(host.runner, &indices, |&index| {
         compile_local_for_render_with_options(&doc, &compiler, index, opts, compile_opts)
@@ -124,15 +130,46 @@ pub fn render_html(
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
 
+    // Compile motion plans for all selected pages and compute CompiledBox viewBox
+    // FLIP deltas for any page whose transition is `morph`.
+    let token_res = resolve_tokens(&doc.tokens);
+    let plans: Vec<_> = indices
+        .iter()
+        .filter_map(|&idx| doc.body.pages.get(idx))
+        .map(|p| compile_page_motion(p, &token_res.resolved))
+        .collect();
+
+    let mut page_boxes: BTreeMap<usize, BTreeMap<String, BoxBounds>> = BTreeMap::new();
+    for (slot, plan) in plans.iter().enumerate() {
+        let is_morph = plan
+            .transition
+            .as_ref()
+            .is_some_and(|tr| tr.kind == "morph");
+        if is_morph && slot > 0 {
+            if let Some(&prev_idx) = indices.get(slot - 1) {
+                page_boxes
+                    .entry(prev_idx)
+                    .or_insert_with(|| to_box_bounds(&compiler.compiled_boxes(prev_idx)));
+            }
+            if let Some(&curr_idx) = indices.get(slot) {
+                page_boxes
+                    .entry(curr_idx)
+                    .or_insert_with(|| to_box_bounds(&compiler.compiled_boxes(curr_idx)));
+            }
+        }
+    }
+
     struct OwnedSlide {
         page_id: String,
         width: f64,
         height: f64,
         svg: String,
+        notes: Option<String>,
+        motion_json: Option<String>,
     }
 
     let mut owned_slides = Vec::with_capacity(indices.len());
-    for (result, index) in compiled.into_iter().zip(&indices) {
+    for ((slot, result), &index) in compiled.into_iter().enumerate().zip(&indices) {
         let page_num = index + 1;
         let prefix = format!("p{index}_");
         let output = render_svg_with_prefix(
@@ -168,16 +205,48 @@ pub fn render_html(
             )
             .with_import_files(import_files.clone())
         })?;
-        let page_id = doc
-            .body
-            .pages
-            .get(*index)
-            .map_or_else(|| format!("page.{page_num}"), |p| p.id.clone());
+        let page_ref = doc.body.pages.get(index);
+        let page_id = page_ref.map_or_else(|| format!("page.{page_num}"), |p| p.id.clone());
+        let notes = page_ref.and_then(|p| p.motion.notes.clone());
+
+        let motion_json = if let Some(plan) = plans.get(slot) {
+            let has_motion = plan.max_step > 0 || plan.transition.is_some();
+            if has_motion {
+                let morphs = if slot > 0
+                    && plan
+                        .transition
+                        .as_ref()
+                        .is_some_and(|tr| tr.kind == "morph")
+                {
+                    match (
+                        plans.get(slot - 1),
+                        indices.get(slot - 1).and_then(|i| page_boxes.get(i)),
+                        page_boxes.get(&index),
+                    ) {
+                        (Some(prev_plan), Some(from_boxes), Some(to_boxes)) => {
+                            plan_transform_morph(prev_plan, plan, from_boxes, to_boxes)
+                        }
+                        _ => Vec::new(),
+                    }
+                } else {
+                    Vec::new()
+                };
+                let ir = build_slide_export_ir(plan, morphs);
+                serde_json::to_string(&ir).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         owned_slides.push(OwnedSlide {
             page_id,
             width: result.scene.width,
             height: result.scene.height,
             svg,
+            notes,
+            motion_json,
         });
     }
 
@@ -193,10 +262,21 @@ pub fn render_html(
             width: s.width,
             height: s.height,
             svg: &s.svg,
-            notes: None,
-            motion_json: None,
+            notes: s.notes.as_deref(),
+            motion_json: s.motion_json.as_deref(),
         })
         .collect();
+
+    let first_page_motion = indices
+        .first()
+        .and_then(|&i| doc.body.pages.get(i))
+        .map(|p| &p.motion);
+    let auto_advance_ms = first_page_motion
+        .and_then(|m| m.auto_advance.as_ref())
+        .and_then(|d| d.to_ms())
+        .filter(|&ms| ms > 0.0)
+        .map(|ms| ms.round() as u64);
+    let loop_deck = first_page_motion.and_then(|m| m.loop_deck).unwrap_or(false);
 
     let title = doc
         .project
@@ -209,8 +289,8 @@ pub fn render_html(
         &slides,
         &HtmlDeckOptions {
             title,
-            auto_advance_ms: None,
-            loop_deck: false,
+            auto_advance_ms,
+            loop_deck,
         },
     )
     .map_err(|e| {
@@ -224,4 +304,21 @@ pub fn render_html(
         diagnostics,
         import_files,
     })
+}
+
+fn to_box_bounds(boxes: &BTreeMap<String, CompiledBox>) -> BTreeMap<String, BoxBounds> {
+    boxes
+        .iter()
+        .map(|(id, b)| {
+            (
+                id.clone(),
+                BoxBounds {
+                    x: b.rect.x,
+                    y: b.rect.y,
+                    w: b.rect.w,
+                    h: b.rect.h,
+                },
+            )
+        })
+        .collect()
 }

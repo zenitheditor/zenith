@@ -1,0 +1,20 @@
+[package]
+name = "zenith-motion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme.workspace = true
+description = "Deterministic timeline compilation, reverse-step evaluation, Morph planning, and HTML export IR for Zenith."
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+zenith-core = { workspace = true, default-features = false }
+zenith-geometry = { workspace = true }
+
+[lints]
+workspace = true

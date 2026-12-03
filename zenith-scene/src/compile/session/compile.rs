@@ -235,6 +235,18 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             section_name: section_assign.map(|a| a.name),
         };
 
+        let motion_states = options.motion_step.and_then(|step| {
+            if page.motion.nodes.is_empty() {
+                None
+            } else {
+                let plan = zenith_motion::compile_page_motion(page, resolved);
+                Some(zenith_motion::evaluate_plan(
+                    &plan,
+                    zenith_motion::MotionQuery::Step(step),
+                ))
+            }
+        });
+
         let node_cx = NodeCtx {
             resolved,
             style_map: &self.style_map,
@@ -253,6 +265,8 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             boxes,
             backdrop: page_backdrop(page.background.as_ref(), resolved),
             emit_node_groups: options.emit_node_groups,
+            page_motion: (!page.motion.is_empty()).then_some(&page.motion),
+            motion_states: motion_states.as_ref(),
         };
 
         let root_ctx = root_render_ctx(page, bleed);

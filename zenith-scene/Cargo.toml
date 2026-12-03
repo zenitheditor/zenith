@@ -15,6 +15,7 @@ description = "Zenith backend-neutral scene IR and compilation (geometry, text w
 zenith-core = { workspace = true }
 zenith-geometry = { workspace = true }
 zenith-layout = { workspace = true }
+zenith-motion = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hyphenation = { version = "0.8.4", default-features = false, features = ["embed_en-us"] }

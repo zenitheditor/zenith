@@ -361,6 +361,7 @@ fn construction_overlay_appends_guide_commands_to_scene_json() {
         icc_profile: None,
         impose: None,
         bleed_px: None,
+        expand_steps: false,
         parsed: None,
     };
     let artifact = to_scene_json_with_options(CONSTRUCTION_DOC, None, 1, opts)
