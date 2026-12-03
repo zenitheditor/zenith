@@ -552,38 +552,29 @@ fn blend_images(prev: &RasterImage, curr: &RasterImage, alpha: f64) -> RasterIma
         };
     }
 
-    for ((dst, p), c) in rgba
-        .chunks_exact_mut(4)
-        .zip(prev.rgba.chunks_exact(4))
-        .zip(curr.rgba.chunks_exact(4))
+    for ((dst, &[pr, pg, pb, pa]), &[cr, cg, cb, ca]) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(prev.rgba.as_chunks::<4>().0.iter())
+        .zip(curr.rgba.as_chunks::<4>().0.iter())
     {
-        let (Some(&pr), Some(&pg), Some(&pb), Some(&pa)) =
-            (p.first(), p.get(1), p.get(2), p.get(3))
-        else {
-            continue;
-        };
-        let (Some(&cr), Some(&cg), Some(&cb), Some(&ca)) =
-            (c.first(), c.get(1), c.get(2), c.get(3))
-        else {
-            continue;
-        };
-
         let pa_f = f64::from(pa) / 255.0;
         let ca_f = f64::from(ca) / 255.0;
         let out_a = pa_f * inv + ca_f * t;
         if out_a <= 1.0e-6 {
-            dst.copy_from_slice(&[0, 0, 0, 0]);
+            *dst = [0, 0, 0, 0];
             continue;
         }
         let r = (f64::from(pr) * pa_f * inv + f64::from(cr) * ca_f * t) / out_a;
         let g = (f64::from(pg) * pa_f * inv + f64::from(cg) * ca_f * t) / out_a;
         let b = (f64::from(pb) * pa_f * inv + f64::from(cb) * ca_f * t) / out_a;
-        dst.copy_from_slice(&[
+        *dst = [
             r.round().clamp(0.0, 255.0) as u8,
             g.round().clamp(0.0, 255.0) as u8,
             b.round().clamp(0.0, 255.0) as u8,
             (out_a * 255.0).round().clamp(0.0, 255.0) as u8,
-        ]);
+        ];
     }
 
     RasterImage {
