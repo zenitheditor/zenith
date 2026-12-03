@@ -131,7 +131,7 @@ pub fn token_type_descriptor(ty: &str) -> Option<TokenTypeDescriptor> {
             type_name: "gradient",
             summary: token_type_summary("gradient").unwrap_or(""),
             value_form: "No inline value. Defined entirely by stop child nodes plus optional angle/radial props on the token node itself.",
-            child_nodes: "≥2 stop child nodes. Each stop: stop offset=0.0 color=(token)\"color-token-id\". Optional props on the token node: angle=(deg)N (linear, default 90), radial=#true, center-x=0.5 center-y=0.5 radius=1.0.",
+            child_nodes: "≥2 stop child nodes. Each stop: stop offset=0.0 color=(token)\"color-token-id\". Optional props on the token node: angle=(deg)N (linear, default 90), radial=#true, center-x=0.5 center-y=0.5 radius=1.0. center-x and center-y are fractions of the filled box width and height. radius is a fraction of half the box diagonal, so 1.0 reaches the corners.",
             example: "token id=\"gradient.brand\" type=\"gradient\" angle=(deg)90 {\n    stop offset=0.0 color=(token)\"color.brand.primary\"\n    stop offset=1.0 color=(token)\"color.brand.secondary\"\n}",
         }),
         "mask" => Some(TokenTypeDescriptor {

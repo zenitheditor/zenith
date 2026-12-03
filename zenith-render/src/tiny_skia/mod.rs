@@ -29,6 +29,7 @@ mod draw;
 mod encode;
 mod filter;
 mod gradient;
+mod gradient_dither;
 mod mask;
 mod paths;
 mod pixels;

@@ -34,6 +34,8 @@ pub(in crate::tiny_skia) struct DrawCtx<'a> {
     /// Coverage of the active non-axis-aligned clips (see [`super::clip`]);
     /// `None` while every active clip is axis-aligned.
     pub(in crate::tiny_skia) clip_shape: Option<&'a Mask>,
+    /// Fill gradients with an ordered dither (frame and video export).
+    pub(in crate::tiny_skia) dither_gradients: bool,
 }
 
 impl DrawCtx<'_> {

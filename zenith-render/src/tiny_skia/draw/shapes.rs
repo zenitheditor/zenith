@@ -11,6 +11,7 @@ use zenith_scene::{
 
 use super::super::commands::{DrawCtx, build_stroke_dash, map_line_cap, map_line_join};
 use super::super::gradient::gradient_shader;
+use super::super::gradient_dither::DitheredGradient;
 use super::super::paths::{
     build_align_mask, build_path_align_mask, build_poly_path, build_rounded_rect_path,
     build_scene_path, device_bounds, intersect_rects, tiny_skia_fill_rule,
@@ -41,6 +42,53 @@ fn ts_fill_paint(paint: &ScenePaint, x: f64, y: f64, w: f64, h: f64) -> Option<P
             })
         }
     }
+}
+
+/// Fill `path` with a scene paint resolved over the user box `bbox`. With
+/// `ctx.dither_gradients` on a full-page surface, a gradient fills from an
+/// ordered-dither pattern; everything else uses the plain tiny-skia paint.
+fn fill_scene_paint(
+    target: &mut Pixmap,
+    ctx: DrawCtx,
+    path: &tiny_skia::Path,
+    paint: &ScenePaint,
+    (x, y, w, h): (f64, f64, f64, f64),
+    rule: FillRule,
+    mask: Option<&Mask>,
+) {
+    if ctx.dither_gradients
+        && ctx.surface.is_page()
+        && let ScenePaint::Gradient(gradient) = paint
+        && let Some(dithered) = DitheredGradient::build(
+            gradient,
+            (x, y, w, h),
+            ctx.current_ts,
+            (target.width(), target.height()),
+        )
+    {
+        fill_path_on(
+            target,
+            ctx.surface,
+            path,
+            &dithered.paint(),
+            rule,
+            ctx.current_ts,
+            mask,
+        );
+        return;
+    }
+    let Some(paint_ts) = ts_fill_paint(paint, x, y, w, h) else {
+        return;
+    };
+    fill_path_on(
+        target,
+        ctx.surface,
+        path,
+        &paint_ts,
+        rule,
+        ctx.current_ts,
+        mask,
+    );
 }
 
 /// The axis-aligned bounding box `(x, y, w, h)` of a flat `[x0,y0,x1,y1,…]`
@@ -163,16 +211,13 @@ pub(in crate::tiny_skia) fn fill_rect(target: &mut Pixmap, ctx: DrawCtx, cmd: &S
                 None => return,
                 Some(m) => m,
             };
-            let Some(paint_ts) = ts_fill_paint(paint, *x, *y, *w, *h) else {
-                return;
-            };
-            fill_path_on(
+            fill_scene_paint(
                 target,
-                ctx.surface,
+                ctx,
                 &path,
-                &paint_ts,
+                paint,
+                (*x, *y, *w, *h),
                 FillRule::Winding,
-                ctx.current_ts,
                 mask.as_ref(),
             );
         }
@@ -242,17 +287,13 @@ pub(in crate::tiny_skia) fn fill_ellipse(target: &mut Pixmap, ctx: DrawCtx, cmd:
 
     // The gradient line resolves over the node bbox (x, y, w, h), matching the
     // rect/rounded-rect convention; the path itself is the oval bbox.
-    let Some(paint_ts) = ts_fill_paint(paint, *x, *y, *w, *h) else {
-        return;
-    };
-
-    fill_path_on(
+    fill_scene_paint(
         target,
-        ctx.surface,
+        ctx,
         &path,
-        &paint_ts,
+        paint,
+        (*x, *y, *w, *h),
         FillRule::Winding,
-        ctx.current_ts,
         mask.as_ref(),
     );
 }
@@ -474,17 +515,13 @@ pub(in crate::tiny_skia) fn fill_polygon(target: &mut Pixmap, ctx: DrawCtx, cmd:
     let Some((bx, by, bw, bh)) = flat_points_bbox(points) else {
         return;
     };
-    let Some(paint_ts) = ts_fill_paint(paint, bx, by, bw, bh) else {
-        return;
-    };
-
-    fill_path_on(
+    fill_scene_paint(
         target,
-        ctx.surface,
+        ctx,
         &path,
-        &paint_ts,
+        paint,
+        (bx, by, bw, bh),
         tiny_skia_fill_rule(*fill_rule),
-        ctx.current_ts,
         mask.as_ref(),
     );
 }
@@ -598,16 +635,13 @@ pub(in crate::tiny_skia) fn fill_path(target: &mut Pixmap, ctx: DrawCtx, cmd: &S
     let Some((bx, by, bw, bh)) = path_segments_bbox(segments) else {
         return;
     };
-    let Some(paint_ts) = ts_fill_paint(paint, bx, by, bw, bh) else {
-        return;
-    };
-    fill_path_on(
+    fill_scene_paint(
         target,
-        ctx.surface,
+        ctx,
         &path,
-        &paint_ts,
+        paint,
+        (bx, by, bw, bh),
         tiny_skia_fill_rule(*fill_rule),
-        ctx.current_ts,
         mask.as_ref(),
     );
 }
@@ -825,17 +859,13 @@ pub(in crate::tiny_skia) fn fill_rounded_rect(
         Some(m) => m,
     };
 
-    let Some(paint_ts) = ts_fill_paint(paint, *x, *y, *w, *h) else {
-        return;
-    };
-
-    fill_path_on(
+    fill_scene_paint(
         target,
-        ctx.surface,
+        ctx,
         &path,
-        &paint_ts,
+        paint,
+        (*x, *y, *w, *h),
         FillRule::Winding,
-        ctx.current_ts,
         mask.as_ref(),
     );
 }

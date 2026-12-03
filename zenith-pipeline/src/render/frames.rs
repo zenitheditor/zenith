@@ -13,7 +13,7 @@ use std::path::Path;
 use serde::Serialize;
 use zenith_core::{BytesAssetProvider, Diagnostic, Document, resolve_tokens};
 use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
-use zenith_render::{encode_png, render_image_scaled};
+use zenith_render::{RasterOptions, encode_png, render_image_with};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
@@ -36,6 +36,12 @@ use crate::prepare::{
 
 /// Default chunk size for streaming multi-core frame rendering (`O(threads)` RAM).
 pub const DEFAULT_FRAME_BATCH_SIZE: usize = 16;
+
+/// Raster switches for every frame: gradients dither so slow gradients do
+/// not band in video.
+pub(super) const FRAME_RASTER: RasterOptions = RasterOptions {
+    dither_gradients: true,
+};
 
 /// Frame rate used when neither [`FramesOptions::fps`] nor the first page `fps` is set.
 pub const DEFAULT_FPS: u32 = 30;
@@ -670,14 +676,20 @@ fn rasterize_single_frame(
                 compile_opts,
             );
             let governed = govern_compile_diagnostics(compiled.diagnostics, ctx.policy);
-            let image = render_image_scaled(&compiled.scene, ctx.opts.scale, ctx.fonts, ctx.assets)
-                .map_err(|e| {
-                    PipelineError::new(
-                        "render.frame_failed",
-                        format!("frame {} rasterization failed: {e}", spec.frame_index),
-                        2,
-                    )
-                })?;
+            let image = render_image_with(
+                &compiled.scene,
+                ctx.opts.scale,
+                ctx.fonts,
+                ctx.assets,
+                FRAME_RASTER,
+            )
+            .map_err(|e| {
+                PipelineError::new(
+                    "render.frame_failed",
+                    format!("frame {} rasterization failed: {e}", spec.frame_index),
+                    2,
+                )
+            })?;
             let width = image.width;
             let height = image.height;
             let png = encode_png(&image).map_err(|e| {

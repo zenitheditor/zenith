@@ -17,7 +17,7 @@ use zenith_geometry::{
 use zenith_motion::{
     BoxBounds, MotionPlan, MotionQuery, TransformMorphDelta, plan_transform_morph,
 };
-use zenith_render::{RasterImage, composite_over, encode_png, render_image_scaled};
+use zenith_render::{RasterImage, composite_over, encode_png, render_image_with};
 use zenith_scene::ir::PathSegment as ScenePathSegment;
 use zenith_scene::{CompileOptions, CompiledBox, PageCompiler, Scene, SceneCommand};
 
@@ -282,7 +282,14 @@ fn rasterize_scene(
     ctx: TransitionRenderCtx<'_>,
     label: &str,
 ) -> Result<RasterImage, PipelineError> {
-    render_image_scaled(scene, ctx.opts.scale, ctx.fonts, ctx.assets).map_err(|e| {
+    render_image_with(
+        scene,
+        ctx.opts.scale,
+        ctx.fonts,
+        ctx.assets,
+        super::frames::FRAME_RASTER,
+    )
+    .map_err(|e| {
         PipelineError::new(
             "render.frame_failed",
             format!("{label} rasterization failed: {e}"),

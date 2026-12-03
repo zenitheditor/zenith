@@ -20,6 +20,7 @@ use super::surface::Surface;
 use crate::backend::RasterImage;
 use crate::error::RenderError;
 use crate::region::MAX_REGION_PIXELS;
+use crate::render::RasterOptions;
 
 /// Largest surface side in pixels. tiny-skia anti-aliases a path only while
 /// every device coordinate stays below 8192 (`8192 << 2` overflows its
@@ -57,7 +58,14 @@ pub(crate) fn rasterize_window(
     assets: &dyn AssetProvider,
 ) -> Result<RasterImage, RenderError> {
     let surface = padded_surface(window, effect_pad(scene, scale));
-    let pixmap = rasterize_surface(scene, scale, surface, fonts, assets)?;
+    let pixmap = rasterize_surface(
+        scene,
+        scale,
+        surface,
+        fonts,
+        assets,
+        RasterOptions::default(),
+    )?;
     cut(&pixmap, surface, window)
 }
 
@@ -76,7 +84,14 @@ pub(crate) fn rasterize_window_png(
     assets: &dyn AssetProvider,
 ) -> Result<Vec<u8>, RenderError> {
     let surface = padded_surface(window, effect_pad(scene, scale));
-    let pixmap = rasterize_surface(scene, scale, surface, fonts, assets)?;
+    let pixmap = rasterize_surface(
+        scene,
+        scale,
+        surface,
+        fonts,
+        assets,
+        RasterOptions::default(),
+    )?;
     let rows = window_rows(&pixmap, surface, window)?;
     encode_premultiplied_rows(window.w, window.h, rows.into_iter())
 }

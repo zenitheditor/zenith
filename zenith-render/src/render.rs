@@ -232,6 +232,30 @@ pub fn render_image(
     render_image_scaled(scene, 1.0, fonts, assets)
 }
 
+/// Raster switches beyond scale. The default renders exactly as
+/// [`render_image_scaled`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RasterOptions {
+    /// Fill gradients with an 8x8 ordered dither against 8-bit banding. For
+    /// frame and video export; it changes gradient pixels by up to one level.
+    pub dither_gradients: bool,
+}
+
+/// Rasterize `scene` at output `scale` with explicit [`RasterOptions`].
+///
+/// # Errors
+///
+/// As [`render_image_scaled`].
+pub fn render_image_with(
+    scene: &Scene,
+    scale: f64,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: RasterOptions,
+) -> Result<RasterImage, RenderError> {
+    TinySkiaBackend.rasterize_with(scene, scale, fonts, assets, options)
+}
+
 /// Rasterize `scene` at output `scale` to a [`RasterImage`].
 ///
 /// See [`RasterBackend::rasterize_scaled`] for the scale rules. `scale = 1.0`

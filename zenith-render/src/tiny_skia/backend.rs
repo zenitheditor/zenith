@@ -31,6 +31,7 @@ use super::shadow::{composite_blur, composite_shadows};
 use super::surface::{ScratchScope, Surface};
 use crate::backend::{RasterBackend, RasterImage};
 use crate::error::RenderError;
+use crate::render::RasterOptions;
 
 // ── TinySkiaBackend ───────────────────────────────────────────────────────────
 
@@ -251,6 +252,34 @@ fn clamp_unit(channel: f32) -> f32 {
     }
 }
 
+impl TinySkiaBackend {
+    /// [`RasterBackend::rasterize_scaled`] with explicit [`RasterOptions`].
+    ///
+    /// # Errors
+    ///
+    /// As [`RasterBackend::rasterize_scaled`].
+    pub fn rasterize_with(
+        &self,
+        scene: &Scene,
+        scale: f64,
+        fonts: &dyn FontProvider,
+        assets: &dyn AssetProvider,
+        options: RasterOptions,
+    ) -> Result<RasterImage, RenderError> {
+        let width = scaled_px(scene.width, scale, "width")?;
+        let height = scaled_px(scene.height, scale, "height")?;
+        let pixmap = rasterize_surface(
+            scene,
+            scale,
+            Surface::page(width, height),
+            fonts,
+            assets,
+            options,
+        )?;
+        Ok(straight_image(&pixmap))
+    }
+}
+
 impl RasterBackend for TinySkiaBackend {
     fn rasterize_scaled(
         &self,
@@ -262,7 +291,14 @@ impl RasterBackend for TinySkiaBackend {
         // Device size: `max(1, round(page × scale))` per axis (see `scale`).
         let width = scaled_px(scene.width, scale, "width")?;
         let height = scaled_px(scene.height, scale, "height")?;
-        let pixmap = rasterize_surface(scene, scale, Surface::page(width, height), fonts, assets)?;
+        let pixmap = rasterize_surface(
+            scene,
+            scale,
+            Surface::page(width, height),
+            fonts,
+            assets,
+            RasterOptions::default(),
+        )?;
         Ok(straight_image(&pixmap))
     }
 
@@ -296,6 +332,7 @@ pub(super) fn rasterize_surface(
     surface: Surface,
     fonts: &dyn FontProvider,
     assets: &dyn AssetProvider,
+    options: RasterOptions,
 ) -> Result<Pixmap, RenderError> {
     let (width, height) = (surface.w, surface.h);
     // Scratch buffers live for this render only.
@@ -654,6 +691,7 @@ pub(super) fn rasterize_surface(
             surface,
             device_scale: scale,
             clip_shape: shape_stack.last().and_then(Option::as_deref),
+            dither_gradients: options.dither_gradients,
         };
         draw_command(target, ctx, cmd, fonts, assets, &mut svg_fontdb);
     }
