@@ -116,7 +116,9 @@ fn check_kerning_by(
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_) => {
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_) => {
                     diagnostics.push(Diagnostic::error(
                         "token.incompatible_property",
                         format!(

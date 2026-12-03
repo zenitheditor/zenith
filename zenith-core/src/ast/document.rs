@@ -10,6 +10,7 @@ use super::brand::BrandContract;
 use super::construction::ConstructionBlock;
 use super::defaults::DefaultsBlock;
 use super::library::LibraryDef;
+use super::motion::PageMotion;
 use super::node::{Node, UnknownProperty};
 use super::policy::DiagnosticPolicy;
 use super::provenance::ProvenanceDef;
@@ -128,6 +129,10 @@ pub struct Page {
     /// index/parity. An unknown reference is a hard `master.unknown_reference`
     /// validation error. `None` → the page has no master (renders as before).
     pub master: Option<String>,
+    /// Page-level presentation and motion metadata (`transition`, `notes`,
+    /// `auto-advance`, `loop`, `fps`, `motion-defaults`, and per-node
+    /// `motion {}` blocks). Empty when the page uses no motion.
+    pub motion: PageMotion,
     /// Child content nodes in z-order (first = bottommost, last = topmost).
     pub children: Vec<Node>,
     /// Source declaration span, when available.
@@ -560,6 +565,7 @@ mod parity_tests {
             ports: Vec::new(),
             block_styles: Vec::new(),
             defaults: DefaultsBlock::default(),
+            motion: PageMotion::default(),
             children: Vec::new(),
             source_span: None,
         }

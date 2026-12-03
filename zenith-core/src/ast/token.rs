@@ -1,6 +1,7 @@
 //! Token block and token AST types.
 
 use super::Span;
+use super::motion::{Duration, EasingLiteral};
 use super::value::Dimension;
 
 /// The five v0 token types, plus an extensibility variant for unknown types.
@@ -15,6 +16,8 @@ pub enum TokenType {
     Shadow,
     Filter,
     Mask,
+    Duration,
+    Easing,
     /// An unrecognized token type (forward-compat; version-relative).
     Unknown(String),
 }
@@ -33,6 +36,8 @@ impl TokenType {
             "shadow" => Self::Shadow,
             "filter" => Self::Filter,
             "mask" => Self::Mask,
+            "duration" => Self::Duration,
+            "easing" => Self::Easing,
             other => Self::Unknown(other.to_owned()),
         }
     }
@@ -60,6 +65,10 @@ pub enum TokenLiteral {
     /// A mask definition built from a single shape child node. Masks have no
     /// scalar value; they are carried by this dedicated literal variant.
     Mask(MaskLiteral),
+    /// A motion duration literal, e.g. `(ms)220` or `(s)0.4`.
+    Duration(Duration),
+    /// A motion easing literal (`linear`, `cubic-bezier`, `spring`, `steps`, or named).
+    Easing(EasingLiteral),
 }
 
 /// The spatial coverage shape of a mask token.

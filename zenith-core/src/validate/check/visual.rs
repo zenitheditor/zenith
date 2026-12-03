@@ -411,6 +411,8 @@ fn token_type_name(t: &TokenType) -> &str {
         TokenType::Shadow => "shadow",
         TokenType::Filter => "filter",
         TokenType::Mask => "mask",
+        TokenType::Duration => "duration",
+        TokenType::Easing => "easing",
         TokenType::Unknown(s) => s.as_str(),
     }
 }

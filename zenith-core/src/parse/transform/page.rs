@@ -40,18 +40,23 @@ pub(crate) const PAGE_KNOWN_PROPS: &[&str] = &[
     "line_jumps",
     "parity",
     "master",
+    "auto-advance",
+    "auto_advance",
+    "loop",
+    "fps",
 ];
 
 use crate::ast::UnsupportedChild;
 use crate::ast::construction::{ConstructionBlock, ConstructionGuideDef};
 use crate::ast::document::{Fold, Page, PortDef, SafeZone, SafeZoneType};
+use crate::ast::motion::PageMotion;
 use crate::ast::node::Node;
 use crate::error::{ParseError, ParseErrorCode};
 
 use super::block_style::transform_block_style;
 use super::helpers::{
-    entry_to_dimension, entry_to_property_value, node_span, optional_dimension_prop,
-    optional_string_prop, required_string_prop,
+    entry_to_dimension, entry_to_property_value, node_span, optional_bool_prop,
+    optional_dimension_prop, optional_i64_prop, optional_string_prop, required_string_prop,
 };
 use super::node::transform_child;
 
@@ -147,6 +152,13 @@ pub(super) fn transform_page(
     let mut ports: Vec<PortDef> = Vec::new();
     let mut block_styles: Vec<BlockStyle> = Vec::new();
     let mut defaults = DefaultsBlock::default();
+    let mut motion = PageMotion {
+        auto_advance: super::motion::optional_duration_prop(node, "auto-advance")
+            .or_else(|| super::motion::optional_duration_prop(node, "auto_advance")),
+        loop_deck: optional_bool_prop(node, "loop"),
+        fps: optional_i64_prop(node, "fps").and_then(|v| u32::try_from(v).ok()),
+        ..PageMotion::default()
+    };
     let mut children: Vec<Node> = Vec::new();
     if let Some(doc) = node.children() {
         for child in doc.nodes() {
@@ -157,7 +169,19 @@ pub(super) fn transform_page(
                 "ports" => ports.extend(transform_ports(child)?),
                 "block" => block_styles.push(transform_block_style(child)?),
                 "defaults" => defaults = super::defaults::transform_defaults(child)?,
-                _ => children.push(transform_child(child, node, sink)?),
+                "transition" => {
+                    motion.transition = Some(super::motion::transform_page_transition(child));
+                }
+                "notes" => {
+                    motion.notes = super::motion::transform_page_notes(child);
+                }
+                "motion-defaults" => {
+                    motion.defaults = Some(super::motion::transform_motion_defaults(child));
+                }
+                _ => {
+                    super::motion::collect_inline_node_motions(child, &mut motion.nodes);
+                    children.push(transform_child(child, node, sink)?);
+                }
             }
         }
     }
@@ -185,6 +209,7 @@ pub(super) fn transform_page(
         ports,
         block_styles,
         defaults,
+        motion,
         children,
         source_span,
     })

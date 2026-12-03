@@ -36,6 +36,8 @@ pub(super) fn validate_literal(
         TokenType::Shadow => validate_shadow(token_id, literal, span, diagnostics),
         TokenType::Filter => validate_filter(token_id, literal, span, diagnostics),
         TokenType::Mask => validate_mask(token_id, literal, span, diagnostics),
+        TokenType::Duration => validate_duration(token_id, literal, span, diagnostics),
+        TokenType::Easing => validate_easing(token_id, literal, span, diagnostics),
         TokenType::Unknown(_) => {
             // Already handled upstream; should not reach here.
             None
@@ -95,7 +97,9 @@ fn validate_color(
         | TokenLiteral::Gradient(_)
         | TokenLiteral::Shadow(_)
         | TokenLiteral::Filter(_)
-        | TokenLiteral::Mask(_)) => {
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)
+        | TokenLiteral::Easing(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -156,7 +160,9 @@ fn validate_dimension(
         | TokenLiteral::Gradient(_)
         | TokenLiteral::Shadow(_)
         | TokenLiteral::Filter(_)
-        | TokenLiteral::Mask(_)) => {
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)
+        | TokenLiteral::Easing(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -200,7 +206,9 @@ fn validate_number(
         | TokenLiteral::Gradient(_)
         | TokenLiteral::Shadow(_)
         | TokenLiteral::Filter(_)
-        | TokenLiteral::Mask(_)) => {
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)
+        | TokenLiteral::Easing(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -242,7 +250,9 @@ fn validate_font_family(
         | TokenLiteral::Gradient(_)
         | TokenLiteral::Shadow(_)
         | TokenLiteral::Filter(_)
-        | TokenLiteral::Mask(_)) => {
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)
+        | TokenLiteral::Easing(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -289,7 +299,9 @@ fn validate_font_weight(
         | TokenLiteral::Gradient(_)
         | TokenLiteral::Shadow(_)
         | TokenLiteral::Filter(_)
-        | TokenLiteral::Mask(_)) => {
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)
+        | TokenLiteral::Easing(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -648,6 +660,69 @@ fn literal_kind_name(lit: &TokenLiteral) -> &'static str {
         TokenLiteral::Shadow(_) => "a shadow literal",
         TokenLiteral::Filter(_) => "a filter literal",
         TokenLiteral::Mask(_) => "a mask literal",
+        TokenLiteral::Duration(_) => "a duration literal",
+        TokenLiteral::Easing(_) => "an easing literal",
+    }
+}
+
+fn validate_duration(
+    token_id: &str,
+    literal: &TokenLiteral,
+    span: Option<crate::ast::Span>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<ResolvedValue> {
+    match literal {
+        TokenLiteral::Duration(dur) => {
+            if dur.to_ms().is_some_and(|ms| ms >= 0.0) {
+                Some(ResolvedValue::Duration(dur.clone()))
+            } else {
+                diagnostics.push(invalid_value(
+                    token_id,
+                    &format!(
+                        "duration token '{}' must be a non-negative `(ms)` or `(s)` value, got '{}'",
+                        token_id,
+                        dur.to_kdl_string()
+                    ),
+                    span,
+                ));
+                None
+            }
+        }
+        other => {
+            diagnostics.push(invalid_value(
+                token_id,
+                &format!(
+                    "duration token '{}' must have a duration literal value (e.g. (ms)220), got {}",
+                    token_id,
+                    literal_kind_name(other),
+                ),
+                span,
+            ));
+            None
+        }
+    }
+}
+
+fn validate_easing(
+    token_id: &str,
+    literal: &TokenLiteral,
+    span: Option<crate::ast::Span>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<ResolvedValue> {
+    match literal {
+        TokenLiteral::Easing(easing) => Some(ResolvedValue::Easing(easing.clone())),
+        other => {
+            diagnostics.push(invalid_value(
+                token_id,
+                &format!(
+                    "easing token '{}' must have an easing literal value, got {}",
+                    token_id,
+                    literal_kind_name(other),
+                ),
+                span,
+            ));
+            None
+        }
     }
 }
 
@@ -664,6 +739,8 @@ pub(super) fn type_name_of(t: &TokenType) -> &str {
         TokenType::Shadow => "shadow",
         TokenType::Filter => "filter",
         TokenType::Mask => "mask",
+        TokenType::Duration => "duration",
+        TokenType::Easing => "easing",
         TokenType::Unknown(s) => s.as_str(),
     }
 }

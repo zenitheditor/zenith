@@ -140,6 +140,8 @@ pub(crate) fn type_name(t: &TokenType) -> String {
         TokenType::Shadow => "shadow".to_owned(),
         TokenType::Filter => "filter".to_owned(),
         TokenType::Mask => "mask".to_owned(),
+        TokenType::Duration => "duration".to_owned(),
+        TokenType::Easing => "easing".to_owned(),
         TokenType::Unknown(s) => s.clone(),
     }
 }
@@ -164,6 +166,8 @@ pub(crate) fn resolved_json(v: &ResolvedValue) -> Value {
         ResolvedValue::Shadow(s) => json!({ "shadow_layers": s.layers.len() }),
         ResolvedValue::Filter(f) => json!({ "filter_ops": f.ops.len() }),
         ResolvedValue::Mask(m) => json!({ "mask_feather": m.feather, "invert": m.invert }),
+        ResolvedValue::Duration(d) => json!(d.to_kdl_string()),
+        ResolvedValue::Easing(e) => json!(format!("{e:?}")),
     }
 }
 

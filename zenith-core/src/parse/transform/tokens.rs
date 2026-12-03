@@ -102,6 +102,30 @@ fn transform_token(node: &KdlNode) -> Result<Token, ParseError> {
         });
     }
 
+    if token_type == TokenType::Duration {
+        let token_value = super::motion::transform_duration_token(node)?;
+        let source_span = node_span(node);
+        return Ok(Token {
+            id,
+            token_type,
+            value: token_value,
+            set,
+            source_span,
+        });
+    }
+
+    if token_type == TokenType::Easing {
+        let token_value = super::motion::transform_easing_token(node)?;
+        let source_span = node_span(node);
+        return Ok(Token {
+            id,
+            token_type,
+            value: token_value,
+            set,
+            source_span,
+        });
+    }
+
     let value_entry = node.entry("value").ok_or_else(|| {
         ParseError::spanless(
             ParseErrorCode::InvalidPropertyValue,

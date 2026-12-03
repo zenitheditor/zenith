@@ -34,6 +34,7 @@ pub fn page_with_bg(id: &str, bg_token_id: &str, children: Vec<Node>) -> Page {
         ports: Vec::new(),
         block_styles: Vec::new(),
         defaults: Default::default(),
+        motion: Default::default(),
         children,
         source_span: None,
     }

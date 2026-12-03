@@ -114,7 +114,9 @@ pub(super) fn check_brand_contract(
             | ResolvedValue::Gradient(_)
             | ResolvedValue::Shadow(_)
             | ResolvedValue::Filter(_)
-            | ResolvedValue::Mask(_) => {}
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => {}
         }
     }
 }

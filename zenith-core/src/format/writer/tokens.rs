@@ -40,6 +40,8 @@ fn write_token(token: &Token, out: &mut String, depth: usize) {
         TokenType::Shadow => "shadow",
         TokenType::Filter => "filter",
         TokenType::Mask => "mask",
+        TokenType::Duration => "duration",
+        TokenType::Easing => "easing",
         TokenType::Unknown(s) => s.as_str(),
     };
     out.push_str(" type=\"");
@@ -176,6 +178,11 @@ fn write_token(token: &Token, out: &mut String, depth: usize) {
         return;
     }
 
+    if let TokenValue::Literal(TokenLiteral::Easing(easing)) = &token.value {
+        super::motion::write_easing_token_body(easing, out, depth);
+        return;
+    }
+
     // value
     out.push_str(" value=");
     match &token.value {
@@ -198,6 +205,10 @@ fn write_token(token: &Token, out: &mut String, depth: usize) {
             TokenLiteral::Shadow(_) => {}
             TokenLiteral::Filter(_) => {}
             TokenLiteral::Mask(_) => {}
+            TokenLiteral::Duration(d) => {
+                out.push_str(&d.to_kdl_string());
+            }
+            TokenLiteral::Easing(_) => {}
         },
         TokenValue::Reference { token_id } => {
             out.push_str("(token)\"");

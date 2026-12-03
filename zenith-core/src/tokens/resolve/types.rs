@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::ast::motion::{Duration, EasingLiteral};
 use crate::ast::token::{GradientKind, MaskShape, TokenType};
 use crate::ast::value::Dimension;
 use crate::diagnostics::Diagnostic;
@@ -34,6 +35,8 @@ pub enum ResolvedValue {
     Shadow(ResolvedShadow),
     Filter(ResolvedFilter),
     Mask(ResolvedMask),
+    Duration(Duration),
+    Easing(EasingLiteral),
 }
 
 impl ResolvedValue {
@@ -51,7 +54,9 @@ impl ResolvedValue {
             | ResolvedValue::Gradient(_)
             | ResolvedValue::Shadow(_)
             | ResolvedValue::Filter(_)
-            | ResolvedValue::Mask(_) => None,
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         }
     }
 
@@ -68,7 +73,9 @@ impl ResolvedValue {
             | ResolvedValue::Gradient(_)
             | ResolvedValue::Shadow(_)
             | ResolvedValue::Filter(_)
-            | ResolvedValue::Mask(_) => None,
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         }
     }
 }

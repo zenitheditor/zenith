@@ -601,7 +601,9 @@ pub(in crate::compile) fn resolve_font_weight(
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_) => default,
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_) => default,
             },
             None => default,
         },
@@ -685,7 +687,9 @@ pub(in crate::compile) fn resolve_font_family_name(
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_) => default.to_owned(),
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_) => default.to_owned(),
             },
             None => default.to_owned(),
         },

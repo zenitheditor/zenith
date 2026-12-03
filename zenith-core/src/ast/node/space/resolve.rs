@@ -27,7 +27,9 @@ pub fn resolve_geometry_px(
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_) => None,
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_) => None,
             },
             None => None,
         },

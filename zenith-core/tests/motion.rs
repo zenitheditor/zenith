@@ -1,0 +1,117 @@
+use zenith_core::format::format_document;
+use zenith_core::parse::{KdlAdapter, KdlSource};
+use zenith_core::{Severity, strip_spans, validate};
+
+#[test]
+fn motion_tokens_page_metadata_and_inline_blocks_round_trip() {
+    let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#0f172a"
+    token id="color.fg" type="color" value="#f8fafc"
+    token id="font.sans" type="fontFamily" value="Inter"
+    token id="size.h1" type="dimension" value=(pt)36
+    token id="motion.fast" type="duration" value=(ms)220
+    token id="motion.spring" type="easing" {
+      spring stiffness=260 damping=24 mass=1
+    }
+    token id="motion.ease" type="easing" {
+      cubic-bezier 0.22 1 0.36 1
+    }
+  }
+  styles {}
+  document id="doc.deck" {
+    page id="page.intro" w=(px)1920 h=(px)1080 background=(token)"color.bg" auto-advance=(s)5 loop=#true fps=60 {
+      transition kind="morph" duration=(token)"motion.fast" easing=(token)"motion.spring"
+      notes "Open with the core architecture."
+      motion-defaults enter="fade-up" duration=(token)"motion.fast" easing=(token)"motion.ease"
+      text id="text.headline" x=(px)120 y=(px)140 w=(px)800 h=(px)80 fill=(token)"color.fg" font-family=(token)"font.sans" font-size=(token)"size.h1" {
+        span "Deterministic Motion"
+        motion morph-key="hero-title" {
+          cue step=1 preset="fade-up" duration=(token)"motion.fast" easing=(token)"motion.spring"
+        }
+      }
+    }
+    page id="page.two" w=(px)1920 h=(px)1080 background=(token)"color.bg" {
+      text id="text.headline2" x=(px)120 y=(px)80 w=(px)800 h=(px)80 fill=(token)"color.fg" font-family=(token)"font.sans" font-size=(token)"size.h1" {
+        span "Deterministic Motion"
+        motion morph-key="hero-title"
+      }
+    }
+  }
+}
+"##;
+
+    let doc = KdlAdapter.parse(src.as_bytes()).expect("parse motion doc");
+    let report = validate(&doc);
+    let errors: Vec<_> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "unexpected validation errors: {errors:?}"
+    );
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "token.unused" && d.message.contains("motion.")),
+        "motion tokens should be counted as referenced: {:?}",
+        report.diagnostics
+    );
+
+    let formatted = format_document(&doc).expect("format");
+    let reparsed = KdlAdapter.parse(&formatted).expect("reparse");
+    assert_eq!(strip_spans(doc), strip_spans(reparsed));
+    let formatted_twice =
+        format_document(&KdlAdapter.parse(&formatted).unwrap()).expect("format twice");
+    assert_eq!(formatted, formatted_twice);
+}
+
+#[test]
+fn motion_validation_flags_errors_and_choreography_hygiene() {
+    let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.fg" type="color" value="#f8fafc"
+    token id="motion.bad_spring" type="easing" {
+      spring stiffness=200 damping=0 mass=1
+    }
+    token id="motion.bouncy" type="easing" {
+      spring stiffness=400 damping=4 mass=1
+    }
+  }
+  styles {}
+  document id="doc.bad" {
+    page id="page.1" w=(px)1280 h=(px)720 {
+      rect id="r1" x=(px)10 y=(px)10 w=(px)100 h=(px)100 fill=(token)"color.fg" {
+        motion morph-key="dup" {
+          cue step=0 duration=(ms)-50 easing=(token)"motion.bad_spring"
+          cue step=1 duration=(ms)2500 easing=(token)"motion.bouncy"
+          cue step=2 duration=(token)"motion.missing" easing=(token)"motion.missing_ease"
+        }
+      }
+      rect id="r2" x=(px)200 y=(px)10 w=(px)100 h=(px)100 fill=(token)"color.fg" {
+        motion morph-key="dup"
+      }
+    }
+  }
+}
+"##;
+
+    let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+    let report = validate(&doc);
+    let codes: Vec<&str> = report.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"motion.invalid_step_order"), "{codes:?}");
+    assert!(codes.contains(&"motion.negative_duration"), "{codes:?}");
+    assert!(codes.contains(&"motion.invalid_spring_params"), "{codes:?}");
+    assert!(
+        codes.contains(&"motion.unknown_duration_token"),
+        "{codes:?}"
+    );
+    assert!(codes.contains(&"motion.unknown_easing_token"), "{codes:?}");
+    assert!(codes.contains(&"motion.duplicate_morph_key"), "{codes:?}");
+    assert!(codes.contains(&"motion.excessive_duration"), "{codes:?}");
+    assert!(codes.contains(&"motion.high_overshoot_spring"), "{codes:?}");
+    assert!(codes.contains(&"motion.unmatched_morph_key"), "{codes:?}");
+}

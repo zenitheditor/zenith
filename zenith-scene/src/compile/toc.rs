@@ -370,6 +370,7 @@ mod tests {
             ports: Vec::new(),
             block_styles: Vec::new(),
             defaults: Default::default(),
+            motion: Default::default(),
             children,
             source_span: None,
         }

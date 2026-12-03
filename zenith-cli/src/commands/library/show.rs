@@ -169,6 +169,8 @@ pub fn show(spec: &str, project_dir: Option<&Path>, json: bool) -> Result<String
                 TokenType::FontWeight => "fontWeight".to_owned(),
                 TokenType::Gradient => "gradient".to_owned(),
                 TokenType::Shadow => "shadow".to_owned(),
+                TokenType::Duration => "duration".to_owned(),
+                TokenType::Easing => "easing".to_owned(),
                 TokenType::Unknown(s) => s.clone(),
             };
 
@@ -209,6 +211,8 @@ pub fn show(spec: &str, project_dir: Option<&Path>, json: bool) -> Result<String
                     TokenLiteral::Shadow(s) => {
                         format!("shadow with {} layer(s)", s.layers.len())
                     }
+                    TokenLiteral::Duration(d) => d.to_kdl_string(),
+                    TokenLiteral::Easing(e) => format!("{e:?}"),
                 },
             };
 

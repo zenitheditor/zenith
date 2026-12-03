@@ -254,7 +254,9 @@ fn register_local_fonts(host: Host<'_>, provider: &mut BytesFontProvider, doc: &
                 | TokenLiteral::Gradient(_)
                 | TokenLiteral::Shadow(_)
                 | TokenLiteral::Filter(_)
-                | TokenLiteral::Mask(_),
+                | TokenLiteral::Mask(_)
+                | TokenLiteral::Duration(_)
+                | TokenLiteral::Easing(_),
             )
             | TokenValue::Reference { .. } => None,
         })

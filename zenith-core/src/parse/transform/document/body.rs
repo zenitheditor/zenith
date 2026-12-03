@@ -57,6 +57,9 @@ pub(in crate::parse::transform) fn transform_children(
     let mut children: Vec<Node> = Vec::new();
     if let Some(doc) = node.children() {
         for child in doc.nodes() {
+            if child.name().value() == "motion" {
+                continue;
+            }
             children.push(transform_child(child, node, sink)?);
         }
     }

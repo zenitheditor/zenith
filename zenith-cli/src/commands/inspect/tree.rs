@@ -424,7 +424,9 @@ fn opt_pv_to_f64(pv: Option<&PropertyValue>, resolved: &Resolved) -> Option<f64>
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_),
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_),
             )
             | None => None,
         },

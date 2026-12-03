@@ -225,6 +225,7 @@ pub(super) fn transform_group(
                     let param_id = required_string_prop(child, "id")?.to_owned();
                     editable_param_ids.push(param_id);
                 }
+                "motion" => {}
                 _ => children.push(transform_child(child, node, sink)?),
             }
         }

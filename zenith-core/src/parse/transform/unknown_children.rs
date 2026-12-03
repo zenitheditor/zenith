@@ -181,8 +181,10 @@ fn token_spec(node: &KdlNode) -> Spec {
         TokenType::Shadow => Spec::Only(&["layer"]),
         TokenType::Filter => Spec::Only(FILTER_OPS),
         TokenType::Mask => Spec::Only(MASK_SHAPES),
+        TokenType::Easing => Spec::Only(&["linear", "cubic-bezier", "spring", "steps"]),
         TokenType::Color
         | TokenType::Dimension
+        | TokenType::Duration
         | TokenType::Number
         | TokenType::FontFamily
         | TokenType::FontWeight

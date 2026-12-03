@@ -9,6 +9,7 @@ pub mod defaults;
 pub mod document;
 pub mod kerning;
 pub mod library;
+pub mod motion;
 pub mod node;
 pub mod policy;
 pub mod provenance;
@@ -37,6 +38,10 @@ pub use document::{
 };
 pub use kerning::KerningPair;
 pub use library::LibraryDef;
+pub use motion::{
+    Duration, DurationUnit, EasingLiteral, MotionCue, MotionDefaults, MotionDurationRef,
+    MotionEasingRef, NodeMotion, PageMotion, PageTransition,
+};
 pub use node::{
     Anchor, AnchorEdge, AnchorKind, AnchorRefs, AnchorSiblings, AnchorView, ChartNode, ChartSeries,
     CodeNode, ConnectorAnchor, ConnectorAnchorParseError, ConnectorNode, EllipseNode, FieldNode,

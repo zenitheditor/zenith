@@ -517,6 +517,7 @@ fn page_with_folds(id: &str, w: f64, h: f64, folds: Vec<Fold>, children: Vec<Nod
         ports: Vec::new(),
         block_styles: Vec::new(),
         defaults: Default::default(),
+        motion: Default::default(),
         children,
         source_span: None,
     }
@@ -704,6 +705,7 @@ fn page_with_zones(
         ports: Vec::new(),
         block_styles: Vec::new(),
         defaults: Default::default(),
+        motion: Default::default(),
         children,
         source_span: None,
     }

@@ -161,6 +161,18 @@ fn strip_page(page: &mut Page) {
     }
     strip_ports(&mut page.ports);
     strip_defaults(&mut page.defaults);
+    if let Some(tr) = &mut page.motion.transition {
+        tr.source_span = None;
+    }
+    if let Some(def) = &mut page.motion.defaults {
+        def.source_span = None;
+    }
+    for nm in page.motion.nodes.values_mut() {
+        nm.source_span = None;
+        for cue in &mut nm.cues {
+            cue.source_span = None;
+        }
+    }
     for node in &mut page.children {
         strip_node_spans(node);
     }

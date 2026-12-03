@@ -78,6 +78,9 @@ pub(super) fn collect_unsupported_children(node: &KdlNode, sink: &mut Vec<Unsupp
         ChildPolicy::Allowed(allowed) => {
             if let Some(doc) = node.children() {
                 for child in doc.nodes() {
+                    if child.name().value() == "motion" {
+                        continue;
+                    }
                     if !allowed.contains(&child.name().value()) {
                         push_unsupported(node, child, allowed, sink);
                     }

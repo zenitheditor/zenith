@@ -68,6 +68,8 @@ fn parse_token_literal(token_type: &TokenType, value: &str) -> Option<TokenLiter
         | TokenType::Shadow
         | TokenType::Filter
         | TokenType::Mask
+        | TokenType::Duration
+        | TokenType::Easing
         | TokenType::Unknown(_) => None,
     }
 }
@@ -85,6 +87,8 @@ fn token_type_name(token_type: &TokenType) -> &str {
         TokenType::Shadow => "shadow",
         TokenType::Filter => "filter",
         TokenType::Mask => "mask",
+        TokenType::Duration => "duration",
+        TokenType::Easing => "easing",
         TokenType::Unknown(s) => s.as_str(),
     }
 }
@@ -366,7 +370,7 @@ pub(super) fn apply_create_token(
                 return;
             }
         },
-        TokenType::Unknown(_) => {
+        TokenType::Unknown(_) | TokenType::Duration | TokenType::Easing => {
             diagnostics.push(Diagnostic::error(
                 "tx.invalid_value",
                 format!(
@@ -433,6 +437,8 @@ pub(super) fn apply_update_token_value(
         | TokenType::Shadow
         | TokenType::Filter
         | TokenType::Mask
+        | TokenType::Duration
+        | TokenType::Easing
         | TokenType::Unknown(_) => {
             diagnostics.push(Diagnostic::error(
                 "tx.invalid_value",

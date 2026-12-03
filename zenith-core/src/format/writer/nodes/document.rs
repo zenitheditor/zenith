@@ -14,7 +14,7 @@ use crate::format::writer::{
 use crate::format::writer::defaults::write_defaults_block;
 
 use super::helpers::write_block_style;
-use super::write_children_block;
+use super::write_children_block_with_motion;
 
 // ---------------------------------------------------------------------------
 // Document body
@@ -74,10 +74,12 @@ fn write_page(page: &Page, out: &mut String, depth: usize) {
     write_opt_dimension(out, "margin-bottom", &page.margin_bottom);
     write_opt_str(out, "parity", &page.parity);
     write_opt_str(out, "master", &page.master);
+    crate::format::writer::motion::write_page_motion_attrs(&page.motion, out);
 
     out.push_str(" {\n");
     // Page-scope defaults open the page body.
     write_defaults_block(&page.defaults, out, depth + 1);
+    crate::format::writer::motion::write_page_motion_children(&page.motion, out, depth + 1);
     // Safe-zones, folds, construction guides, and ports are page metadata,
     // emitted before block decls and renderable children.
     for zone in &page.safe_zones {
@@ -92,7 +94,7 @@ fn write_page(page: &Page, out: &mut String, depth: usize) {
     for bs in &page.block_styles {
         write_block_style(bs, out, depth + 1);
     }
-    write_children_block(&page.children, out, depth);
+    write_children_block_with_motion(&page.children, &page.motion.nodes, out, depth);
     indent(out, depth);
     out.push_str("}\n");
 }

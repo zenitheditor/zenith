@@ -28,6 +28,7 @@ mod helpers;
 mod kerning;
 mod layout;
 mod leaf;
+mod motion;
 mod node;
 mod page;
 mod pattern;

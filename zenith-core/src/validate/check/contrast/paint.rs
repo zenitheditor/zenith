@@ -49,7 +49,9 @@ pub(super) fn resolve_fill_paint(
         | ResolvedValue::FontWeight(_)
         | ResolvedValue::Shadow(_)
         | ResolvedValue::Filter(_)
-        | ResolvedValue::Mask(_) => None,
+        | ResolvedValue::Mask(_)
+        | ResolvedValue::Duration(_)
+        | ResolvedValue::Easing(_) => None,
     }
 }
 
@@ -68,7 +70,9 @@ fn resolved_color_paint(token: &ResolvedToken, opacity: f64) -> Option<PaintColo
         | ResolvedValue::Gradient(_)
         | ResolvedValue::Shadow(_)
         | ResolvedValue::Filter(_)
-        | ResolvedValue::Mask(_) => None,
+        | ResolvedValue::Mask(_)
+        | ResolvedValue::Duration(_)
+        | ResolvedValue::Easing(_) => None,
     }
 }
 

@@ -876,6 +876,14 @@ fn validate_pass(
         }
     }
 
+    // ── Motion validation & hygiene checks ────────────────────────────────
+    super::motion::check_motion(
+        doc,
+        resolved_tokens,
+        &mut referenced_token_ids,
+        &mut diagnostics,
+    );
+
     // ── Step 3: unused token check ────────────────────────────────────────
     referenced_token_ids.extend(extra_referenced.iter().cloned());
     check_unused_tokens(doc, &referenced_token_ids, &mut diagnostics);

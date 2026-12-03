@@ -60,6 +60,8 @@ fn token_type_str(tt: &zenith_core::TokenType) -> &'static str {
         zenith_core::TokenType::Shadow => "shadow",
         zenith_core::TokenType::Filter => "filter",
         zenith_core::TokenType::Mask => "mask",
+        zenith_core::TokenType::Duration => "duration",
+        zenith_core::TokenType::Easing => "easing",
         zenith_core::TokenType::Unknown(_) => "unknown",
     }
 }
@@ -128,6 +130,8 @@ fn resolved_value_str(rv: &ResolvedValue) -> String {
                 m.invert
             )
         }
+        ResolvedValue::Duration(d) => d.to_kdl_string(),
+        ResolvedValue::Easing(e) => format!("{e:?}"),
     }
 }
 

@@ -329,6 +329,8 @@ fn op_token_type_str(ty: &TokenType) -> Option<&'static str> {
         | TokenType::Shadow
         | TokenType::Filter
         | TokenType::Mask
+        | TokenType::Duration
+        | TokenType::Easing
         | TokenType::Unknown(_) => None,
     }
 }
@@ -345,6 +347,8 @@ fn token_type_label(ty: &TokenType) -> String {
         TokenType::Shadow => "shadow".to_owned(),
         TokenType::Filter => "filter".to_owned(),
         TokenType::Mask => "mask".to_owned(),
+        TokenType::Duration => "duration".to_owned(),
+        TokenType::Easing => "easing".to_owned(),
         TokenType::Unknown(s) => s.clone(),
     }
 }
@@ -374,7 +378,9 @@ fn encode_literal(lit: &TokenLiteral) -> Option<String> {
         TokenLiteral::Gradient(_)
         | TokenLiteral::Shadow(_)
         | TokenLiteral::Filter(_)
-        | TokenLiteral::Mask(_) => None,
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)
+        | TokenLiteral::Easing(_) => None,
     }
 }
 

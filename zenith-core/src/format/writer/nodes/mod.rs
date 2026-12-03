@@ -6,7 +6,9 @@
 //! re-exports consumed by `format::writer`, the `write_node` dispatcher, and the
 //! shared child-block edge that feeds it.
 
-use crate::ast::Node;
+use std::collections::BTreeMap;
+
+use crate::ast::{Node, NodeMotion};
 
 mod container;
 mod document;
@@ -75,6 +77,64 @@ pub(super) fn write_children_block(children: &[Node], out: &mut String, depth: u
     for child in children {
         write_node(child, out, depth + 1);
     }
+}
+
+/// Emit `children` at `depth + 1`, injecting inline `motion { ... }` blocks for
+/// any node whose `id` appears in `node_motions`. When `node_motions` is empty,
+/// delegates directly to [`write_children_block`] (byte-identical).
+pub(super) fn write_children_block_with_motion(
+    children: &[Node],
+    node_motions: &BTreeMap<String, NodeMotion>,
+    out: &mut String,
+    depth: usize,
+) {
+    if node_motions.is_empty() {
+        write_children_block(children, out, depth);
+        return;
+    }
+    for child in children {
+        write_node_with_motion(child, node_motions, out, depth + 1);
+    }
+}
+
+fn write_node_with_motion(
+    node: &Node,
+    node_motions: &BTreeMap<String, NodeMotion>,
+    out: &mut String,
+    depth: usize,
+) {
+    let mut buf = String::new();
+    write_node(node, &mut buf, depth);
+
+    // If this node is a container whose descendants have motion, inject inside
+    // each descendant first by recursively rewriting only when needed.
+    if let Some(id) = node.id()
+        && let Some(motion) = node_motions.get(id)
+        && !motion.is_empty()
+    {
+        let mut closing = String::new();
+        super::indent(&mut closing, depth);
+        closing.push_str("}\n");
+
+        let mut motion_block = String::new();
+        super::motion::write_node_motion_block(motion, &mut motion_block, depth + 1);
+
+        if let Some(prefix) = buf.strip_suffix(&closing) {
+            out.push_str(prefix);
+            out.push_str(&motion_block);
+            out.push_str(&closing);
+            return;
+        }
+        if let Some(line) = buf.strip_suffix('\n') {
+            out.push_str(line);
+            out.push_str(" {\n");
+            out.push_str(&motion_block);
+            out.push_str(&closing);
+            return;
+        }
+    }
+
+    out.push_str(&buf);
 }
 
 /// Emit a component definition's child nodes at `depth + 1` indentation.

@@ -157,6 +157,8 @@ pub fn materialize_token(
         | TokenType::Gradient
         | TokenType::Shadow
         | TokenType::Filter
+        | TokenType::Duration
+        | TokenType::Easing
         | TokenType::Unknown(_) => "filter",
     };
 

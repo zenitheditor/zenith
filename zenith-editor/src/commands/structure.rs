@@ -439,7 +439,9 @@ pub(crate) fn add(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_) => false,
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_) => false,
             })
             .map(|(k, _)| k.clone())
             .unwrap_or_else(|| ensure_token(base, "dimension", &format!("(px){}", fmt_px(px))))

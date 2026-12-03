@@ -51,6 +51,7 @@ mod driver;
 mod fold;
 mod geometry;
 mod margin;
+mod motion;
 mod nodes;
 mod passes;
 mod placeholder;

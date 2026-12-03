@@ -14,6 +14,8 @@ pub fn token_types() -> &'static [&'static str] {
     &[
         "color",
         "dimension",
+        "duration",
+        "easing",
         "filter",
         "fontFamily",
         "fontWeight",
@@ -35,6 +37,8 @@ pub fn token_type_summary(ty: &str) -> Option<&'static str> {
     match ty {
         "color" => Some("sRGB hex, alpha-hex, or CMYK color constant."),
         "dimension" => Some("Typed measurement with unit: px, pt, pct, or deg."),
+        "duration" => Some("Motion duration with time unit: (ms) or (s)."),
+        "easing" => Some("Motion easing curve: linear, cubic-bezier, spring, steps, or named."),
         "filter" => Some("Ordered stack of image filter ops (grayscale, duotone, noise, …)."),
         "fontFamily" => Some("Named font-family string used for typography."),
         "fontWeight" => Some("Integer font weight in 100–900 (e.g. 400 = regular, 700 = bold)."),
@@ -87,6 +91,20 @@ pub fn token_type_descriptor(ty: &str) -> Option<TokenTypeDescriptor> {
             value_form: "Dimension literal: (px)N, (pt)N, (pct)N, or (deg)N — annotation then bare number, no space. E.g. (px)16, (pt)12, (pct)100, (deg)45.",
             child_nodes: "",
             example: r#"token id="dim.radius.card" type="dimension" value=(px)8"#,
+        }),
+        "duration" => Some(TokenTypeDescriptor {
+            type_name: "duration",
+            summary: token_type_summary("duration").unwrap_or(""),
+            value_form: "Time duration literal: (ms)N or (s)N — annotation then bare non-negative number, no space. E.g. (ms)220, (s)0.4.",
+            child_nodes: "",
+            example: r#"token id="motion.fast" type="duration" value=(ms)220"#,
+        }),
+        "easing" => Some(TokenTypeDescriptor {
+            type_name: "easing",
+            summary: token_type_summary("easing").unwrap_or(""),
+            value_form: r#"Optional named string ("linear", "ease-out", "snappy") or child curve block."#,
+            child_nodes: "Optional single child: linear, cubic-bezier x1 y1 x2 y2, spring stiffness=N damping=N mass=N, or steps N.",
+            example: "token id=\"motion.spring\" type=\"easing\" {\n    spring stiffness=260 damping=24 mass=1\n}",
         }),
         "filter" => Some(TokenTypeDescriptor {
             type_name: "filter",
@@ -172,6 +190,8 @@ mod tests {
             TokenType::Shadow => 1,
             TokenType::Filter => 1,
             TokenType::Mask => 1,
+            TokenType::Duration => 1,
+            TokenType::Easing => 1,
             // Unknown is intentionally excluded from the authorable type list.
             // This arm is required for exhaustiveness.
             TokenType::Unknown(_) => 1,
@@ -180,7 +200,7 @@ mod tests {
 
     /// Total number of `TokenType` variants as recorded in the exhaustive match above.
     /// Updated by hand when a variant is added (compile error forces it).
-    const TOTAL_TOKEN_TYPE_VARIANTS: usize = 10; // 9 authorable + 1 Unknown
+    const TOTAL_TOKEN_TYPE_VARIANTS: usize = 12; // 11 authorable + 1 Unknown
 
     #[test]
     fn token_type_summary_covers_every_token_type() {

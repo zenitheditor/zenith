@@ -103,6 +103,16 @@ pub(in crate::validate::check) fn check_recipes(
                      not 'color'; palette entries must be color tokens",
                     recipe.id, token_id
                 )),
+                Some(TokenType::Duration) => Some(format!(
+                    "recipe '{}': palette token '{}' is declared but has type 'duration', \
+                     not 'color'; palette entries must be color tokens",
+                    recipe.id, token_id
+                )),
+                Some(TokenType::Easing) => Some(format!(
+                    "recipe '{}': palette token '{}' is declared but has type 'easing', \
+                     not 'color'; palette entries must be color tokens",
+                    recipe.id, token_id
+                )),
                 Some(TokenType::Unknown(type_name)) => Some(format!(
                     "recipe '{}': palette token '{}' is declared but has type '{}', \
                      not 'color'; palette entries must be color tokens",

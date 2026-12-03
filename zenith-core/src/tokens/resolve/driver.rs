@@ -156,7 +156,9 @@ pub fn resolve_tokens(block: &TokenBlock) -> TokenResolution {
             | ResolvedValue::FontWeight(_)
             | ResolvedValue::Shadow(_)
             | ResolvedValue::Filter(_)
-            | ResolvedValue::Mask(_) => None,
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         })
         .collect();
 
@@ -217,7 +219,9 @@ pub fn resolve_tokens(block: &TokenBlock) -> TokenResolution {
             | ResolvedValue::FontWeight(_)
             | ResolvedValue::Gradient(_)
             | ResolvedValue::Filter(_)
-            | ResolvedValue::Mask(_) => None,
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         })
         .collect();
 

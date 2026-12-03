@@ -137,6 +137,7 @@ pub(in crate::engine) fn apply_add_page(
         ports: Vec::new(),
         block_styles: Vec::new(),
         defaults: Default::default(),
+        motion: Default::default(),
         children: Vec::new(),
         source_span: None,
     };

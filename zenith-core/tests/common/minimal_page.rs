@@ -28,6 +28,7 @@ pub fn minimal_page(id: &str, children: Vec<Node>) -> Page {
         ports: Vec::new(),
         block_styles: Vec::new(),
         defaults: Default::default(),
+        motion: Default::default(),
         children,
         source_span: None,
     }

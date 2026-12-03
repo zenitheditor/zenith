@@ -41,6 +41,7 @@ use crate::ast::{
 use crate::error::FormatError;
 
 mod defaults;
+mod motion;
 mod nodes;
 mod primitives;
 mod styles;

@@ -32,6 +32,7 @@ pub fn bounded_page(id: &str, w: f64, h: f64, children: Vec<Node>) -> Page {
         ports: Vec::new(),
         block_styles: Vec::new(),
         defaults: Default::default(),
+        motion: Default::default(),
         children,
         source_span: None,
     }

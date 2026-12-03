@@ -829,6 +829,7 @@ fn page_unknown_unit_produces_invalid_geometry() {
             ports: Vec::new(),
             block_styles: Vec::new(),
             defaults: Default::default(),
+            motion: Default::default(),
             children: vec![],
             source_span: None,
         }],

@@ -211,7 +211,9 @@ pub(crate) fn resolve_property_dimension_px(
                 | ResolvedValue::Gradient(_)
                 | ResolvedValue::Shadow(_)
                 | ResolvedValue::Filter(_)
-                | ResolvedValue::Mask(_) => default,
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_)
+                | ResolvedValue::Easing(_) => default,
             },
             None => default,
         },
