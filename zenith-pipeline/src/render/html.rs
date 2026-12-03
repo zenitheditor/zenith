@@ -13,7 +13,7 @@ use zenith_scene::{CompileOptions, CompiledBox, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
 use super::html_motion::{
-    plan_page_geometry_morphs, populate_follow_samples, resolve_camera_keyframes,
+    GeometryBoxes, plan_page_geometry_morphs, populate_follow_samples, resolve_camera_keyframes,
 };
 use super::options::RenderOptions;
 use super::pacing::page_auto_advance_ms;
@@ -252,7 +252,16 @@ pub fn render_html(
                         plans.get(slot - 1),
                     ) {
                         (Some(prev_page), Some(curr_page), Some(prev_plan)) => {
-                            plan_page_geometry_morphs(prev_page, curr_page, prev_plan, plan)
+                            plan_page_geometry_morphs(
+                                prev_page,
+                                curr_page,
+                                prev_plan,
+                                plan,
+                                GeometryBoxes {
+                                    prev: indices.get(slot - 1).and_then(|i| page_boxes.get(i)),
+                                    curr: page_boxes.get(&index),
+                                },
+                            )
                         }
                         _ => Vec::new(),
                     }

@@ -22,7 +22,7 @@ use zenith_scene::ir::PathSegment as ScenePathSegment;
 use zenith_scene::{CompileOptions, CompiledBox, PageCompiler, Scene, SceneCommand};
 
 use super::compile::compile_local_for_render_with_options;
-use super::html_motion::{collect_page_paths, path_node_to_compound};
+use super::html_motion::{GeometryBoxes, collect_page_paths, page_path_geometry};
 use super::options::RenderOptions;
 use crate::error::PipelineError;
 use crate::prepare::govern_compile_diagnostics;
@@ -119,9 +119,16 @@ pub(super) fn prepare_transition(
                 ctx.doc.body.pages.get(prev_page_idx),
                 ctx.doc.body.pages.get(curr_page_idx),
             ) {
-                (Some(prev_pg), Some(curr_pg)) => {
-                    plan_geometry_morph_map(prev_pg, curr_pg, prev_plan, curr_plan)
-                }
+                (Some(prev_pg), Some(curr_pg)) => plan_geometry_morph_map(
+                    prev_pg,
+                    curr_pg,
+                    prev_plan,
+                    curr_plan,
+                    GeometryBoxes {
+                        prev: Some(&prev_boxes),
+                        curr: Some(&curr_boxes),
+                    },
+                ),
                 _ => (BTreeMap::new(), BTreeSet::new()),
             };
 
@@ -306,6 +313,7 @@ fn plan_geometry_morph_map(
     curr_page: &Page,
     prev_plan: &MotionPlan,
     curr_plan: &MotionPlan,
+    boxes: GeometryBoxes<'_>,
 ) -> (BTreeMap<String, MorphPlan>, BTreeSet<String>) {
     let from_paths = collect_page_paths(&prev_page.children);
     let to_paths = collect_page_paths(&curr_page.children);
@@ -334,10 +342,10 @@ fn plan_geometry_morph_map(
         let Some(&(from_id, from_node)) = from_by_key.get(&key) else {
             continue;
         };
-        let Some(from_geom) = path_node_to_compound(from_node) else {
+        let Some(from_geom) = page_path_geometry(from_node, boxes.prev) else {
             continue;
         };
-        let Some(to_geom) = path_node_to_compound(to_node) else {
+        let Some(to_geom) = page_path_geometry(to_node, boxes.curr) else {
             continue;
         };
         if let Ok(plan) = plan_geometry_morph(&from_geom, &to_geom, CompoundFillRule::NonZero)
