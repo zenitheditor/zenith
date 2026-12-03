@@ -535,8 +535,9 @@ pub const PRESENTER_JS: &str = r#"(function(){
 
   function scheduleAutoAdvance() {
     if (timer) { clearTimeout(timer); timer = null; }
-    if (meta.autoAdvanceMs && meta.autoAdvanceMs > 0 && !document.body.classList.contains('is-grid')) {
-      timer = setTimeout(function(){ nextAction(true); }, meta.autoAdvanceMs);
+    const autoMs = parseInt(slides[index].getAttribute('data-auto-advance') || '0', 10);
+    if (autoMs > 0 && !document.body.classList.contains('is-grid')) {
+      timer = setTimeout(function(){ nextAction(true); }, autoMs);
     }
   }
 

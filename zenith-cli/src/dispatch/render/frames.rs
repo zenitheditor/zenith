@@ -135,7 +135,7 @@ pub(super) fn stream_frames_output(
     project_dir: Option<&Path>,
     page: Option<usize>,
     opts: RenderOptions<'_>,
-    fps: u32,
+    fps: Option<u32>,
     frames_dir: Option<&Path>,
     pipe_ffmpeg: Option<&Path>,
 ) -> Result<FramesSummary, PipelineError> {
@@ -179,7 +179,7 @@ pub(super) fn stream_frames_output(
             }
             if let Some(mp4_out) = pipe_ffmpeg {
                 if ffmpeg.is_none() {
-                    match FfmpegProcess::spawn(mp4_out, fps) {
+                    match FfmpegProcess::spawn(mp4_out, frame.fps) {
                         Ok(proc) => ffmpeg = Some(proc),
                         Err(err) => {
                             io_error = Some(err);

@@ -76,6 +76,7 @@ fn multi_slide_html_prefixes_svg_defs_and_preserves_node_groups() {
                     svg: &svg0,
                     notes: Some("Slide 1"),
                     motion_json: None,
+                    auto_advance_ms: None,
                 },
                 HtmlSlide {
                     page_id: "page.2",
@@ -84,6 +85,7 @@ fn multi_slide_html_prefixes_svg_defs_and_preserves_node_groups() {
                     svg: &svg1,
                     notes: None,
                     motion_json: None,
+                    auto_advance_ms: None,
                 },
             ],
             &HtmlDeckOptions::default(),

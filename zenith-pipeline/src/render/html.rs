@@ -16,6 +16,7 @@ use super::html_motion::{
     plan_page_geometry_morphs, populate_follow_samples, resolve_camera_keyframes,
 };
 use super::options::RenderOptions;
+use super::pacing::page_auto_advance_ms;
 use super::scale::check_vector_raster_scale;
 use super::svg::rasterization_diagnostics;
 use crate::assets::{
@@ -177,6 +178,7 @@ pub fn render_html(
         svg: String,
         notes: Option<String>,
         motion_json: Option<String>,
+        auto_advance_ms: Option<u64>,
     }
 
     let mut owned_slides = Vec::with_capacity(indices.len());
@@ -292,6 +294,7 @@ pub fn render_html(
             svg,
             notes,
             motion_json,
+            auto_advance_ms: page_auto_advance_ms(&doc, index).map(|ms| ms.round() as u64),
         });
     }
 
@@ -309,19 +312,16 @@ pub fn render_html(
             svg: &s.svg,
             notes: s.notes.as_deref(),
             motion_json: s.motion_json.as_deref(),
+            auto_advance_ms: s.auto_advance_ms,
         })
         .collect();
 
-    let first_page_motion = indices
+    let loop_deck = doc
+        .body
+        .pages
         .first()
-        .and_then(|&i| doc.body.pages.get(i))
-        .map(|p| &p.motion);
-    let auto_advance_ms = first_page_motion
-        .and_then(|m| m.auto_advance.as_ref())
-        .and_then(|d| d.to_ms())
-        .filter(|&ms| ms > 0.0)
-        .map(|ms| ms.round() as u64);
-    let loop_deck = first_page_motion.and_then(|m| m.loop_deck).unwrap_or(false);
+        .and_then(|p| p.motion.loop_deck)
+        .unwrap_or(false);
 
     let title = doc
         .project
@@ -330,15 +330,7 @@ pub fn render_html(
         .filter(|name| !name.is_empty())
         .unwrap_or("Zenith Presentation")
         .to_owned();
-    let html = render_html_deck(
-        &slides,
-        &HtmlDeckOptions {
-            title,
-            auto_advance_ms,
-            loop_deck,
-        },
-    )
-    .map_err(|e| {
+    let html = render_html_deck(&slides, &HtmlDeckOptions { title, loop_deck }).map_err(|e| {
         PipelineError::new("render.html_failed", format!("HTML export failed: {e}"), 2)
             .with_import_files(import_files.clone())
     })?;

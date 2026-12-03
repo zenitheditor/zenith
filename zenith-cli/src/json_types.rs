@@ -154,7 +154,8 @@ pub struct TokensOutput {
 /// `status` is `"ok"` when every requested output was written, else
 /// `"blocked"`. `outputs` lists the written paths in write order. `images`
 /// lists every written PNG with its pixel size and raster scale, in write
-/// order; it is omitted when no PNG was written.
+/// order; it is omitted when no PNG was written. `frames` reports the frame
+/// sequence of `--frames` / `--pipe-ffmpeg`; it is omitted otherwise.
 #[derive(Debug, Serialize)]
 pub struct RenderOutput {
     pub schema: &'static str,
@@ -164,7 +165,21 @@ pub struct RenderOutput {
     pub images: Vec<RenderImageJson>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rasterized_regions: Vec<RenderRasterizedRegionJson>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<RenderFramesJson>,
     pub diagnostics: Vec<DiagnosticJson>,
+}
+
+/// The frame sequence of `--frames` / `--pipe-ffmpeg`.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct RenderFramesJson {
+    /// Frames written or encoded.
+    pub count: usize,
+    pub fps: u32,
+    /// `count / fps`: the clip length in seconds.
+    pub duration_sec: f64,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// One raster fallback range in a written vector output.

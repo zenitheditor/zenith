@@ -41,11 +41,11 @@ pub use io::{
 };
 pub use policy::PolicyFlags;
 pub use render::{
-    CompiledPage, CompiledPages, ContactSheetArtifact, DEFAULT_FRAME_BATCH_SIZE, DeviceRect,
-    DuplexMode, FrameOutput, FramesOptions, FramesSummary, HtmlArtifact, ImposeMode, ImposeOptions,
-    PageRect, PageSelection, PageView, PdfArtifact, PngArtifact, PngImage, PngPagesArtifact,
-    RegionArtifact, RegionView, RenderOptions, SceneArtifact, SingleFrameArtifact, SpreadOptions,
-    SvgArtifact, SvgPageArtifact, SvgPagesArtifact, ViewOptions, render_frame_at, render_frames,
-    render_png_region, view_page,
+    CompiledPage, CompiledPages, ContactSheetArtifact, DEFAULT_FPS, DEFAULT_FRAME_BATCH_SIZE,
+    DeviceRect, DuplexMode, FrameOutput, FramesOptions, FramesSummary, HtmlArtifact, ImposeMode,
+    ImposeOptions, PageRect, PageSelection, PageView, PdfArtifact, PngArtifact, PngImage,
+    PngPagesArtifact, RegionArtifact, RegionView, RenderOptions, SceneArtifact,
+    SingleFrameArtifact, SpreadOptions, SvgArtifact, SvgPageArtifact, SvgPagesArtifact,
+    ViewOptions, render_frame_at, render_frames, render_png_region, view_page,
 };
 pub use validate::{Validation, compile_check_diagnostics, validate_parsed, validate_source};

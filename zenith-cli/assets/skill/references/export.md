@@ -27,6 +27,11 @@ Zenith exports deterministic PNG, SVG, and PDF artifacts from editable `.zen` so
 | `--scale F` | Scales PNG geometry and effects. Requires finite `0 < F <= 4`. |
 | `--raster-scale F` | Scales SVG/PDF fallback pixels only. Requires finite `0 < F <= 4`. Defaults to 1. |
 | `--embed-full-fonts` | Embeds whole PDF fonts instead of subsets. Rasterized text remains unselectable. |
+| `--html PATH` | Writes one offline HTML presenter deck with all motion. Read `motion.md`. |
+| `--frames DIR` | Streams `frame_NNNNNN.png` and `manifest.json` for every build step and transition. Read `motion.md`. |
+| `--pipe-ffmpeg PATH` | Encodes the same frames to MP4 through `ffmpeg` on `PATH`. |
+| `--fps N` | Frame rate for `--frames` and `--pipe-ffmpeg`. Default: first page `fps`, else 30. |
+| `--expand-steps` | With `--pdf`: one page per build step. |
 | `--json` | Reports diagnostics, committed output paths, and rasterized regions. |
 
 ```bash

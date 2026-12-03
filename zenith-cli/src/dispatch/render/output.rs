@@ -3,7 +3,7 @@ use super::run::{RenderRun, Stop};
 use crate::cli_helpers::print_diagnostics_stderr;
 use crate::commands::serialize_pretty;
 use crate::json_types::{DiagnosticJson, RenderOutput};
-use crate::json_types::{RenderImageJson, RenderRasterizedRegionJson};
+use crate::json_types::{RenderFramesJson, RenderImageJson, RenderRasterizedRegionJson};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
@@ -37,7 +37,11 @@ impl RenderRun<'_> {
             print_envelope(
                 "ok",
                 self.outputs,
-                (self.images, self.rasterized_regions),
+                EnvelopeMeta {
+                    images: self.images,
+                    rasterized_regions: self.rasterized_regions,
+                    frames: self.frames,
+                },
                 &diagnostics,
                 self.src,
                 &self.import_files,
@@ -61,7 +65,11 @@ impl RenderRun<'_> {
             print_envelope(
                 "blocked",
                 self.outputs,
-                (self.images, self.rasterized_regions),
+                EnvelopeMeta {
+                    images: self.images,
+                    rasterized_regions: self.rasterized_regions,
+                    frames: self.frames,
+                },
                 &diagnostics,
                 self.src,
                 &self.import_files,
@@ -133,10 +141,17 @@ fn write_stop(path: &Path, e: &std::io::Error) -> Stop {
     }
 }
 
+/// Per-output details printed beside `outputs` in the JSON envelope.
+struct EnvelopeMeta {
+    images: Vec<RenderImageJson>,
+    rasterized_regions: Vec<RenderRasterizedRegionJson>,
+    frames: Option<RenderFramesJson>,
+}
+
 fn print_envelope(
     status: &'static str,
     outputs: Vec<String>,
-    metadata: (Vec<RenderImageJson>, Vec<RenderRasterizedRegionJson>),
+    metadata: EnvelopeMeta,
     diagnostics: &[Diagnostic],
     src: &str,
     import_files: &ImportFiles,
@@ -145,8 +160,9 @@ fn print_envelope(
         schema: RENDER_SCHEMA,
         status,
         outputs,
-        images: metadata.0,
-        rasterized_regions: metadata.1,
+        images: metadata.images,
+        rasterized_regions: metadata.rasterized_regions,
+        frames: metadata.frames,
         diagnostics: DiagnosticJson::located_all_in(diagnostics, src, import_files),
     };
     println!("{}", serialize_pretty(&out));

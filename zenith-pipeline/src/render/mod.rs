@@ -20,6 +20,7 @@ mod html;
 mod html_motion;
 mod impose;
 mod options;
+mod pacing;
 mod pdf;
 mod png;
 mod raster;
@@ -31,8 +32,8 @@ mod view;
 
 pub use compile::{CompiledPage, CompiledPages, PageSelection, compile_pages};
 pub use frames::{
-    DEFAULT_FRAME_BATCH_SIZE, FrameOutput, FramesOptions, FramesSummary, SingleFrameArtifact,
-    render_frame_at, render_frames,
+    DEFAULT_FPS, DEFAULT_FRAME_BATCH_SIZE, FrameOutput, FramesOptions, FramesSummary,
+    SingleFrameArtifact, render_frame_at, render_frames,
 };
 pub use html::{HtmlArtifact, render_html};
 pub use impose::{

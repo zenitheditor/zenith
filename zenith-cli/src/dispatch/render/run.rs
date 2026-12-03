@@ -201,6 +201,7 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         outputs: Vec::new(),
         images: Vec::new(),
         rasterized_regions: Vec::new(),
+        frames: None,
         diagnostics: Vec::new(),
         import_files: ImportFiles::default(),
     };
@@ -255,6 +256,8 @@ pub(super) struct RenderRun<'a> {
     /// Written PNGs with size and scale, in write order.
     pub(super) images: Vec<RenderImageJson>,
     pub(super) rasterized_regions: Vec<crate::json_types::RenderRasterizedRegionJson>,
+    /// The frame sequence of `--frames` / `--pipe-ffmpeg`, once written.
+    pub(super) frames: Option<crate::json_types::RenderFramesJson>,
     /// Diagnostics of every finished output, in output order.
     pub(super) diagnostics: Vec<Diagnostic>,
     /// Files of the composition imports behind the diagnostic spans.
@@ -405,7 +408,7 @@ impl RenderRun<'_> {
             )?;
         }
         if args.frames.is_some() || args.pipe_ffmpeg.is_some() {
-            let fps = args.fps.unwrap_or(30);
+            let fps = args.fps;
             let render_opts = RenderOptions::new(self.flags)
                 .with_scale(self.output_scale())
                 .with_locked(args.locked)
@@ -423,10 +426,25 @@ impl RenderRun<'_> {
             gate(&summary.diagnostics, &summary.import_files)?;
             self.diagnostics.extend(summary.diagnostics);
             self.import_files.extend(&summary.import_files);
+            let duration_sec = summary.emitted_frames as f64 / f64::from(summary.fps.max(1));
+            self.frames = Some(crate::json_types::RenderFramesJson {
+                count: summary.emitted_frames,
+                fps: summary.fps,
+                duration_sec,
+                width: summary.width,
+                height: summary.height,
+            });
+            if let Some(fdir) = &args.frames {
+                self.outputs
+                    .push(fdir.join("manifest.json").display().to_string());
+            }
+            if let Some(mp4) = &args.pipe_ffmpeg {
+                self.outputs.push(mp4.display().to_string());
+            }
             if !args.json {
                 if let Some(fdir) = &args.frames {
                     self.messages.push(format!(
-                        "frames written to '{}' ({} frame(s) @ {} fps, {}x{} px)",
+                        "frames written to '{}' ({} frame(s) @ {} fps = {duration_sec:.2} s, {}x{} px)",
                         fdir.display(),
                         summary.emitted_frames,
                         summary.fps,
@@ -436,7 +454,7 @@ impl RenderRun<'_> {
                 }
                 if let Some(mp4) = &args.pipe_ffmpeg {
                     self.messages.push(format!(
-                        "video encoded to '{}' ({} frame(s) @ {} fps)",
+                        "video encoded to '{}' ({} frame(s) @ {} fps = {duration_sec:.2} s)",
                         mp4.display(),
                         summary.emitted_frames,
                         summary.fps

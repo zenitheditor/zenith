@@ -59,7 +59,8 @@ fn html_export_embeds_baked_springs_notes_and_compiled_box_morphs() {
     let html = String::from_utf8(artifact.html).expect("utf8");
     assert!(html.contains("<title>Motion Showcase</title>"));
     assert!(html.contains("data-notes=\"Intro slide notes\""));
-    assert!(html.contains("\"autoAdvanceMs\":6000,\"loop\":true"));
+    assert!(html.contains("data-auto-advance=\"6000\""));
+    assert!(html.contains("{\"loop\":true"));
     assert!(html.contains("linear(0, "));
     assert!(html.contains("\"stiffness\":260"));
     assert!(html.contains("\"morph_key\":\"hero-card\""));
@@ -210,8 +211,7 @@ fn streaming_frames_are_deterministic_across_threads_and_support_early_cancel() 
     let cfg = NoConfig;
     let flags = PolicyFlags::default();
     let frames_opts = FramesOptions {
-        fps: 4,
-        hold_sec: 0.25,
+        fps: Some(4),
         batch_size: 4,
     };
 
@@ -295,7 +295,7 @@ tokens format="zenith" {
     token id="amber" type="color" value="#F59E0B"
 }
 document id="transition-deck" {
-    page id="p1" w=(px)320 h=(px)180 background=(token)"bg1" {
+    page id="p1" w=(px)320 h=(px)180 background=(token)"bg1" auto-advance=(ms)100 {
         rect id="card" x=(px)20 y=(px)40 w=(px)80 h=(px)80 fill=(token)"sky" {
             motion {
                 morph-key "hero"
@@ -343,8 +343,7 @@ document id="transition-deck" {
     let cfg = NoConfig;
     let flags = PolicyFlags::default();
     let frames_opts = FramesOptions {
-        fps: 10,
-        hold_sec: 0.1,
+        fps: Some(10),
         batch_size: 4,
     };
 

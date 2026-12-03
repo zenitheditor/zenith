@@ -262,10 +262,11 @@ pub struct RenderArgs {
     pub html: Option<PathBuf>,
 
     /// Stream a deterministic PNG frame sequence (`frame_000001.png` + `manifest.json`) into this directory.
+    /// Each build step lasts its page `auto-advance` (or the first page value), else its motion plus 0.6 s.
     #[arg(long, value_name = "DIR")]
     pub frames: Option<PathBuf>,
 
-    /// Frames per second for `--frames` and `--pipe-ffmpeg` (default: 30).
+    /// Frames per second for `--frames` and `--pipe-ffmpeg` (default: the first page `fps`, else 30).
     #[arg(long, value_name = "FPS")]
     pub fps: Option<u32>,
 

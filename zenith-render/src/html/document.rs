@@ -17,6 +17,9 @@ pub struct HtmlSlide<'a> {
     pub notes: Option<&'a str>,
     /// Optional pre-serialized motion IR JSON for this slide (`serde`-free).
     pub motion_json: Option<&'a str>,
+    /// Optional time in milliseconds from the start of each build step on this
+    /// slide to the next step or slide (`None` = manual stepping).
+    pub auto_advance_ms: Option<u64>,
 }
 
 /// Deck-level options for [`render_html_deck`].
@@ -24,8 +27,6 @@ pub struct HtmlSlide<'a> {
 pub struct HtmlDeckOptions {
     /// HTML `<title>` text.
     pub title: String,
-    /// Optional auto-advance interval in milliseconds (`None` = manual stepping).
-    pub auto_advance_ms: Option<u64>,
     /// Whether advancing past the last slide wraps to slide 1.
     pub loop_deck: bool,
 }
@@ -34,7 +35,6 @@ impl Default for HtmlDeckOptions {
     fn default() -> Self {
         Self {
             title: "Zenith Presentation".to_owned(),
-            auto_advance_ms: None,
             loop_deck: false,
         }
     }
@@ -95,6 +95,9 @@ pub fn render_html_deck(
             let escaped_notes = escape_html_attr(notes);
             out.push_str(&format!(" data-notes=\"{escaped_notes}\""));
         }
+        if let Some(ms) = slide.auto_advance_ms.filter(|&ms| ms > 0) {
+            out.push_str(&format!(" data-auto-advance=\"{ms}\""));
+        }
         out.push_str(">\n");
         out.push_str(slide.svg);
         out.push_str("\n</section>\n");
@@ -116,9 +119,6 @@ pub fn render_html_deck(
 
     // Deck metadata + optional per-slide motion JSON, escaped safely for <script>.
     let mut meta = String::from("{");
-    if let Some(ms) = options.auto_advance_ms {
-        meta.push_str(&format!("\"autoAdvanceMs\":{ms},"));
-    }
     meta.push_str(&format!("\"loop\":{}", options.loop_deck));
     if slides.iter().any(|s| s.motion_json.is_some()) {
         meta.push_str(",\"motion\":[");
@@ -204,6 +204,7 @@ mod tests {
                 svg: "<svg viewBox=\"0 0 1920 1080\"><g data-zen-id=\"t1\"></g></svg>",
                 notes: Some("Say \"hello\" <world> & smile"),
                 motion_json: Some("{\"note\":\"</script><img onerror=1>\"}"),
+                auto_advance_ms: Some(5000),
             },
             HtmlSlide {
                 page_id: "page.2",
@@ -212,13 +213,13 @@ mod tests {
                 svg: "<svg viewBox=\"0 0 1920 1080\"></svg>",
                 notes: None,
                 motion_json: None,
+                auto_advance_ms: None,
             },
         ];
         let bytes = render_html_deck(
             &slides,
             &HtmlDeckOptions {
                 title: "Deck <Test> & Co".to_owned(),
-                auto_advance_ms: Some(5000),
                 loop_deck: true,
             },
         )
@@ -229,7 +230,8 @@ mod tests {
         assert!(html.contains("data-notes=\"Say &quot;hello&quot; &lt;world&gt; &amp; smile\""));
         assert!(!html.contains("</script><img"));
         assert!(html.contains("\\u003c/script\\u003e"));
-        assert!(html.contains("\"autoAdvanceMs\":5000,\"loop\":true"));
+        assert_eq!(html.matches("data-auto-advance=\"5000\"").count(), 1);
+        assert!(html.contains("{\"loop\":true"));
         assert!(html.contains("1 / 2"));
     }
 }

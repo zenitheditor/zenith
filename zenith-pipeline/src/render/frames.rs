@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use serde::Serialize;
-use zenith_core::{BytesAssetProvider, Diagnostic, resolve_tokens};
+use zenith_core::{BytesAssetProvider, Diagnostic, Document, resolve_tokens};
 use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
 use zenith_render::{encode_png, render_image_scaled};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
@@ -21,6 +21,7 @@ use super::frame_transitions::{
     PreparedTransition, TransitionRenderCtx, prepare_transition, rasterize_transition_frame,
 };
 use super::options::RenderOptions;
+use super::pacing::{page_auto_advance_ms, step_active_duration_ms, step_dwell_ms};
 use crate::assets::{
     build_asset_provider_with_imports, build_font_provider_with_imports,
     disk_diagnostics_with_imports, image_sizes, resolve_text_sources,
@@ -36,13 +37,15 @@ use crate::prepare::{
 /// Default chunk size for streaming multi-core frame rendering (`O(threads)` RAM).
 pub const DEFAULT_FRAME_BATCH_SIZE: usize = 16;
 
+/// Frame rate used when neither [`FramesOptions::fps`] nor the first page `fps` is set.
+pub const DEFAULT_FPS: u32 = 30;
+
 /// Configuration for [`render_frames`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FramesOptions {
-    /// Target frames per second (e.g. `30` or `60`).
-    pub fps: u32,
-    /// Hold time in seconds after each build step settles (default `0.6`).
-    pub hold_sec: f64,
+    /// Frames per second. `None` uses the document's first page `fps`, else
+    /// [`DEFAULT_FPS`].
+    pub fps: Option<u32>,
     /// Number of frames rasterized in parallel per streaming batch (default `16`).
     pub batch_size: usize,
 }
@@ -50,8 +53,7 @@ pub struct FramesOptions {
 impl Default for FramesOptions {
     fn default() -> Self {
         Self {
-            fps: 30,
-            hold_sec: 0.6,
+            fps: None,
             batch_size: DEFAULT_FRAME_BATCH_SIZE,
         }
     }
@@ -68,6 +70,8 @@ pub struct FrameOutput {
     pub step: u32,
     /// Exact timestamp in seconds (`frame_index / fps`).
     pub time_sec: f64,
+    /// Frames per second of the whole sequence.
+    pub fps: u32,
     /// Rasterized frame width in pixels.
     pub width: u32,
     /// Rasterized frame height in pixels.
@@ -129,6 +133,7 @@ struct FrameSpec {
     page_index: usize,
     step: u32,
     time_sec: f64,
+    fps: u32,
     kind: FrameKind,
 }
 
@@ -141,20 +146,57 @@ struct FramesManifest<'a> {
     width: u32,
     height: u32,
     cancelled: bool,
+    timeline: Vec<TimelineSegment>,
 }
 
-fn step_active_duration_ms(plan: &MotionPlan, step: u32) -> f64 {
-    if step == 0 {
-        return 0.0;
+/// One contiguous run of frames: a page transition or one build step,
+/// including its settled hold. Lets a caller place sound on a step start.
+#[derive(Serialize)]
+struct TimelineSegment {
+    /// 1-based page number.
+    page: usize,
+    page_id: String,
+    /// `"transition"` (this page entering) or `"step"`.
+    kind: &'static str,
+    step: u32,
+    /// 1-based number of the first frame, as in `frame_NNNNNN.png`.
+    start_frame: usize,
+    start_sec: f64,
+    frames: usize,
+}
+
+/// Group `schedule` into transition and step segments, in frame order.
+fn timeline_segments(schedule: &[FrameSpec], doc: &Document, fps: u32) -> Vec<TimelineSegment> {
+    let mut out: Vec<TimelineSegment> = Vec::new();
+    for spec in schedule {
+        let kind = match spec.kind {
+            FrameKind::Page { .. } => "step",
+            FrameKind::Transition { .. } => "transition",
+        };
+        if let Some(last) = out.last_mut()
+            && last.page == spec.page_index + 1
+            && last.kind == kind
+            && last.step == spec.step
+        {
+            last.frames += 1;
+            continue;
+        }
+        out.push(TimelineSegment {
+            page: spec.page_index + 1,
+            page_id: doc
+                .body
+                .pages
+                .get(spec.page_index)
+                .map(|p| p.id.clone())
+                .unwrap_or_default(),
+            kind,
+            step: spec.step,
+            start_frame: spec.frame_index + 1,
+            start_sec: spec.frame_index as f64 / f64::from(fps.max(1)),
+            frames: 1,
+        });
     }
-    plan.steps
-        .get(&step)
-        .map(|cues| {
-            cues.iter()
-                .map(|c| c.delay_ms + c.duration_ms)
-                .fold(0.0_f64, f64::max)
-        })
-        .unwrap_or(0.0)
+    out
 }
 
 /// Stream deterministic PNG frames for all pages (or 1-based `page`) in bounded
@@ -172,14 +214,6 @@ pub fn render_frames(
     frames_opts: FramesOptions,
     on_frame: &mut dyn FnMut(FrameOutput) -> ControlFlow<()>,
 ) -> Result<FramesSummary, PipelineError> {
-    if frames_opts.fps == 0 {
-        return Err(PipelineError::new(
-            "render.invalid_fps",
-            "fps must be a positive integer (e.g. 30 or 60)",
-            2,
-        ));
-    }
-
     let ValidatedParts {
         mut doc,
         policy,
@@ -188,6 +222,19 @@ pub fn render_frames(
         import_diagnostics,
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+
+    let fps = frames_opts
+        .fps
+        .or_else(|| doc.body.pages.first().and_then(|p| p.motion.fps))
+        .unwrap_or(DEFAULT_FPS);
+    if fps == 0 {
+        return Err(PipelineError::new(
+            "render.invalid_fps",
+            "fps must be a positive integer (e.g. 30 or 60); fix --fps or the first page `fps`",
+            2,
+        )
+        .with_import_files(import_files));
+    }
 
     let indices: Vec<usize> = match page {
         Some(p) => vec![
@@ -237,8 +284,8 @@ pub fn render_frames(
     // Build deterministic continuous frame schedule across all selected pages,
     // including cross-page transitions (`fade`, `slide`, `morph`) when declared.
     let resolved = resolve_tokens(&doc.tokens).resolved;
-    let fps_f = f64::from(frames_opts.fps);
-    let hold_ms = (frames_opts.hold_sec.max(1.0 / fps_f)) * 1000.0;
+    let fps_f = f64::from(fps);
+    let frame_ms = 1000.0 / fps_f;
     let mut schedule: Vec<FrameSpec> = Vec::new();
     let mut transitions: Vec<PreparedTransition> = Vec::new();
     let mut prev_page_state: Option<(usize, MotionPlan)> = None;
@@ -257,6 +304,7 @@ pub fn render_frames(
             continue;
         };
         let plan = compile_page_motion(pg, &resolved);
+        let auto_advance_ms = page_auto_advance_ms(&doc, page_index);
 
         if let Some((prev_page_idx, ref prev_plan)) = prev_page_state
             && let Some(ref tr) = plan.transition
@@ -286,6 +334,7 @@ pub fn render_frames(
                     page_index,
                     step: 0,
                     time_sec: (frame_index as f64) / fps_f,
+                    fps,
                     kind: FrameKind::Transition {
                         transition_idx,
                         eased_t,
@@ -296,7 +345,7 @@ pub fn render_frames(
 
         for step in 0..=plan.max_step {
             let active_ms = step_active_duration_ms(&plan, step);
-            let step_total_sec = (active_ms + hold_ms) / 1000.0;
+            let step_total_sec = step_dwell_ms(active_ms, auto_advance_ms, frame_ms) / 1000.0;
             let count = ((step_total_sec * fps_f).round() as usize).max(1);
             for local_idx in 0..count {
                 let frame_index = schedule.len();
@@ -317,6 +366,7 @@ pub fn render_frames(
                     page_index,
                     step,
                     time_sec: (frame_index as f64) / fps_f,
+                    fps,
                     kind: FrameKind::Page { query, settled_key },
                 });
             }
@@ -326,6 +376,7 @@ pub fn render_frames(
     }
 
     let planned_frames = schedule.len();
+    let timeline = timeline_segments(&schedule, &doc, fps);
     let batch_size = frames_opts.batch_size.max(1);
     let mut emitted_frames = 0_usize;
     let mut first_w = 0_u32;
@@ -400,6 +451,7 @@ pub fn render_frames(
                     page_index: spec.page_index,
                     step: spec.step,
                     time_sec: spec.time_sec,
+                    fps: spec.fps,
                     width: *width,
                     height: *height,
                     png: png.clone(),
@@ -430,12 +482,13 @@ pub fn render_frames(
 
     let manifest = FramesManifest {
         format: "zenith-frames-v1",
-        fps: frames_opts.fps,
+        fps,
         emitted_frames,
         planned_frames,
         width: first_w,
         height: first_h,
         cancelled,
+        timeline,
     };
     let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| {
         PipelineError::new(
@@ -449,7 +502,7 @@ pub fn render_frames(
     Ok(FramesSummary {
         emitted_frames,
         planned_frames,
-        fps: frames_opts.fps,
+        fps,
         width: first_w,
         height: first_h,
         cancelled,
@@ -514,6 +567,13 @@ pub fn render_frame_at(
         .get(page_index)
         .map(|pg| compile_page_motion(pg, &resolved));
     let max_step = plan.as_ref().map_or(0, |p| p.max_step);
+    let fps = doc
+        .body
+        .pages
+        .first()
+        .and_then(|pg| pg.motion.fps)
+        .filter(|f| *f > 0)
+        .unwrap_or(DEFAULT_FPS);
 
     let (chosen_step, query) = if let Some(s) = step {
         let clamped = s.min(max_step);
@@ -531,12 +591,13 @@ pub fn render_frame_at(
     } else if let Some(t) = time_sec
         && let Some(ref p) = plan
     {
-        let hold_ms = FramesOptions::default().hold_sec * 1000.0;
+        let auto_advance_ms = page_auto_advance_ms(&doc, page_index);
+        let frame_ms = 1000.0 / f64::from(fps);
         let mut rem_ms = t.max(0.0) * 1000.0;
         let mut found = (max_step, MotionQuery::Step(max_step));
         for s in 0..=max_step {
             let active_ms = step_active_duration_ms(p, s);
-            let total_ms = active_ms + hold_ms;
+            let total_ms = step_dwell_ms(active_ms, auto_advance_ms, frame_ms);
             if rem_ms < total_ms {
                 let q = if s == 0 || rem_ms >= active_ms {
                     MotionQuery::Step(s)
@@ -561,6 +622,7 @@ pub fn render_frame_at(
         page_index,
         step: chosen_step,
         time_sec: time_sec.unwrap_or(0.0).max(0.0),
+        fps,
         kind: FrameKind::Page {
             query,
             settled_key: None,
@@ -631,6 +693,7 @@ fn rasterize_single_frame(
                     page_index: spec.page_index,
                     step: spec.step,
                     time_sec: spec.time_sec,
+                    fps: spec.fps,
                     width,
                     height,
                     png,
@@ -660,6 +723,7 @@ fn rasterize_single_frame(
                     page_index: spec.page_index,
                     step: spec.step,
                     time_sec: spec.time_sec,
+                    fps: spec.fps,
                     width,
                     height,
                     png,
