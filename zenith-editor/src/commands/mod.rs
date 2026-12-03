@@ -14,6 +14,7 @@ pub(crate) mod history;
 pub(crate) mod inspect;
 pub(crate) mod list;
 pub(crate) mod marquee;
+pub(crate) mod motion;
 pub(crate) mod open;
 pub(crate) mod outline;
 pub(crate) mod render;

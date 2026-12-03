@@ -2224,6 +2224,7 @@ dependencies = [
  "zenith-core",
  "zenith-fonts-fallback",
  "zenith-geometry",
+ "zenith-motion",
  "zenith-pipeline",
  "zenith-scene",
  "zenith-tx",

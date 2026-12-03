@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use zenith_core::FontMissLog;
 use zenith_pipeline::RenderOptions;
-use zenith_pipeline::render::{render_pdf, render_pdf_pages, render_svg};
+use zenith_pipeline::render::{render_html, render_pdf, render_pdf_pages, render_svg};
 
 use super::common::{page_index, params};
 use crate::ctx::{Ctx, pipeline_error};
@@ -117,7 +117,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
                 "diagnostics": diag_out,
             }))
         }
-        "pdf" => {
+        "pdf" | "pdf_steps" => {
+            if p.format == "pdf_steps" {
+                opts = opts.with_expand_steps(true);
+            }
             let a = match p.page {
                 Some(req) => {
                     let index = page_index(ctx, Some(req), page_count)?;
@@ -129,7 +132,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
             let mut diag_out = DiagnosticOut::all(&a.diagnostics, &display.text);
             diag_out.extend(missing_face_notices(&log));
             Ok(json!({
-                "format": "pdf",
+                "format": p.format,
                 "mime": "application/pdf",
                 "page": p.page,
                 "page_count": if p.page.is_some() { 1 } else { page_count },
@@ -139,9 +142,31 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
                 "diagnostics": diag_out,
             }))
         }
+        "html" => {
+            let req_page = match p.page {
+                Some(req) => Some(page_index(ctx, Some(req), page_count)? + 1),
+                None => None,
+            };
+            let a = render_html(host, &display.text, env.project_dir, req_page, opts)
+                .map_err(|e| pipeline_error(&e, &display.text))?;
+            let mut diag_out = DiagnosticOut::all(&a.diagnostics, &display.text);
+            diag_out.extend(missing_face_notices(&log));
+            Ok(json!({
+                "format": "html",
+                "mime": "text/html",
+                "page": p.page,
+                "page_count": a.pages,
+                "bytes": a.html.len(),
+                "base64": encode_base64(&a.html),
+                "stale": display.stale,
+                "diagnostics": diag_out,
+            }))
+        }
         other => Err(EditorError::new(
             "editor.invalid_params",
-            format!("unknown export format '{other}'; expected 'svg' or 'pdf'"),
+            format!(
+                "unknown export format '{other}'; expected 'svg', 'pdf', 'pdf_steps', or 'html'"
+            ),
         )),
     }
 }
