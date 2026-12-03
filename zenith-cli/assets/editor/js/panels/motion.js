@@ -26,6 +26,8 @@ const PRESETS = [
   ["fade-right", "Fade right"],
   ["scale-in", "Scale in"],
   ["pop", "Pop"],
+  ["draw", "Draw path"],
+  ["write", "Write text"],
   ["fade-out", "Fade out"],
   ["scale-out", "Scale out"],
   ["pulse", "Pulse"],
@@ -185,8 +187,9 @@ export function renderPageMotionSection(motionInfo, pageId, hooks) {
 export function renderNodeMotionSection(motionInfo, nodeId, hooks) {
   if (!hooks.setNodeMotion) return null;
   const cue = (motionInfo?.cues ?? []).find((c) => c.node_id === nodeId) ?? null;
+  const authored = (motionInfo?.authored_cues?.[nodeId] ?? [])[0] ?? null;
   const curStep = cue ? String(cue.step) : "";
-  const curPreset = inferPresetName(cue);
+  const curPreset = authored?.preset || (cue?.draw ? "draw" : cue?.write ? "write" : inferPresetName(cue));
   const curEase = inferEasingName(cue);
 
   const stepSel = h(
@@ -232,25 +235,26 @@ export function renderNodeMotionSection(motionInfo, nodeId, hooks) {
     dataset: { field: "motion-morph" },
   });
 
-  const commitCue = () => {
+  stepSel.addEventListener("change", () => {
     const stepVal = Number(stepSel.value);
     if (!stepVal) {
       hooks.clearNodeMotion?.(nodeId);
       return;
     }
-    hooks.setNodeMotion(nodeId, {
-      step: stepVal,
-      preset: presetSel.value,
-      easing: easeSel.value,
-    });
-  };
-
-  stepSel.addEventListener("change", commitCue);
+    const patch = { step: stepVal };
+    if (!cue) {
+      patch.preset = presetSel.value;
+      patch.easing = easeSel.value;
+    }
+    hooks.setNodeMotion(nodeId, patch);
+  });
   presetSel.addEventListener("change", () => {
-    if (stepSel.value) commitCue();
+    const stepVal = Number(stepSel.value);
+    if (stepVal) hooks.setNodeMotion(nodeId, { step: stepVal, preset: presetSel.value });
   });
   easeSel.addEventListener("change", () => {
-    if (stepSel.value) commitCue();
+    const stepVal = Number(stepSel.value);
+    if (stepVal) hooks.setNodeMotion(nodeId, { step: stepVal, easing: easeSel.value });
   });
   morphIn.addEventListener("change", () => {
     hooks.setNodeMotion(nodeId, { morph_key: morphIn.value.trim() });

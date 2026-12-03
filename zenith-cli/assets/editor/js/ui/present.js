@@ -26,6 +26,11 @@ export class PresentDialog {
     this.dlg.addEventListener("close", () => {
       if (this.frame) this.frame.srcdoc = "";
     });
+    window.addEventListener("message", (ev) => {
+      if (this.dlg?.open && ev.source === this.frame?.contentWindow && ev.data?.type === "zenith-present-exit") {
+        this.close();
+      }
+    });
   }
 
   close() {

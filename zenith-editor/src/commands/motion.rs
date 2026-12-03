@@ -46,6 +46,27 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
         .iter()
         .filter_map(|(id, nm)| nm.morph_key.as_deref().map(|k| (id.as_str(), k)))
         .collect();
+    let authored_cues: std::collections::BTreeMap<&str, Vec<Value>> = page
+        .motion
+        .nodes
+        .iter()
+        .map(|(id, nm)| {
+            let list = nm
+                .cues
+                .iter()
+                .map(|c| {
+                    json!({
+                        "step": c.step,
+                        "preset": c.preset,
+                        "lines": c.lines,
+                        "series": c.series,
+                        "follow": c.follow,
+                    })
+                })
+                .collect();
+            (id.as_str(), list)
+        })
+        .collect();
 
     Ok(json!({
         "page": index + 1,
@@ -56,6 +77,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
         "transition": ir.transition,
         "cues": ir.cues,
         "morph_keys": morph_keys,
+        "authored_cues": authored_cues,
         "stale": display.stale,
     }))
 }

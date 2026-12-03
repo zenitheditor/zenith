@@ -929,7 +929,10 @@ export class App {
   }
 
   async refreshMotion() {
-    const env = await this.engine.run("motion.inspect", { page: this.page });
+    const seq = (this.motionSeq = (this.motionSeq || 0) + 1);
+    const targetPage = this.page;
+    const env = await this.engine.run("motion.inspect", { page: targetPage });
+    if (seq !== this.motionSeq || targetPage !== this.page) return;
     if (env.ok) this.inspector.setMotionInfo(env.result);
     else this.inspector.setMotionInfo(null);
   }

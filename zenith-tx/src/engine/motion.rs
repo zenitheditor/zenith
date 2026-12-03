@@ -130,29 +130,54 @@ pub(super) fn apply_set_node_motion(
         };
     }
     if let Some(step) = input.step {
-        let cue = MotionCue {
-            step,
-            trigger: input.trigger.map(str::to_owned),
-            preset: input.preset.map(str::to_owned),
-            delay: input
-                .delay_ms
-                .map(|ms| MotionDurationRef::Literal(Duration::ms(ms))),
-            duration: build_duration_ref(input.duration_ms, input.duration_token),
-            easing: build_easing_ref(input.easing, input.easing_token),
-            tx: None,
-            ty: None,
-            scale: None,
-            rotate: None,
-            opacity: None,
-            follow: None,
-            auto_orient: None,
-            lines: None,
-            series: None,
-            source_span: None,
+        let patch_cue = |target: &mut MotionCue| {
+            target.step = step;
+            if let Some(tr) = input.trigger {
+                target.trigger = Some(tr.to_owned());
+            }
+            if let Some(pr) = input.preset {
+                target.preset = Some(pr.to_owned());
+            }
+            if let Some(ms) = input.delay_ms {
+                target.delay = Some(MotionDurationRef::Literal(Duration::ms(ms)));
+            }
+            if let Some(dur) = build_duration_ref(input.duration_ms, input.duration_token) {
+                target.duration = Some(dur);
+            }
+            if let Some(ea) = build_easing_ref(input.easing, input.easing_token) {
+                target.easing = Some(ea);
+            }
+            target.source_span = None;
         };
+
         if let Some(existing) = entry.cues.iter_mut().find(|c| c.step == step) {
-            *existing = cue;
+            patch_cue(existing);
+        } else if entry.cues.len() == 1
+            && let Some(only) = entry.cues.first_mut()
+        {
+            // Moving a single-cue node to a new step updates in-place instead
+            // of silently accumulating duplicate cues.
+            patch_cue(only);
         } else {
+            let mut cue = MotionCue {
+                step,
+                trigger: None,
+                preset: None,
+                delay: None,
+                duration: None,
+                easing: None,
+                tx: None,
+                ty: None,
+                scale: None,
+                rotate: None,
+                opacity: None,
+                follow: None,
+                auto_orient: None,
+                lines: None,
+                series: None,
+                source_span: None,
+            };
+            patch_cue(&mut cue);
             entry.cues.push(cue);
             entry.cues.sort_by_key(|c| c.step);
         }
