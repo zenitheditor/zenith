@@ -107,7 +107,7 @@ jobs:
       # Include development dependencies when ordering packages.
       #   Tier 1: geometry, session, fonts-fallback
       #   Tier 2: core
-      #   Tier 3: layout, raster
+      #   Tier 3: layout, raster, motion
       #   Tier 4: scene, perception, zpx
       #   Tier 5: render, tx, producers
       #   Tier 6: pipeline
@@ -164,7 +164,7 @@ jobs:
 
           publish_tier "1 (geometry, session, fonts-fallback)" zenith-geometry zenith-session zenith-fonts-fallback
           publish_tier "2 (core)"               zenith-core
-          publish_tier "3 (layout, raster)"     zenith-layout zenith-raster
+          publish_tier "3 (layout, raster, motion)" zenith-layout zenith-raster zenith-motion
           publish_tier "4 (scene, perception, zpx)" zenith-scene zenith-perception zenith-zpx
           publish_tier "5 (render, tx, producers)" zenith-render zenith-tx zenith-producers
           publish_tier "6 (pipeline)"           zenith-pipeline

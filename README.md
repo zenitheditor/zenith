@@ -85,7 +85,7 @@ cargo install zenith-tool    # from crates.io (installs the `zenith` binary)
 cargo install --git https://github.com/zenitheditor/zenith zenith-tool   # from source
 ```
 
-Thirteen library crates are published under their own names for Rust projects that build on the engine directly: `zenith-geometry`, `zenith-session`, `zenith-core`, `zenith-layout`, `zenith-raster`, `zenith-scene`, `zenith-perception`, `zenith-zpx`, `zenith-render`, `zenith-tx`, `zenith-producers`, `zenith-pipeline`, and `zenith-editor`. `zenith-editor-wasm` and `zenith-editor-bench` are not published.
+Fifteen library crates are published under their own names for Rust projects that build on the engine directly: `zenith-geometry`, `zenith-session`, `zenith-fonts-fallback`, `zenith-core`, `zenith-layout`, `zenith-raster`, `zenith-motion`, `zenith-scene`, `zenith-perception`, `zenith-zpx`, `zenith-render`, `zenith-tx`, `zenith-producers`, `zenith-pipeline`, and `zenith-editor`. `zenith-editor-wasm` and `zenith-editor-bench` are not published.
 
 ### With npm
 
