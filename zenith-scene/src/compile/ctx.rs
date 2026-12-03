@@ -88,7 +88,7 @@ pub(in crate::compile) struct NodeCtx<'a> {
 pub(in crate::compile) struct MotionFrame<'a> {
     /// Evaluated motion state by node id.
     pub(in crate::compile) states: BTreeMap<String, NodeMotionState>,
-    /// Center of each node's static box by id, in page-absolute px. Motion
-    /// scale and rotation pivot here, shifted by the motion translation.
-    pub(in crate::compile) pivots: &'a BTreeMap<String, (f64, f64)>,
+    /// Each node's static box by id, in page px. Motion scale and rotation
+    /// pivot on its center, shifted by the motion translation.
+    pub(in crate::compile) boxes: &'a BTreeMap<String, zenith_motion::BoxBounds>,
 }

@@ -88,11 +88,11 @@ pub(in crate::compile) fn compile_node(
         && ((state.scale - 1.0).abs() > 1.0e-6 || state.rotate_deg.abs() > 1.0e-6)
     {
         let pivot = node_id
-            .and_then(|id| cx.motion_states.and_then(|frame| frame.pivots.get(id)))
-            .map(|&(px, py)| {
+            .and_then(|id| cx.motion_states.and_then(|frame| frame.boxes.get(id)))
+            .map(|b| {
                 (
-                    px + ctx.page_origin.0 + effective_ctx.motion_shift.0,
-                    py + ctx.page_origin.1 + effective_ctx.motion_shift.1,
+                    b.x + 0.5 * b.w + ctx.page_origin.0 + effective_ctx.motion_shift.0,
+                    b.y + 0.5 * b.h + ctx.page_origin.1 + effective_ctx.motion_shift.1,
                 )
             });
         let (pcx, pcy) = pivot.unwrap_or_else(|| {

@@ -4,12 +4,14 @@
 //! Pure, C-free, wasm-safe, and `BTreeMap`-ordered. Depends only on
 //! `zenith-core` and `zenith-geometry`.
 
+mod camera;
 mod eval;
 mod export_ir;
 mod morph;
 mod pose;
 mod timeline;
 
+pub use camera::{CameraPose, CameraTarget, evaluate_camera, resolve_camera_targets};
 pub use eval::{MotionQuery, NodeMotionState, evaluate_plan};
 pub use export_ir::{
     ExportCameraKeyframe, ExportCue, ExportGeometryMorph, ExportMorphContour, ExportPose,

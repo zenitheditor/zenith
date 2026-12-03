@@ -13,6 +13,7 @@ use zenith_geometry::{
 use zenith_motion::{
     BoxBounds, ExportCameraKeyframe, ExportGeometryMorph, ExportMorphContour, ExportSpring,
     MotionPlan, ResolvedEasing, SlideMotionExportIr, encode_camera_keyframe,
+    resolve_camera_targets,
 };
 
 const FOLLOW_SAMPLE_COUNT: usize = 32;
@@ -27,26 +28,9 @@ pub(super) fn resolve_camera_keyframes(
 ) -> Vec<ExportCameraKeyframe> {
     plan.cameras
         .iter()
-        .map(|cam| {
-            let (tx, ty, zoom) = if let Some(focus_id) = &cam.focus
-                && let Some(b) = boxes.and_then(|map| map.get(focus_id))
-                && b.w > 1.0
-                && b.h > 1.0
-            {
-                let z = if (cam.zoom - 1.0).abs() > 1.0e-6 {
-                    cam.zoom
-                } else {
-                    (0.75 * (page_w / b.w).min(page_h / b.h)).clamp(1.0, 4.0)
-                };
-                let cx = b.x + 0.5 * b.w;
-                let cy = b.y + 0.5 * b.h;
-                let tx = 0.5 * page_w - cx;
-                let ty = 0.5 * page_h - cy;
-                (tx, ty, z)
-            } else {
-                (cam.pan_x, cam.pan_y, cam.zoom)
-            };
-            encode_camera_keyframe(cam, tx, ty, zoom)
+        .zip(resolve_camera_targets(plan, page_w, page_h, boxes))
+        .map(|(cam, target)| {
+            encode_camera_keyframe(cam, target.pose.tx, target.pose.ty, target.pose.zoom)
         })
         .collect()
 }

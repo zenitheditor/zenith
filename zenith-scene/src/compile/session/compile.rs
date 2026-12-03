@@ -27,6 +27,7 @@ use super::super::text::ShapeEnv;
 use super::super::{CompileOptions, CompileResult, RenderCtx};
 use super::fonts::FontsRef;
 use super::page::PageCompiler;
+use zenith_motion::BoxBounds;
 
 impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
     /// Compile the page at `page_index` (0-based) into a [`CompileResult`].
@@ -101,18 +102,29 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         (result, recorded.map(|r| r.boxes).unwrap_or_default())
     }
 
-    /// The static box center of every node on `page_index`, computed once per
-    /// page. Motion scale and rotation pivot on it. Empty for an out-of-range
-    /// index.
-    fn motion_pivots(&self, page_index: usize) -> &BTreeMap<String, (f64, f64)> {
-        static EMPTY: BTreeMap<String, (f64, f64)> = BTreeMap::new();
-        let Some(cell) = self.motion_pivots.get(page_index) else {
+    /// The static box of every node on `page_index` in page px, computed once
+    /// per page. Motion scale and rotation pivot on its center; camera `focus`
+    /// frames it. Empty for an out-of-range index.
+    fn motion_boxes(&self, page_index: usize) -> &BTreeMap<String, BoxBounds> {
+        static EMPTY: BTreeMap<String, BoxBounds> = BTreeMap::new();
+        let Some(cell) = self.motion_boxes.get(page_index) else {
             return &EMPTY;
         };
         cell.get_or_init(|| {
             self.compiled_boxes(page_index)
                 .into_iter()
-                .map(|(id, b)| (id, (b.rect.x + b.rect.w / 2.0, b.rect.y + b.rect.h / 2.0)))
+                .map(|(id, b)| {
+                    let r = b.rect;
+                    (
+                        id,
+                        BoxBounds {
+                            x: r.x,
+                            y: r.y,
+                            w: r.w,
+                            h: r.h,
+                        },
+                    )
+                })
                 .collect()
         })
     }
@@ -179,6 +191,28 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             w: media_w,
             h: media_h,
         });
+        // Camera: pan and zoom every page command, background included, as
+        // the HTML presenter's camera group does. Identity pushes nothing.
+        let camera = options
+            .motion_query
+            .filter(|_| !page.motion.camera.is_empty())
+            .map(|query| {
+                let plan = zenith_motion::compile_page_motion(page, &prep.resolved);
+                let targets = zenith_motion::resolve_camera_targets(
+                    &plan,
+                    page_w,
+                    page_h,
+                    Some(self.motion_boxes(page_index)),
+                );
+                zenith_motion::evaluate_camera(&targets, query)
+            })
+            .filter(|pose| !pose.is_identity());
+        if let Some(pose) = camera {
+            let [a, b, c, d, e, f] = pose.matrix(page_w, page_h, (bleed, bleed));
+            scene
+                .commands
+                .push(SceneCommand::PushTransformMatrix { a, b, c, d, e, f });
+        }
         self.emit_background(page, media_w, media_h, &mut scene, &mut diagnostics);
 
         let resolved = &prep.resolved;
@@ -258,7 +292,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
                 let plan = zenith_motion::compile_page_motion(page, resolved);
                 Some(MotionFrame {
                     states: zenith_motion::evaluate_plan(&plan, query),
-                    pivots: self.motion_pivots(page_index),
+                    boxes: self.motion_boxes(page_index),
                 })
             }
         });
@@ -371,6 +405,9 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             root_ctx,
         );
 
+        if camera.is_some() {
+            scene.commands.push(SceneCommand::PopTransform);
+        }
         scene.commands.push(SceneCommand::PopClip);
 
         // Crop marks sit outside the clip, in the bleed margin. The trim box is

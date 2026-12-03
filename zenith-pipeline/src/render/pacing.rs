@@ -28,20 +28,29 @@ pub fn page_auto_advance_ms(doc: &Document, page_index: usize) -> Option<f64> {
     positive(page_index).or_else(|| positive(0))
 }
 
-/// Time in milliseconds the motion of `step` runs before it settles.
+/// Time in milliseconds the motion of `step` runs before it settles: its
+/// longest cue or camera move.
 #[must_use]
 pub fn step_active_duration_ms(plan: &MotionPlan, step: u32) -> f64 {
     if step == 0 {
         return 0.0;
     }
-    plan.steps
+    let cues = plan
+        .steps
         .get(&step)
         .map(|cues| {
             cues.iter()
                 .map(|c| c.delay_ms + c.duration_ms)
                 .fold(0.0_f64, f64::max)
         })
-        .unwrap_or(0.0)
+        .unwrap_or(0.0);
+    let camera = plan
+        .cameras
+        .iter()
+        .filter(|cam| cam.step == step)
+        .map(|cam| cam.duration_ms)
+        .fold(0.0_f64, f64::max);
+    cues.max(camera)
 }
 
 /// Total time in milliseconds one step occupies on the timeline: its motion
