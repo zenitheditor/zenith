@@ -7,13 +7,174 @@
 use std::collections::BTreeMap;
 
 use zenith_core::{Dimension, FontProvider, PathNode, PropertyValue, Unit};
-use zenith_geometry::Point2;
+use zenith_geometry::{
+    CompoundPathGeometry, PathAnchor as GeomPathAnchor, PathGeometry, Point2,
+    compound_path_arc_length,
+};
 use zenith_layout::{
-    GlyphRunOutlineRequest, LayoutError, PositionedGlyph, ZenithGlyphRun,
-    glyph_outline_path_subpaths, glyph_run_outline,
+    GlyphOutline, GlyphOutlineSegment, GlyphRunOutlineRequest, LayoutError, PositionedGlyph,
+    ZenithGlyphRun, glyph_outline_path_subpaths, glyph_run_outline,
 };
 
 use crate::ir::{Color, SceneCommand, SceneGlyph};
+
+/// One outlined glyph extracted from a single [`SceneCommand::DrawGlyphRun`].
+///
+/// Non-outline glyphs (such as bitmap or color emoji) retain `geometry: None`
+/// so motion planners can gracefully fall back to cross-fade + FLIP transform.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlinedSceneGlyph {
+    pub source_node_id: Option<String>,
+    pub run_index: usize,
+    pub glyph_index: usize,
+    pub glyph_id: u16,
+    pub text: String,
+    pub origin: Point2,
+    pub color: Color,
+    pub stroke_color: Option<Color>,
+    pub stroke_width: Option<f64>,
+    pub geometry: Option<CompoundPathGeometry>,
+    pub arc_length: f64,
+}
+
+/// Extract per-glyph outlines for a single `source_node_id` on one compiled
+/// page, preserving BiDi visual glyph order and cluster boundaries without
+/// recompiling the document.
+pub fn outline_glyphs_for_node(
+    source_node_id: &str,
+    commands: &[SceneCommand],
+    fonts: &dyn FontProvider,
+) -> Result<Vec<OutlinedSceneGlyph>, LayoutError> {
+    let mut out = Vec::new();
+    let mut run_index = 0_usize;
+
+    for command in commands {
+        let SceneCommand::DrawGlyphRun {
+            x,
+            y,
+            font_id,
+            font_size,
+            color,
+            stroke_color,
+            stroke_width,
+            glyphs,
+            source_node_id: cmd_source,
+            ..
+        } = command
+        else {
+            continue;
+        };
+
+        let cur_run_index = run_index;
+        run_index += 1;
+        if cmd_source.as_deref() != Some(source_node_id) {
+            continue;
+        }
+
+        let origin = Point2::new(*x, *y)
+            .map_err(|_| LayoutError::new("glyph run outline requires finite origin"))?;
+        let run = scene_glyph_run(font_id, *font_size, glyphs);
+        let outlined = glyph_run_outline(GlyphRunOutlineRequest { run: &run, origin }, fonts)?;
+
+        let mut by_index: BTreeMap<usize, CompoundPathGeometry> = BTreeMap::new();
+        if let Some(run_outline) = outlined {
+            for og in run_outline.glyphs {
+                if let Some(geom) = glyph_outline_to_compound_geometry(&og.outline) {
+                    by_index.insert(og.glyph_index, geom);
+                }
+            }
+        }
+
+        for (glyph_index, g) in glyphs.iter().enumerate() {
+            let g_origin = Point2::new_unchecked(*x + f64::from(g.dx), *y + f64::from(g.dy));
+            let geometry = by_index.remove(&glyph_index);
+            let arc_length = geometry
+                .as_ref()
+                .and_then(|geom| compound_path_arc_length(geom).ok())
+                .unwrap_or(0.0);
+            out.push(OutlinedSceneGlyph {
+                source_node_id: cmd_source.clone(),
+                run_index: cur_run_index,
+                glyph_index,
+                glyph_id: g.glyph_id,
+                text: g.text.clone(),
+                origin: g_origin,
+                color: *color,
+                stroke_color: *stroke_color,
+                stroke_width: *stroke_width,
+                geometry,
+                arc_length,
+            });
+        }
+    }
+
+    Ok(out)
+}
+
+fn glyph_outline_to_compound_geometry(outline: &GlyphOutline) -> Option<CompoundPathGeometry> {
+    let mut contours: Vec<PathGeometry> = Vec::new();
+    let mut current: Vec<GeomPathAnchor> = Vec::new();
+
+    let flush =
+        |contours: &mut Vec<PathGeometry>, anchors: &mut Vec<GeomPathAnchor>, closed: bool| {
+            if anchors.len() >= 2 {
+                if closed
+                    && anchors.len() >= 3
+                    && let (Some(first), Some(last)) =
+                        (anchors.first().copied(), anchors.last().copied())
+                    && (first.point.x - last.point.x).abs() <= 1.0e-6
+                    && (first.point.y - last.point.y).abs() <= 1.0e-6
+                {
+                    let in_h = last.in_handle;
+                    anchors.pop();
+                    if let Some(f) = anchors.first_mut()
+                        && f.in_handle.is_none()
+                    {
+                        f.in_handle = in_h;
+                    }
+                }
+                if let Ok(pg) = PathGeometry::new(std::mem::take(anchors), closed) {
+                    contours.push(pg);
+                }
+            } else {
+                anchors.clear();
+            }
+        };
+
+    for seg in &outline.segments {
+        match *seg {
+            GlyphOutlineSegment::MoveTo(pt) => {
+                flush(&mut contours, &mut current, false);
+                if let Ok(a) = GeomPathAnchor::new(pt, None, None) {
+                    current.push(a);
+                }
+            }
+            GlyphOutlineSegment::LineTo(pt) => {
+                if let Ok(a) = GeomPathAnchor::new(pt, None, None) {
+                    current.push(a);
+                }
+            }
+            GlyphOutlineSegment::CubicTo { ctrl1, ctrl2, to } => {
+                if let Some(prev) = current.last_mut() {
+                    prev.out_handle = Some(ctrl1);
+                }
+                if let Ok(a) = GeomPathAnchor::new(to, Some(ctrl2), None) {
+                    current.push(a);
+                }
+            }
+            GlyphOutlineSegment::Close => {
+                flush(&mut contours, &mut current, true);
+            }
+        }
+    }
+    flush(&mut contours, &mut current, false);
+
+    if contours.is_empty() {
+        None
+    } else {
+        Some(CompoundPathGeometry::new(contours))
+    }
+}
 
 /// Convert every glyph-run command in `commands` into one compound [`PathNode`]
 /// per run.

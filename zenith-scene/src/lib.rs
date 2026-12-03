@@ -40,6 +40,7 @@ pub mod compile;
 pub mod construction_overlay;
 pub mod ir;
 mod layout;
+pub mod text_morph;
 pub mod text_outline;
 
 // Curated flat re-exports.
@@ -56,7 +57,8 @@ pub use ir::{
     ShadowSpec, SrcRect, StrokeAlign, SvgStyle,
 };
 pub use layout::LayoutBox;
+pub use text_morph::{TextMorphOp, TextMorphPlan, myers_lcs_pairs, plan_text_morph};
 pub use text_outline::{
-    collect_text_outline_paths, outline_glyph_run_command, outline_glyph_run_commands,
-    outline_source_glyph_run_commands,
+    OutlinedSceneGlyph, collect_text_outline_paths, outline_glyph_run_command,
+    outline_glyph_run_commands, outline_glyphs_for_node, outline_source_glyph_run_commands,
 };
