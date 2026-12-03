@@ -88,3 +88,96 @@ fn pdf_expand_steps_emits_one_page_per_build_step() {
     // Page 1 expands to steps 0, 1, 2 (3 pages) + Page 2 has 0 steps (1 page) = 4 pages.
     assert_eq!(count_pages(&expanded.pdf), 4);
 }
+
+const PHASE4_EXPLAINER_DECK: &str = r##"zenith version=1 {
+  project id="proj.explainer" name="Technical Explainer"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#0f172a"
+    token id="color.accent" type="color" value="#38bdf8"
+    token id="color.fg" type="color" value="#f8fafc"
+    token id="font.mono" type="fontFamily" value="DejaVu Sans Mono"
+    token id="stroke.thin" type="dimension" value=(px)2
+  }
+  styles {}
+  document id="doc.explainer" {
+    page id="page.1" w=(px)1280 h=(px)720 background=(token)"color.bg" {
+      camera step=1 focus="shape.a" zoom=1.5 duration=(ms)420 easing="snappy"
+      path id="shape.a" closed=#true fill=(token)"color.accent" {
+        anchor x=(px)100 y=(px)100
+        anchor x=(px)260 y=(px)100
+        anchor x=(px)260 y=(px)220
+        anchor x=(px)100 y=(px)220
+        motion morph-key="blob" {
+          cue step=1 preset="draw" duration=(ms)500
+        }
+      }
+      path id="track.line" closed=#false stroke=(token)"color.fg" stroke-width=(token)"stroke.thin" {
+        anchor x=(px)100 y=(px)400
+        anchor x=(px)500 y=(px)400
+      }
+      rect id="dot.runner" x=(px)90 y=(px)390 w=(px)20 h=(px)20 fill=(token)"color.accent" {
+        motion {
+          cue step=2 preset="fade" follow="track.line" auto-orient=#true duration=(ms)600
+        }
+      }
+      code id="snippet" x=(px)620 y=(px)120 w=(px)520 h=(px)200 font-family=(token)"font.mono" language="rust" {
+        content "fn main() {\n  let x = 42;\n  println!(\"{x}\");\n}"
+        motion {
+          cue step=3 lines="2-3"
+        }
+      }
+    }
+    page id="page.2" w=(px)1280 h=(px)720 background=(token)"color.bg" {
+      transition kind="morph" duration=(ms)480 easing="snappy"
+      path id="shape.b" closed=#true fill=(token)"color.accent" {
+        anchor x=(px)400 y=(px)200
+        anchor x=(px)640 y=(px)240
+        anchor x=(px)580 y=(px)460
+        anchor x=(px)380 y=(px)420
+        motion morph-key="blob"
+      }
+    }
+  }
+}
+"##;
+
+#[test]
+fn html_export_emits_phase4_camera_draw_follow_code_lines_and_geometry_morph() {
+    let fs = MemFs::new();
+    let cfg = NoConfig;
+    let host = Host::new(&fs, &cfg);
+    let flags = PolicyFlags::default();
+
+    let artifact = render_html(
+        host,
+        PHASE4_EXPLAINER_DECK,
+        None,
+        None,
+        RenderOptions::new(&flags),
+    )
+    .expect("render phase 4 html");
+    assert_eq!(artifact.pages, 2);
+
+    let html = String::from_utf8(artifact.html).expect("utf8");
+    assert!(
+        html.contains("\"cameras\":[{\"step\":1"),
+        "missing camera keyframe"
+    );
+    assert!(html.contains("\"draw\":true"), "missing draw cue flag");
+    assert!(
+        html.contains("\"follow_samples\":["),
+        "missing follow_samples waypoints"
+    );
+    assert!(
+        html.contains("\"lines\":\"2-3\""),
+        "missing code line focus"
+    );
+    assert!(
+        html.contains("\"geometry_morphs\":[{\"morph_key\":\"blob\""),
+        "missing Procrustes geometry_morphs payload"
+    );
+    assert!(
+        html.contains("function runGeometryMorph"),
+        "missing GeometryMorph rAF runtime"
+    );
+}

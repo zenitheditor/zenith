@@ -144,6 +144,10 @@ pub(super) fn apply_set_node_motion(
             scale: None,
             rotate: None,
             opacity: None,
+            follow: None,
+            auto_orient: None,
+            lines: None,
+            series: None,
             source_span: None,
         };
         if let Some(existing) = entry.cues.iter_mut().find(|c| c.step == step) {

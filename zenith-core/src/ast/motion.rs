@@ -163,6 +163,19 @@ impl MotionDefaults {
     }
 }
 
+/// Page-level camera track keyframe (`pan`, `zoom`, `focus="node.id"`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CameraKeyframe {
+    pub step: u32,
+    pub pan_x: Option<f64>,
+    pub pan_y: Option<f64>,
+    pub zoom: Option<f64>,
+    pub focus: Option<String>,
+    pub duration: Option<MotionDurationRef>,
+    pub easing: Option<MotionEasingRef>,
+    pub source_span: Option<Span>,
+}
+
 /// Page-level presentation and motion metadata.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PageMotion {
@@ -172,6 +185,8 @@ pub struct PageMotion {
     pub loop_deck: Option<bool>,
     pub fps: Option<u32>,
     pub defaults: Option<MotionDefaults>,
+    /// Ordered page-level camera track keyframes (`camera step=...`).
+    pub camera: Vec<CameraKeyframe>,
     /// Per-node `motion { ... }` blocks declared inline on nodes of this page,
     /// keyed by node `id` in deterministic `BTreeMap` order.
     pub nodes: BTreeMap<String, NodeMotion>,
@@ -186,6 +201,7 @@ impl PageMotion {
             && self.loop_deck.is_none()
             && self.fps.is_none()
             && self.defaults.as_ref().is_none_or(MotionDefaults::is_empty)
+            && self.camera.is_empty()
             && self.nodes.is_empty()
     }
 }
@@ -209,6 +225,14 @@ pub struct MotionCue {
     pub scale: Option<f64>,
     pub rotate: Option<f64>,
     pub opacity: Option<f64>,
+    /// Optional `Follow` motion path node ID on this page.
+    pub follow: Option<String>,
+    /// Auto-orient rotation along the `follow` path tangent.
+    pub auto_orient: Option<bool>,
+    /// Optional `code` line-focus range (e.g. `"2-4,7"`), dimming non-focused lines.
+    pub lines: Option<String>,
+    /// Optional `chart` series/bar reveal selector (e.g. `"0"`, `"all"`, or series name).
+    pub series: Option<String>,
     pub source_span: Option<Span>,
 }
 

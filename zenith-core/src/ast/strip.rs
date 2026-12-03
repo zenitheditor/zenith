@@ -167,6 +167,9 @@ fn strip_page(page: &mut Page) {
     if let Some(def) = &mut page.motion.defaults {
         def.source_span = None;
     }
+    for cam in &mut page.motion.camera {
+        cam.source_span = None;
+    }
     for nm in page.motion.nodes.values_mut() {
         nm.source_span = None;
         for cue in &mut nm.cues {

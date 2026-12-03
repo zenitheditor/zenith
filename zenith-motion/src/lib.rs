@@ -11,9 +11,12 @@ mod timeline;
 
 pub use eval::{MotionQuery, NodeMotionState, evaluate_plan};
 pub use export_ir::{
-    ExportCue, ExportSpring, ExportTransition, SlideMotionExportIr, build_slide_export_ir,
+    ExportCameraKeyframe, ExportCue, ExportGeometryMorph, ExportMorphContour, ExportPose,
+    ExportSpring, ExportTransition, SlideMotionExportIr, build_slide_export_ir,
+    encode_camera_keyframe,
 };
 pub use morph::{BoxBounds, TransformMorphDelta, plan_transform_morph};
 pub use timeline::{
-    CompiledCue, CompiledTransition, CueTrigger, MotionPlan, ResolvedEasing, compile_page_motion,
+    CompiledCameraKeyframe, CompiledCue, CompiledTransition, CueTrigger, MotionPlan,
+    ResolvedEasing, compile_page_motion,
 };

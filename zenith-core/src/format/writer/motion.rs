@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 
 use crate::ast::motion::{
-    EasingLiteral, MotionCue, MotionDefaults, MotionDurationRef, MotionEasingRef, NodeMotion,
-    PageMotion, PageTransition,
+    CameraKeyframe, EasingLiteral, MotionCue, MotionDefaults, MotionDurationRef, MotionEasingRef,
+    NodeMotion, PageMotion, PageTransition,
 };
 
 use super::primitives::{escape_kdl_string, fmt_f64, indent};
@@ -151,6 +151,38 @@ pub(super) fn write_page_motion_children(motion: &PageMotion, out: &mut String, 
     {
         write_motion_defaults(defaults, out, depth);
     }
+    for cam in &motion.camera {
+        write_camera_keyframe(cam, out, depth);
+    }
+}
+
+fn write_camera_keyframe(cam: &CameraKeyframe, out: &mut String, depth: usize) {
+    indent(out, depth);
+    let _ = write!(out, "camera step={}", cam.step);
+    if let Some(focus) = &cam.focus {
+        out.push_str(" focus=\"");
+        out.push_str(&escape_kdl_string(focus));
+        out.push('"');
+    }
+    if let Some(px) = cam.pan_x {
+        out.push_str(" pan-x=");
+        out.push_str(&fmt_f64(px));
+    }
+    if let Some(py) = cam.pan_y {
+        out.push_str(" pan-y=");
+        out.push_str(&fmt_f64(py));
+    }
+    if let Some(z) = cam.zoom {
+        out.push_str(" zoom=");
+        out.push_str(&fmt_f64(z));
+    }
+    if let Some(dur) = &cam.duration {
+        write_duration_ref(out, "duration", dur);
+    }
+    if let Some(easing) = &cam.easing {
+        write_easing_ref(out, "easing", easing);
+    }
+    out.push('\n');
 }
 
 fn write_page_transition(tr: &PageTransition, out: &mut String, depth: usize) {
@@ -252,6 +284,28 @@ fn write_motion_cue(cue: &MotionCue, out: &mut String, depth: usize) {
     if let Some(v) = cue.opacity {
         out.push_str(" opacity=");
         out.push_str(&fmt_f64(v));
+    }
+    if let Some(follow) = &cue.follow {
+        out.push_str(" follow=\"");
+        out.push_str(&escape_kdl_string(follow));
+        out.push('"');
+    }
+    if let Some(ao) = cue.auto_orient {
+        out.push_str(if ao {
+            " auto-orient=#true"
+        } else {
+            " auto-orient=#false"
+        });
+    }
+    if let Some(lines) = &cue.lines {
+        out.push_str(" lines=\"");
+        out.push_str(&escape_kdl_string(lines));
+        out.push('"');
+    }
+    if let Some(series) = &cue.series {
+        out.push_str(" series=\"");
+        out.push_str(&escape_kdl_string(series));
+        out.push('"');
     }
     out.push('\n');
 }

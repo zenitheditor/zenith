@@ -12,6 +12,9 @@ use zenith_render::{
 use zenith_scene::{CompileOptions, CompiledBox, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
+use super::html_motion::{
+    plan_page_geometry_morphs, populate_follow_samples, resolve_camera_keyframes,
+};
 use super::options::RenderOptions;
 use super::scale::check_vector_raster_scale;
 use super::svg::rasterization_diagnostics;
@@ -145,8 +148,12 @@ pub fn render_html(
             .transition
             .as_ref()
             .is_some_and(|tr| tr.kind == "morph");
-        if is_morph && slot > 0 {
-            if let Some(&prev_idx) = indices.get(slot - 1) {
+        let has_camera_focus = plan.cameras.iter().any(|c| c.focus.is_some());
+        if (is_morph && slot > 0) || has_camera_focus {
+            if is_morph
+                && slot > 0
+                && let Some(&prev_idx) = indices.get(slot - 1)
+            {
                 page_boxes
                     .entry(prev_idx)
                     .or_insert_with(|| to_box_bounds(&compiler.compiled_boxes(prev_idx)));
@@ -210,14 +217,15 @@ pub fn render_html(
         let notes = page_ref.and_then(|p| p.motion.notes.clone());
 
         let motion_json = if let Some(plan) = plans.get(slot) {
-            let has_motion = plan.max_step > 0 || plan.transition.is_some();
+            let has_motion =
+                plan.max_step > 0 || plan.transition.is_some() || !plan.cameras.is_empty();
             if has_motion {
-                let morphs = if slot > 0
+                let is_morph = slot > 0
                     && plan
                         .transition
                         .as_ref()
-                        .is_some_and(|tr| tr.kind == "morph")
-                {
+                        .is_some_and(|tr| tr.kind == "morph");
+                let morphs = if is_morph {
                     match (
                         plans.get(slot - 1),
                         indices.get(slot - 1).and_then(|i| page_boxes.get(i)),
@@ -231,7 +239,32 @@ pub fn render_html(
                 } else {
                     Vec::new()
                 };
-                let ir = build_slide_export_ir(plan, morphs);
+                let geometry_morphs = if is_morph {
+                    match (
+                        indices.get(slot - 1).and_then(|&i| doc.body.pages.get(i)),
+                        page_ref,
+                        plans.get(slot - 1),
+                    ) {
+                        (Some(prev_page), Some(curr_page), Some(prev_plan)) => {
+                            plan_page_geometry_morphs(prev_page, curr_page, prev_plan, plan)
+                        }
+                        _ => Vec::new(),
+                    }
+                } else {
+                    Vec::new()
+                };
+                let cameras = resolve_camera_keyframes(
+                    plan,
+                    result.scene.width,
+                    result.scene.height,
+                    page_boxes.get(&index),
+                );
+                let mut ir = build_slide_export_ir(plan, morphs)
+                    .with_geometry_morphs(geometry_morphs)
+                    .with_cameras(cameras);
+                if let Some(curr_page) = page_ref {
+                    populate_follow_samples(curr_page, plan, &mut ir);
+                }
                 serde_json::to_string(&ir).ok()
             } else {
                 None

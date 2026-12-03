@@ -92,6 +92,18 @@ impl Default for CuePose {
     }
 }
 
+/// Resolved page-level camera track keyframe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompiledCameraKeyframe {
+    pub step: u32,
+    pub pan_x: f64,
+    pub pan_y: f64,
+    pub zoom: f64,
+    pub focus: Option<String>,
+    pub duration_ms: f64,
+    pub easing: ResolvedEasing,
+}
+
 /// One resolved, scheduled animation cue on a concrete node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledCue {
@@ -106,6 +118,12 @@ pub struct CompiledCue {
     pub to: CuePose,
     pub is_entrance: bool,
     pub is_exit: bool,
+    pub draw: bool,
+    pub write: bool,
+    pub follow: Option<String>,
+    pub auto_orient: bool,
+    pub lines: Option<String>,
+    pub series: Option<String>,
 }
 
 /// Deterministic compiled motion plan for one page.
@@ -114,6 +132,8 @@ pub struct MotionPlan {
     pub page_id: String,
     pub max_step: u32,
     pub transition: Option<CompiledTransition>,
+    /// Ordered page-level camera track keyframes.
+    pub cameras: Vec<CompiledCameraKeyframe>,
     /// Cues grouped by 1-based click step in deterministic order.
     pub steps: BTreeMap<u32, Vec<CompiledCue>>,
     /// Explicit `node_id -> morph_key` overrides declared on this page.
@@ -185,6 +205,8 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
                 .to_owned();
             let (from, to, is_entrance, is_exit) = pose_for_cue(&preset, cue);
             let trigger = CueTrigger::from_str_opt(cue.trigger.as_deref());
+            let draw = preset == "draw";
+            let write = preset == "write";
 
             for (child_idx, target_id) in target_ids.iter().enumerate() {
                 let compiled = CompiledCue {
@@ -199,16 +221,40 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
                     to,
                     is_entrance,
                     is_exit,
+                    draw,
+                    write,
+                    follow: cue.follow.clone(),
+                    auto_orient: cue.auto_orient.unwrap_or(false),
+                    lines: cue.lines.clone(),
+                    series: cue.series.clone(),
                 };
                 steps.entry(cue.step).or_default().push(compiled);
             }
         }
     }
 
+    let mut cameras = Vec::with_capacity(page.motion.camera.len());
+    for cam in &page.motion.camera {
+        max_step = max_step.max(cam.step);
+        let easing = resolve_easing_ref(cam.easing.as_ref(), resolved, defaults);
+        let duration_ms = resolve_duration_ms(cam.duration.as_ref(), easing, resolved, defaults);
+        cameras.push(CompiledCameraKeyframe {
+            step: cam.step,
+            pan_x: cam.pan_x.unwrap_or(0.0),
+            pan_y: cam.pan_y.unwrap_or(0.0),
+            zoom: cam.zoom.unwrap_or(1.0).max(0.05),
+            focus: cam.focus.clone(),
+            duration_ms,
+            easing,
+        });
+    }
+    cameras.sort_by_key(|c| c.step);
+
     MotionPlan {
         page_id: page.id.clone(),
         max_step,
         transition,
+        cameras,
         steps,
         morph_keys,
     }
@@ -274,6 +320,9 @@ fn pose_for_cue(preset: &str, cue: &MotionCue) -> (CuePose, CuePose, bool, bool)
         "scale-in" | "pop" => {
             from.opacity = 0.0;
             from.scale = 0.88;
+            is_entrance = true;
+        }
+        "draw" | "write" => {
             is_entrance = true;
         }
         "fade-out" => {

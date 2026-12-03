@@ -6,14 +6,15 @@ use std::collections::BTreeMap;
 use kdl::{KdlEntry, KdlNode, KdlValue};
 
 use crate::ast::motion::{
-    Duration, DurationUnit, EasingLiteral, MotionCue, MotionDefaults, MotionDurationRef,
-    MotionEasingRef, NodeMotion, PageTransition,
+    CameraKeyframe, Duration, DurationUnit, EasingLiteral, MotionCue, MotionDefaults,
+    MotionDurationRef, MotionEasingRef, NodeMotion, PageTransition,
 };
 use crate::ast::token::{TokenLiteral, TokenValue};
 use crate::error::{ParseError, ParseErrorCode};
 
 use super::helpers::{
-    entry_annotation, node_span, optional_f64_prop, optional_i64_prop, optional_string_prop,
+    entry_annotation, node_span, optional_bool_prop, optional_f64_prop, optional_i64_prop,
+    optional_string_prop,
 };
 
 /// Parse a `Duration` from a KDL entry such as `(ms)220` or `(s)0.4`.
@@ -222,6 +223,23 @@ pub(super) fn transform_motion_defaults(node: &KdlNode) -> MotionDefaults {
     }
 }
 
+/// Parse a `camera step=... pan-x=... pan-y=... zoom=... focus="..."` child of `page`.
+pub(super) fn transform_camera_keyframe(node: &KdlNode) -> CameraKeyframe {
+    let step = optional_i64_prop(node, "step")
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(1);
+    CameraKeyframe {
+        step,
+        pan_x: optional_f64_prop(node, "pan-x").or_else(|| optional_f64_prop(node, "x")),
+        pan_y: optional_f64_prop(node, "pan-y").or_else(|| optional_f64_prop(node, "y")),
+        zoom: optional_f64_prop(node, "zoom"),
+        focus: optional_string_prop(node, "focus").map(str::to_owned),
+        duration: optional_duration_ref_prop(node, "duration"),
+        easing: optional_easing_ref_prop(node, "easing"),
+        source_span: node_span(node),
+    }
+}
+
 /// Parse an inline `motion { cue ... }` child block of a renderable node.
 pub(super) fn transform_node_motion(node: &KdlNode) -> NodeMotion {
     let morph_key = optional_string_prop(node, "morph-key")
@@ -245,6 +263,10 @@ pub(super) fn transform_node_motion(node: &KdlNode) -> NodeMotion {
                 let scale = optional_f64_prop(child, "scale");
                 let rotate = optional_f64_prop(child, "rotate");
                 let opacity = optional_f64_prop(child, "opacity");
+                let follow = optional_string_prop(child, "follow").map(str::to_owned);
+                let auto_orient = optional_bool_prop(child, "auto-orient");
+                let lines = optional_string_prop(child, "lines").map(str::to_owned);
+                let series = optional_string_prop(child, "series").map(str::to_owned);
                 cues.push(MotionCue {
                     step,
                     trigger,
@@ -257,6 +279,10 @@ pub(super) fn transform_node_motion(node: &KdlNode) -> NodeMotion {
                     scale,
                     rotate,
                     opacity,
+                    follow,
+                    auto_orient,
+                    lines,
+                    series,
                     source_span: node_span(child),
                 });
             }

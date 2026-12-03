@@ -178,6 +178,11 @@ pub(super) fn transform_page(
                 "motion-defaults" => {
                     motion.defaults = Some(super::motion::transform_motion_defaults(child));
                 }
+                "camera" => {
+                    motion
+                        .camera
+                        .push(super::motion::transform_camera_keyframe(child));
+                }
                 _ => {
                     super::motion::collect_inline_node_motions(child, &mut motion.nodes);
                     children.push(transform_child(child, node, sink)?);

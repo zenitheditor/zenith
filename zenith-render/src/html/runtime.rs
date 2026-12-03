@@ -119,16 +119,168 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     rec.raf = requestAnimationFrame(tick);
   }
 
+  function parseLineSet(spec) {
+    const out = new Set();
+    if (!spec) return out;
+    String(spec).split(',').forEach(function(part) {
+      const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+      if (!m) return;
+      const a = parseInt(m[1], 10);
+      const b = m[2] ? parseInt(m[2], 10) : a;
+      for (let k = Math.min(a, b); k <= Math.max(a, b); k++) out.add(k);
+    });
+    return out;
+  }
+
+  function applyDrawState(el, revealed, animate, cue) {
+    const shapes = el.querySelectorAll('path,line,polyline,polygon,rect,ellipse,circle');
+    if (!shapes.length) {
+      el.style.visibility = revealed ? 'visible' : 'hidden';
+      return;
+    }
+    el.style.visibility = revealed || animate ? 'visible' : 'hidden';
+    shapes.forEach(function(sh) {
+      let len = 0;
+      try { len = typeof sh.getTotalLength === 'function' ? sh.getTotalLength() : 0; } catch(_) { len = 0; }
+      if (!(len > 0)) return;
+      if (!revealed && !animate) {
+        sh.style.strokeDasharray = String(len);
+        sh.style.strokeDashoffset = String(len);
+        sh.style.visibility = 'hidden';
+      } else if (animate && !reducedMotion && typeof sh.animate === 'function') {
+        sh.style.strokeDasharray = String(len);
+        sh.style.strokeDashoffset = '0';
+        sh.style.visibility = 'visible';
+        sh.animate(
+          [{ strokeDashoffset: len, visibility: 'visible' }, { strokeDashoffset: 0, visibility: 'visible' }],
+          { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' }
+        );
+      } else {
+        sh.style.strokeDasharray = '';
+        sh.style.strokeDashoffset = '';
+        sh.style.visibility = 'visible';
+      }
+    });
+  }
+
+  function applyCodeLines(el, linesSpec) {
+    const rows = Array.from(el.querySelectorAll('text'));
+    if (!rows.length) return;
+    if (!linesSpec) {
+      rows.forEach(function(r){ r.style.opacity = ''; });
+      return;
+    }
+    const keep = parseLineSet(linesSpec);
+    rows.forEach(function(r, idx) {
+      r.style.opacity = keep.has(idx + 1) ? '1' : '0.28';
+    });
+  }
+
+  function applyChartSeries(el, seriesSpec, revealed) {
+    if (!seriesSpec) return;
+    const kids = Array.from(el.children);
+    kids.forEach(function(ch, idx) {
+      if (seriesSpec === 'all' || String(idx) === String(seriesSpec)) {
+        ch.style.opacity = revealed ? '1' : '0';
+      }
+    });
+  }
+
+  function applyCamera(slideEl, m, targetStep, animateStep) {
+    const svg = slideEl.querySelector('svg');
+    if (!svg) return;
+    const cams = m && Array.isArray(m.cameras) ? m.cameras : [];
+    if (!cams.length) {
+      svg.style.transform = '';
+      svg.style.transformOrigin = '';
+      return;
+    }
+    let activeCam = null;
+    cams.forEach(function(c) { if (c.step <= targetStep) activeCam = c; });
+    const targetT = activeCam
+      ? ('scale(' + activeCam.zoom + ') translate(' + activeCam.tx + 'px,' + activeCam.ty + 'px)')
+      : 'none';
+    svg.style.transformOrigin = '50% 50%';
+    if (animateStep > 0 && activeCam && activeCam.step === animateStep && !reducedMotion && typeof svg.animate === 'function') {
+      const prevT = svg.style.transform || 'none';
+      svg.style.transform = targetT;
+      svg.animate([{ transform: prevT }, { transform: targetT }], {
+        duration: Math.max(1, activeCam.duration_ms || 450),
+        easing: pickEasing(activeCam),
+        fill: 'none'
+      });
+    } else {
+      svg.style.transform = targetT === 'none' ? '' : targetT;
+    }
+  }
+
+  function evalMorphPathD(contours, t) {
+    let d = '';
+    for (let ci = 0; ci < contours.length; ci++) {
+      const c = contours[ci];
+      const cx = c.centroid_from[0] + (c.centroid_to[0] - c.centroid_from[0]) * t;
+      const cy = c.centroid_from[1] + (c.centroid_to[1] - c.centroid_from[1]) * t;
+      const ang = c.rotation_rad * t;
+      const sc = Math.max(0, 1 + (c.scale_ratio - 1) * t);
+      const co = Math.cos(ang), si = Math.sin(ang);
+      const a = c.from_local, b = c.to_local_aligned;
+      const n = Math.floor(Math.min(a.length, b.length) / 8);
+      for (let i = 0; i < n; i++) {
+        const o = i * 8;
+        const pts = [];
+        for (let k = 0; k < 4; k++) {
+          const lx = a[o + k * 2] + (b[o + k * 2] - a[o + k * 2]) * t;
+          const ly = a[o + k * 2 + 1] + (b[o + k * 2 + 1] - a[o + k * 2 + 1]) * t;
+          pts.push(cx + sc * (lx * co - ly * si), cy + sc * (lx * si + ly * co));
+        }
+        if (i === 0) d += 'M' + pts[0].toFixed(2) + ' ' + pts[1].toFixed(2);
+        d += 'C' + pts[2].toFixed(2) + ' ' + pts[3].toFixed(2) + ' ' + pts[4].toFixed(2) + ' ' + pts[5].toFixed(2) + ' ' + pts[6].toFixed(2) + ' ' + pts[7].toFixed(2);
+      }
+      if (c.closed) d += 'Z';
+    }
+    return d;
+  }
+
+  function runGeometryMorph(slideEl, gm) {
+    const el = findNode(slideEl, gm.to_node_id);
+    if (!el || !Array.isArray(gm.contours) || !gm.contours.length) return;
+    const paths = Array.from(el.querySelectorAll('path'));
+    if (!paths.length) return;
+    const dur = Math.max(1, gm.duration_ms || 450);
+    const t0 = performance.now();
+    function tick(now) {
+      const raw = Math.min(1, Math.max(0, (now - t0) / dur));
+      const eased = 1 - Math.pow(1 - raw, 3);
+      const d = evalMorphPathD(gm.contours, eased);
+      paths.forEach(function(p){ p.setAttribute('d', d); });
+      if (raw < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
   function applyStepState(slideEl, m, targetStep, animateStep) {
+    applyCamera(slideEl, m, targetStep, animateStep);
     if (!m || !Array.isArray(m.cues) || !m.cues.length) return;
     const settled = new Map();
     m.cues.forEach(function(cue) {
-      if (cue.is_entrance && !settled.has(cue.node_id)) {
+      if (cue.draw || cue.write) {
+        const el = findNode(slideEl, cue.node_id);
+        if (el) applyDrawState(el, cue.step <= targetStep && cue.step !== animateStep, false, cue);
+      }
+      if (cue.lines) {
+        const el = findNode(slideEl, cue.node_id);
+        if (el) applyCodeLines(el, cue.step <= targetStep ? cue.lines : null);
+      }
+      if (cue.series) {
+        const el = findNode(slideEl, cue.node_id);
+        if (el) applyChartSeries(el, cue.series, cue.step <= targetStep);
+      }
+      if (cue.is_entrance && !cue.draw && !cue.write && !settled.has(cue.node_id)) {
         settled.set(cue.node_id, cue.from);
       }
     });
     m.cues.forEach(function(cue) {
-      if (cue.step <= targetStep && cue.step !== animateStep) {
+      if (!cue.draw && !cue.write && cue.step <= targetStep && cue.step !== animateStep) {
         settled.set(cue.node_id, cue.to);
       }
     });
@@ -144,6 +296,19 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
         if (cue.step !== animateStep) return;
         const el = findNode(slideEl, cue.node_id);
         if (!el) return;
+        if (cue.draw || cue.write) {
+          applyDrawState(el, true, true, cue);
+          return;
+        }
+        if (Array.isArray(cue.follow_samples) && cue.follow_samples.length >= 2 && typeof el.animate === 'function') {
+          const frames = cue.follow_samples.map(function(pt) {
+            return { transform: 'translate(' + pt[0] + 'px,' + pt[1] + 'px) rotate(' + pt[2] + 'deg)' };
+          });
+          const last = frames[frames.length - 1];
+          el.style.transform = last.transform;
+          el.animate(frames, { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' });
+          return;
+        }
         const prev = cancelNodeAnim(el);
         if (prev && cue.spring) {
           runSpringInterrupt(el, cue.spring, cue.from, cue.to, prev.prog || 0, prev.vel || 0);
@@ -172,13 +337,20 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     const tr = m.transition;
     const dur = Math.max(1, tr.duration_ms || 320);
     const easing = pickEasing(tr);
-    if (tr.kind === 'morph' && Array.isArray(m.morphs) && m.morphs.length) {
-      m.morphs.forEach(function(mp) {
-        const el = findNode(slideEl, mp.to_id);
-        if (!el || typeof el.animate !== 'function') return;
-        const fromT = 'translate(' + mp.cx + 'px,' + mp.cy + 'px) translate(' + mp.dx + 'px,' + mp.dy + 'px) scale(' + mp.sx + ',' + mp.sy + ') translate(' + (-mp.cx) + 'px,' + (-mp.cy) + 'px)';
-        el.animate([{ transform: fromT }, { transform: 'none' }], { duration: dur, easing: easing, fill: 'none' });
-      });
+    if (tr.kind === 'morph') {
+      if (Array.isArray(m.geometry_morphs) && m.geometry_morphs.length) {
+        m.geometry_morphs.forEach(function(gm) { runGeometryMorph(slideEl, gm); });
+      }
+      if (Array.isArray(m.morphs) && m.morphs.length) {
+        const geomIds = new Set((m.geometry_morphs || []).map(function(g){ return g.to_node_id; }));
+        m.morphs.forEach(function(mp) {
+          if (geomIds.has(mp.to_id)) return;
+          const el = findNode(slideEl, mp.to_id);
+          if (!el || typeof el.animate !== 'function') return;
+          const fromT = 'translate(' + mp.cx + 'px,' + mp.cy + 'px) translate(' + mp.dx + 'px,' + mp.dy + 'px) scale(' + mp.sx + ',' + mp.sy + ') translate(' + (-mp.cx) + 'px,' + (-mp.cy) + 'px)';
+          el.animate([{ transform: fromT }, { transform: 'none' }], { duration: dur, easing: easing, fill: 'none' });
+        });
+      }
     } else if (tr.kind === 'fade' && typeof slideEl.animate === 'function') {
       slideEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur, easing: easing });
     } else if (tr.kind === 'slide' && typeof slideEl.animate === 'function') {

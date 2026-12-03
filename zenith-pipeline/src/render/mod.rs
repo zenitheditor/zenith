@@ -15,6 +15,7 @@
 
 mod compile;
 mod html;
+mod html_motion;
 mod impose;
 mod options;
 mod pdf;

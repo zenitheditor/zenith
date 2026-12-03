@@ -66,6 +66,37 @@ pub(super) fn check_motion(
             }
         }
 
+        for cam in &page.motion.camera {
+            if cam.step > 0 {
+                steps_on_page.insert(cam.step);
+            }
+            if let Some(z) = cam.zoom
+                && (!z.is_finite() || z <= 0.0)
+            {
+                diagnostics.push(Diagnostic::error(
+                    "motion.invalid_camera_zoom",
+                    format!(
+                        "page '{}' camera keyframe at step {} has non-positive zoom {}",
+                        page.id, cam.step, z
+                    ),
+                    cam.source_span,
+                    Some(page.id.clone()),
+                ));
+            }
+            if let Some(dur) = &cam.duration {
+                if let MotionDurationRef::Token(id) = dur {
+                    referenced_token_ids.insert(id.clone());
+                }
+                check_duration_ref(dur, &page.id, resolved, cam.source_span, diagnostics);
+            }
+            if let Some(easing) = &cam.easing {
+                if let MotionEasingRef::Token(id) = easing {
+                    referenced_token_ids.insert(id.clone());
+                }
+                check_easing_ref(easing, &page.id, resolved, cam.source_span, diagnostics);
+            }
+        }
+
         for (node_id, node_motion) in &page.motion.nodes {
             if let Some(key) = &node_motion.morph_key
                 && !keys_on_page.insert(key.clone())
