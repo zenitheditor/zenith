@@ -14,6 +14,7 @@ use super::look::{ChartLook, black_or_white};
 use super::palette::series_color;
 use super::role::ChartTextRole;
 use super::scale::LinearScale;
+use super::series_tag::SeriesTag;
 use super::text::ChartText;
 
 /// Gap between a bar end and an outside value label: `0.3 b`.
@@ -88,6 +89,7 @@ pub(super) fn emit_bars(
     let bar_radius =
         resolve_property_dimension_px(chart.radius.as_ref(), text.cx.resolved, 0.0).max(0.0);
 
+    let tag = SeriesTag::new(&chart.id, text.cx);
     for (s, series) in chart.series.iter().enumerate() {
         let color = series_color(series, s, text.cx.resolved, diagnostics, &chart.id);
         let paint = Paint::solid(color);
@@ -95,6 +97,7 @@ pub(super) fn emit_bars(
         let Some(series_rects) = rects.get(s) else {
             continue;
         };
+        tag.begin(commands, s, series);
         for (c, rect) in series_rects.iter().enumerate() {
             if rect.w <= 0.0 || rect.h < 0.5 {
                 continue;
@@ -146,6 +149,7 @@ pub(super) fn emit_bars(
                 diagnostics,
             );
         }
+        tag.end(commands);
     }
 }
 

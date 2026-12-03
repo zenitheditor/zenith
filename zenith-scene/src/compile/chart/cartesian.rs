@@ -19,6 +19,7 @@ use super::line::{
 };
 use super::palette::series_color;
 use super::scale::{LinearScale, data_range, nice_ticks};
+use super::series_tag::SeriesTag;
 use super::text::ChartText;
 
 /// Target tick count on the value axis.
@@ -160,13 +161,19 @@ fn emit_vertical(
         .collect();
 
     // Area fills first (drawn below the line strokes), at ~25% alpha.
+    let tag = SeriesTag::new(&chart.id, text.cx);
+    let tagged = chart.series.iter().zip(&series_geom).enumerate();
     if chart.kind.as_str() == "area" {
-        for (pts, c) in &series_geom {
+        for (idx, (series, (pts, c))) in tagged.clone() {
+            tag.begin(commands, idx, series);
             emit_area_fill(pts, &plot, Color::srgb(c.r, c.g, c.b, 64), commands);
+            tag.end(commands);
         }
     }
-    for (pts, c) in &series_geom {
+    for (idx, (series, (pts, c))) in tagged.clone() {
+        tag.begin(commands, idx, series);
         emit_line_series(pts, *c, 2.0, commands);
+        tag.end(commands);
     }
     emit_axis_lines(&plot, text.look, commands);
     let show_values = matches!(
@@ -175,7 +182,8 @@ fn emit_vertical(
     );
     let marker_style = LineMarkerStyle::resolve(chart.markers.as_deref(), show_values);
     let has_markers = marker_style != LineMarkerStyle::None;
-    for (idx, (pts, c)) in series_geom.iter().enumerate() {
+    for (idx, (series, (pts, c))) in tagged {
+        tag.begin(commands, idx, series);
         emit_line_markers(pts, *c, marker_style, commands);
         if show_values {
             emit_line_value_labels(
@@ -191,6 +199,7 @@ fn emit_vertical(
                 diagnostics,
             );
         }
+        tag.end(commands);
     }
     if !chart.categories.is_empty() {
         emit_category_labels(

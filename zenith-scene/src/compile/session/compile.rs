@@ -297,6 +297,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
                     boxes,
                     lines: extras.lines,
                     follow: super::motion_frame::follow_offsets(page, &extras.follow, boxes),
+                    series_hidden: extras.series_hidden,
                 })
             }
         });

@@ -575,6 +575,48 @@ fn write_glyphs(commands: &mut Vec<SceneCommand>, start: usize, progress: f64) {
     commands.extend(out);
 }
 
+/// Remove every series tag span of chart `chart_id` in `commands[start..]`
+/// that matches one of the hidden `specs`.
+pub(in crate::compile) fn hide_series(
+    commands: &mut Vec<SceneCommand>,
+    start: usize,
+    chart_id: &str,
+    specs: &[String],
+) {
+    let prefix = super::chart::series_prefix(chart_id);
+    let Some(span) = commands.get(start..) else {
+        return;
+    };
+    let mut kept = Vec::with_capacity(span.len());
+    let mut skip_depth = 0usize;
+    let hidden = |id: &str| {
+        id.strip_prefix(&prefix).is_some_and(|rest| {
+            specs
+                .iter()
+                .any(|spec| super::chart::series_matches(rest, spec))
+        })
+    };
+    for cmd in span {
+        if skip_depth > 0 {
+            if let SceneCommand::BeginNode { .. } = cmd {
+                skip_depth += 1;
+            } else if let SceneCommand::EndNode = cmd {
+                skip_depth -= 1;
+            }
+            continue;
+        }
+        if let SceneCommand::BeginNode { id, .. } = cmd
+            && hidden(id)
+        {
+            skip_depth = 1;
+            continue;
+        }
+        kept.push(cmd.clone());
+    }
+    commands.truncate(start);
+    commands.extend(kept);
+}
+
 /// Opacity of an unfocused code line under `lines`, as the HTML presenter.
 const DIMMED_LINE_ALPHA: u8 = 71; // 0.28 * 255
 

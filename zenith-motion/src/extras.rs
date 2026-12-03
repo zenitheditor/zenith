@@ -27,6 +27,9 @@ pub struct CueExtras {
     pub lines: BTreeMap<String, String>,
     /// Path travel by node id.
     pub follow: BTreeMap<String, FollowState>,
+    /// `series` specs not yet revealed, by chart node id. A series cue reveals
+    /// its series at its step; before then the series is hidden.
+    pub series_hidden: BTreeMap<String, Vec<String>>,
 }
 
 /// Evaluate `lines` and `follow` cues of `plan` at `query`.
@@ -40,7 +43,15 @@ pub fn evaluate_extras(plan: &MotionPlan, query: MotionQuery) -> CueExtras {
     let mut out = CueExtras::default();
     for (&step, cues) in &plan.steps {
         if step > active {
-            break;
+            for cue in cues {
+                if let Some(spec) = &cue.series {
+                    out.series_hidden
+                        .entry(cue.node_id.clone())
+                        .or_default()
+                        .push(spec.clone());
+                }
+            }
+            continue;
         }
         for cue in cues {
             if let Some(spec) = &cue.lines {
@@ -146,5 +157,36 @@ mod tests {
         assert_eq!(mid.lines.get("c").map(String::as_str), Some("2-3"));
         let f = mid.follow.get("dot").expect("follow");
         assert!((f.progress - 0.25).abs() < 1e-9 && f.path_id == "track");
+        assert!(mid.series_hidden.is_empty());
+    }
+
+    #[test]
+    fn series_stay_hidden_until_their_step() {
+        let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {}
+  styles {}
+  document id="d" {
+    page id="p" w=(px)400 h=(px)400 {
+      chart id="ch" kind="bar" x=(px)0 y=(px)0 w=(px)300 h=(px)200 {
+        series label="a" 1.0 2.0
+        motion {
+          cue step=1 series="0"
+          cue step=2 series="all"
+        }
+      }
+    }
+  }
+}
+"##;
+        let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+        let page = doc.body.pages.first().expect("page");
+        let plan = compile_page_motion(page, &resolve_tokens(&doc.tokens).resolved);
+        let s0 = evaluate_extras(&plan, MotionQuery::Step(0));
+        assert_eq!(
+            s0.series_hidden.get("ch"),
+            Some(&vec!["0".to_owned(), "all".to_owned()])
+        );
+        let s1 = evaluate_extras(&plan, MotionQuery::Step(1));
+        assert_eq!(s1.series_hidden.get("ch"), Some(&vec!["all".to_owned()]));
     }
 }

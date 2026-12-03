@@ -20,6 +20,7 @@ use super::frame::{Bands, BoxPx, PlotArea, inset};
 use super::palette::series_color;
 use super::role::ChartTextRole;
 use super::scale::{LinearScale, data_range, nice_ticks};
+use super::series_tag::SeriesTag;
 use super::text::ChartText;
 
 // ── Layout constants ───────────────────────────────────────────────────────────
@@ -269,6 +270,7 @@ pub(in crate::compile) fn emit_hbar(
     let bar_radius =
         resolve_property_dimension_px(chart.radius.as_ref(), text.cx.resolved, 0.0).max(0.0);
 
+    let tag = SeriesTag::new(&chart.id, text.cx);
     for (s, series) in chart.series.iter().enumerate() {
         let color = series_color(series, s, text.cx.resolved, diagnostics, &chart.id);
         let paint = Paint::solid(color);
@@ -276,6 +278,7 @@ pub(in crate::compile) fn emit_hbar(
         let Some(series_rects) = rects.get(s) else {
             continue;
         };
+        tag.begin(commands, s, series);
         for (c, rect) in series_rects.iter().enumerate() {
             if rect.w < 0.5 || rect.h < 0.5 {
                 continue;
@@ -327,6 +330,7 @@ pub(in crate::compile) fn emit_hbar(
                 diagnostics,
             );
         }
+        tag.end(commands);
     }
 
     // ── Category labels (Y axis, right-aligned, centered in band) ─────────────

@@ -179,7 +179,7 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ),
             (
                 "series",
-                "`\"0\"`, `\"all\"`, or a series name — on a `chart` node, reveal that series",
+                "`\"0\"`, `\"all\"`, or a series label — on a `chart` node, the series stays hidden until this cue's step",
             ),
         ],
         presets: PRESETS,
@@ -194,8 +194,7 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ),
             (
                 "--frames DIR / --pipe-ffmpeg OUT.mp4 [--crf N]",
-                "every preset, pose cues, all four transitions, morph, camera, draw/write, follow, \
-                 lines. NOT rendered yet: series (the chart appears whole). `--frames` writes `manifest.json` with a `timeline` of every step start. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
+                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
             ),
             (
                 "--pdf OUT --expand-steps",

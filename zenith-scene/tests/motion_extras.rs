@@ -102,3 +102,56 @@ fn follow_moves_the_node_center_along_the_path() {
     let end = dot_shift(&commands(MotionQuery::Step(1))).expect("dot");
     assert!((end - 300.0).abs() < 1.0, "{end}");
 }
+
+const CHART: &str = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {}
+  styles {}
+  document id="d" {
+    page id="p" w=(px)800 h=(px)400 {
+      chart id="ch" kind="bar" x=(px)0 y=(px)0 w=(px)600 h=(px)300 {
+        series label="Revenue" 10.0 20.0
+        series label="Costs" 5.0 8.0
+        motion {
+          cue step=1 series="Revenue"
+          cue step=2 series="1"
+        }
+      }
+    }
+  }
+}
+"##;
+
+fn chart_bars(query: MotionQuery) -> usize {
+    let doc = parse(CHART);
+    let prep = DocumentPrep::new(&doc, None, None);
+    let fonts = default_provider();
+    let compiler = PageCompiler::new(&prep, &fonts);
+    compiler
+        .compile_page_local_with_options(
+            0,
+            CompileOptions {
+                emit_node_groups: false,
+                motion_query: Some(query),
+            },
+        )
+        .scene
+        .commands
+        .iter()
+        .filter(|c| {
+            if let SceneCommand::FillRect { w, h, .. } = c {
+                *w < 200.0 && *h > 1.0
+            } else {
+                false
+            }
+        })
+        .count()
+}
+
+#[test]
+fn series_appear_at_their_steps_by_label_and_index() {
+    let hidden = chart_bars(MotionQuery::Step(0));
+    let one = chart_bars(MotionQuery::Step(1));
+    let both = chart_bars(MotionQuery::Step(2));
+    assert_eq!(one - hidden, 2, "Revenue adds its two bars at step 1");
+    assert_eq!(both - one, 2, "series 1 adds its two bars at step 2");
+}

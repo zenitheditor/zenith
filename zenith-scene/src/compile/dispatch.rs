@@ -141,6 +141,13 @@ pub(in crate::compile) fn compile_node(
     {
         super::motion_reveal::dim_code_lines(commands, start, spec);
     }
+    if let Some(id) = node_id
+        && let Some(specs) = cx
+            .motion_states
+            .and_then(|frame| frame.series_hidden.get(id))
+    {
+        super::motion_reveal::hide_series(commands, start, id, specs);
+    }
     if pushed_motion_xform {
         commands.push(SceneCommand::PopTransform);
     }

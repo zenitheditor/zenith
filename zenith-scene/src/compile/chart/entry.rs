@@ -31,6 +31,7 @@ use super::palette::series_color;
 use super::pie::{emit_pie, resolve_slice_color};
 use super::role::ChartTextRole;
 use super::scale::{LinearScale, data_range};
+use super::series_tag::SeriesTag;
 use super::text::ChartText;
 
 // ── compile_chart ─────────────────────────────────────────────────────────────
@@ -211,10 +212,13 @@ fn emit_sparkline(
         pixel_max: spark_plot.y,
     };
 
+    let tag = SeriesTag::new(&chart.id, cx);
     for (idx, series) in chart.series.iter().enumerate() {
         let color = series_color(series, idx, cx.resolved, diagnostics, &chart.id);
         let pts = line_points(&series.values, &spark_plot, &y_scale, false);
+        tag.begin(commands, idx, series);
         emit_line_series(&pts, color, 1.5, commands);
+        tag.end(commands);
     }
 }
 

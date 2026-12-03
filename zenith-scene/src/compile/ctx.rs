@@ -96,4 +96,6 @@ pub(in crate::compile) struct MotionFrame<'a> {
     /// `follow` offset `(dx, dy, angle_deg)` from each node's static center to
     /// its point on the path, by node id.
     pub(in crate::compile) follow: BTreeMap<String, (f64, f64, f64)>,
+    /// `series` specs still hidden, by chart node id.
+    pub(in crate::compile) series_hidden: BTreeMap<String, Vec<String>>,
 }

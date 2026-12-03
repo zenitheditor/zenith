@@ -18,7 +18,9 @@ mod palette;
 mod pie;
 mod role;
 mod scale;
+mod series_tag;
 mod text;
 
 pub(in crate::compile) use entry::compile_chart;
 pub(in crate::compile) use role::{ChartTextRole, parse_chart_source};
+pub(in crate::compile) use series_tag::{series_matches, series_prefix};

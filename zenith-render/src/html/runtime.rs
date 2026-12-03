@@ -274,14 +274,21 @@ pub const PRESENTER_JS: &str = r#"(function(){
     });
   }
 
+  // Series groups are tagged `<chart>#series/<index>/<label>`; a spec names
+  // `all`, an index, or a label. Every pass of one series toggles together.
   function applyChartSeries(el, seriesSpec, revealed) {
     if (!seriesSpec) return;
-    const explicit = Array.from(el.querySelectorAll('[data-zen-series]'));
-    const targets = explicit.length ? explicit : Array.from(el.children);
-    targets.forEach(function(ch, idx) {
-      const key = ch.getAttribute('data-zen-series') || String(idx);
-      if (seriesSpec === 'all' || key === String(seriesSpec)) {
-        ch.style.opacity = revealed ? '1' : '0';
+    const spec = String(seriesSpec);
+    const prefix = (el.getAttribute('data-zen-id') || '') + '#series/';
+    Array.from(el.querySelectorAll('[data-zen-id]')).forEach(function(g) {
+      const id = g.getAttribute('data-zen-id') || '';
+      if (id.indexOf(prefix) !== 0) return;
+      const rest = id.slice(prefix.length);
+      const cut = rest.indexOf('/');
+      const index = cut < 0 ? rest : rest.slice(0, cut);
+      const label = cut < 0 ? '' : rest.slice(cut + 1);
+      if (spec === 'all' || spec === index || (label && spec === label)) {
+        g.style.opacity = revealed ? '1' : '0';
       }
     });
   }
