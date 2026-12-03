@@ -101,25 +101,17 @@ fn apply_settled_cue(cue: &CompiledCue, states: &mut BTreeMap<String, NodeMotion
     let is_pulse = cue.preset == "pulse";
     let is_stroke_reveal = cue.draw || cue.write;
 
-    let (tx, ty, scale, rotate_deg, opacity) = if cue.is_entrance {
+    // Poses are absolute (resolved in step order by the compiler). A pulse
+    // returns to the pose it started from.
+    let (tx, ty, scale, rotate_deg, opacity) = if is_pulse {
+        (prev.tx, prev.ty, prev.scale, prev.rotate_deg, prev.opacity)
+    } else {
         (
             cue.to.tx,
             cue.to.ty,
-            cue.to.scale,
+            cue.to.scale.max(0.01),
             cue.to.rotate_deg,
             cue.to.opacity.clamp(0.0, 1.0),
-        )
-    } else if is_pulse {
-        // Symmetric pulse returns cleanly to the node's prior scale after settling.
-        (prev.tx, prev.ty, prev.scale, prev.rotate_deg, prev.opacity)
-    } else {
-        // Compose non-entrance cues (e.g. fade-out after a move) onto prior pose.
-        (
-            prev.tx + cue.to.tx,
-            prev.ty + cue.to.ty,
-            (prev.scale * cue.to.scale).max(0.01),
-            prev.rotate_deg + cue.to.rotate_deg,
-            (prev.opacity * cue.to.opacity).clamp(0.0, 1.0),
         )
     };
 
@@ -191,34 +183,20 @@ fn apply_interpolated_cue(
         return;
     }
 
-    let (from_tx, from_ty, from_scale, from_rot, from_op) = if cue.is_entrance {
-        (
-            cue.from.tx,
-            cue.from.ty,
-            cue.from.scale,
-            cue.from.rotate_deg,
-            cue.from.opacity,
-        )
-    } else {
-        (prev.tx, prev.ty, prev.scale, prev.rotate_deg, prev.opacity)
-    };
-    let (to_tx, to_ty, to_scale, to_rot, to_op) = if cue.is_entrance {
-        (
-            cue.to.tx,
-            cue.to.ty,
-            cue.to.scale,
-            cue.to.rotate_deg,
-            cue.to.opacity,
-        )
-    } else {
-        (
-            prev.tx + cue.to.tx,
-            prev.ty + cue.to.ty,
-            prev.scale * cue.to.scale,
-            prev.rotate_deg + cue.to.rotate_deg,
-            prev.opacity * cue.to.opacity,
-        )
-    };
+    let (from_tx, from_ty, from_scale, from_rot, from_op) = (
+        cue.from.tx,
+        cue.from.ty,
+        cue.from.scale,
+        cue.from.rotate_deg,
+        cue.from.opacity,
+    );
+    let (to_tx, to_ty, to_scale, to_rot, to_op) = (
+        cue.to.tx,
+        cue.to.ty,
+        cue.to.scale,
+        cue.to.rotate_deg,
+        cue.to.opacity,
+    );
 
     // Domain clamping: opacity stays in [0, 1] even if an underdamped spring overshoots > 1.
     let opacity = lerp(from_op, to_op).clamp(0.0, 1.0);

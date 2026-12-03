@@ -3,10 +3,12 @@
 use std::collections::BTreeMap;
 
 use zenith_core::{
-    EasingLiteral, MotionCue, MotionDefaults, MotionDurationRef, MotionEasingRef, Node, Page,
-    ResolvedToken, ResolvedValue,
+    EasingLiteral, MotionDefaults, MotionDurationRef, MotionEasingRef, Node, Page, ResolvedToken,
+    ResolvedValue,
 };
 use zenith_geometry::{CubicBezierEasing, SpringParams, spring_settling_time};
+
+use crate::pose::{PoseOverrides, PoseTracker, PresetKind};
 
 const DEFAULT_DURATION_MS: f64 = 320.0;
 
@@ -154,7 +156,7 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
         }
     });
 
-    let mut steps: BTreeMap<u32, Vec<CompiledCue>> = BTreeMap::new();
+    let mut steps: BTreeMap<u32, Vec<(CompiledCue, PresetKind, PoseOverrides)>> = BTreeMap::new();
     let mut morph_keys: BTreeMap<String, String> = BTreeMap::new();
     let mut max_step = 0u32;
 
@@ -197,13 +199,10 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
             let easing = resolve_easing_ref(cue.easing.as_ref(), resolved, defaults);
             let duration_ms =
                 resolve_duration_ms(cue.duration.as_ref(), easing, resolved, defaults);
-            let preset = cue
-                .preset
-                .as_deref()
-                .or_else(|| defaults.and_then(|d| d.enter.as_deref()))
-                .unwrap_or("fade")
-                .to_owned();
-            let (from, to, is_entrance, is_exit) = pose_for_cue(&preset, cue);
+            let preset =
+                crate::pose::effective_preset(cue, defaults.and_then(|d| d.enter.as_deref()));
+            let kind = PresetKind::of(&preset);
+            let overrides = PoseOverrides::of(cue);
             let trigger = CueTrigger::from_str_opt(cue.trigger.as_deref());
             let draw = preset == "draw";
             let write = preset == "write";
@@ -217,10 +216,10 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
                     delay_ms: base_delay + stagger_ms * child_idx as f64,
                     duration_ms,
                     easing,
-                    from,
-                    to,
-                    is_entrance,
-                    is_exit,
+                    from: CuePose::default(),
+                    to: CuePose::default(),
+                    is_entrance: kind.is_entrance(),
+                    is_exit: kind.is_exit(),
                     draw,
                     write,
                     follow: cue.follow.clone(),
@@ -228,10 +227,32 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
                     lines: cue.lines.clone(),
                     series: cue.series.clone(),
                 };
-                steps.entry(cue.step).or_default().push(compiled);
+                steps
+                    .entry(cue.step)
+                    .or_default()
+                    .push((compiled, kind, overrides));
             }
         }
     }
+
+    // Resolve absolute poses in step order so later cues start where earlier
+    // cues on the same node ended.
+    let mut tracker = PoseTracker::default();
+    let mut steps: BTreeMap<u32, Vec<CompiledCue>> = steps
+        .into_iter()
+        .map(|(step, cues)| {
+            let resolved_cues = cues
+                .into_iter()
+                .map(|(mut cue, kind, overrides)| {
+                    let (from, to) = tracker.next(&cue.node_id, kind, overrides);
+                    cue.from = from;
+                    cue.to = to;
+                    cue
+                })
+                .collect();
+            (step, resolved_cues)
+        })
+        .collect();
 
     // Chain `AfterPrev` triggers sequentially within each step so both
     // continuous frame rendering and HTML WAAPI export agree on exact start delays.
@@ -316,86 +337,6 @@ fn collect_container_children(nodes: &[Node], out: &mut BTreeMap<String, Vec<Str
             | Node::Unknown(_) => {}
         }
     }
-}
-
-fn pose_for_cue(preset: &str, cue: &MotionCue) -> (CuePose, CuePose, bool, bool) {
-    let mut from = CuePose::default();
-    let mut to = CuePose::default();
-    let mut is_entrance = false;
-    let mut is_exit = false;
-
-    match preset {
-        "fade" => {
-            from.opacity = 0.0;
-            is_entrance = true;
-        }
-        "fade-up" => {
-            from.opacity = 0.0;
-            from.ty = 28.0;
-            is_entrance = true;
-        }
-        "fade-down" => {
-            from.opacity = 0.0;
-            from.ty = -28.0;
-            is_entrance = true;
-        }
-        "fade-left" => {
-            from.opacity = 0.0;
-            from.tx = 36.0;
-            is_entrance = true;
-        }
-        "fade-right" => {
-            from.opacity = 0.0;
-            from.tx = -36.0;
-            is_entrance = true;
-        }
-        "scale-in" => {
-            from.opacity = 0.0;
-            from.scale = 0.88;
-            is_entrance = true;
-        }
-        "pop" => {
-            from.opacity = 0.0;
-            from.scale = 0.72;
-            is_entrance = true;
-        }
-        "draw" | "write" => {
-            is_entrance = true;
-        }
-        "fade-out" => {
-            to.opacity = 0.0;
-            is_exit = true;
-        }
-        "scale-out" => {
-            to.opacity = 0.0;
-            to.scale = 0.88;
-            is_exit = true;
-        }
-        "pulse" => {
-            to.scale = 1.06;
-        }
-        _ => {
-            // Custom transform/opacity cue when explicit targets are supplied.
-        }
-    }
-
-    if let Some(v) = cue.tx {
-        to.tx = v;
-    }
-    if let Some(v) = cue.ty {
-        to.ty = v;
-    }
-    if let Some(v) = cue.scale {
-        to.scale = v;
-    }
-    if let Some(v) = cue.rotate {
-        to.rotate_deg = v;
-    }
-    if let Some(v) = cue.opacity {
-        to.opacity = v.clamp(0.0, 1.0);
-    }
-
-    (from, to, is_entrance, is_exit)
 }
 
 fn resolve_duration_ref_only(
@@ -533,41 +474,7 @@ fn bezier(x1: f64, y1: f64, x2: f64, y2: f64) -> ResolvedEasing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zenith_core::ast::{CUE_PRESETS, CUE_TRIGGERS, NAMED_EASINGS};
-
-    fn bare_cue() -> MotionCue {
-        MotionCue {
-            step: 1,
-            trigger: None,
-            preset: None,
-            delay: None,
-            duration: None,
-            easing: None,
-            tx: None,
-            ty: None,
-            scale: None,
-            rotate: None,
-            opacity: None,
-            follow: None,
-            auto_orient: None,
-            lines: None,
-            series: None,
-            source_span: None,
-        }
-    }
-
-    #[test]
-    fn every_documented_preset_has_a_pose() {
-        let cue = bare_cue();
-        let unknown = pose_for_cue("not-a-preset", &cue);
-        for preset in CUE_PRESETS {
-            assert_ne!(
-                pose_for_cue(preset, &cue),
-                unknown,
-                "preset '{preset}' is listed in CUE_PRESETS but falls through to the custom arm"
-            );
-        }
-    }
+    use zenith_core::ast::{CUE_TRIGGERS, NAMED_EASINGS};
 
     #[test]
     fn every_documented_named_easing_resolves() {

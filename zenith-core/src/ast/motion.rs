@@ -13,7 +13,9 @@ use crate::ast::value::format_number;
 /// Cue `preset` names the motion compiler recognizes, in documentation order.
 ///
 /// Entrance: `fade` .. `write`. Exit: `fade-out`, `scale-out`. Emphasis: `pulse`.
-/// A cue without a preset falls back to `motion-defaults enter`, then `fade`.
+/// `move` animates to the cue's pose fields. A cue without a preset is a `move`
+/// when it sets a pose field, `follow`, `lines`, or `series`; else it falls back
+/// to `motion-defaults enter`, then `fade`.
 pub const CUE_PRESETS: &[&str] = &[
     "fade",
     "fade-up",
@@ -27,6 +29,7 @@ pub const CUE_PRESETS: &[&str] = &[
     "fade-out",
     "scale-out",
     "pulse",
+    "move",
 ];
 
 /// Cue `trigger` values. `on-click` is the default.

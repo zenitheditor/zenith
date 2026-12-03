@@ -41,6 +41,10 @@ const PRESETS: &[MotionRow] = &[
     ("fade-out", "exit: opacity 1 to 0"),
     ("scale-out", "exit: fade out to 88% scale"),
     ("pulse", "emphasis: scale to 106% and settle"),
+    (
+        "move",
+        "no entrance: from the current pose to the cue's tx/ty/scale/rotate/opacity; the node stays visible at step 0",
+    ),
 ];
 
 const TRIGGERS: &[MotionRow] = &[
@@ -94,7 +98,9 @@ pub fn motion_descriptor() -> MotionDescriptor {
             page), else its longest cue plus 0.6 s. The next page then enters through its \
             `transition`. A cue without `duration` uses `motion-defaults duration`, else the spring \
             settle time, else 320 ms. A cue without `easing` uses `motion-defaults easing`, else \
-            `ease-out`. Durations and easings accept literals or `(token)\"id\"` refs to `duration` \
+            `ease-out`. Pose fields are end values relative to the authored place; a field a cue \
+            leaves out keeps its value from the node's earlier cues. Scale and rotation pivot on the \
+            node's center. Durations and easings accept literals or `(token)\"id\"` refs to `duration` \
             and `easing` tokens (`zenith schema token easing`).",
         page_attributes: &[
             (
@@ -153,10 +159,14 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ("easing", "named easing or `(token)\"id\"`"),
             (
                 "tx / ty",
-                "px number — end offset. Without a preset, the cue moves the node there",
+                "px number — end offset from the authored place. A cue with a pose field and no \
+                 preset is a `move`",
             ),
-            ("scale", "number — end scale (1 = unchanged)"),
-            ("rotate", "degrees — end rotation"),
+            (
+                "scale",
+                "number — end scale (1 = authored size), around the node's center",
+            ),
+            ("rotate", "degrees — end rotation, around the node's center"),
             ("opacity", "0..1 — end opacity"),
             (
                 "follow",

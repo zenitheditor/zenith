@@ -7,6 +7,7 @@
 mod eval;
 mod export_ir;
 mod morph;
+mod pose;
 mod timeline;
 
 pub use eval::{MotionQuery, NodeMotionState, evaluate_plan};
