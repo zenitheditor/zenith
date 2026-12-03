@@ -72,7 +72,17 @@ impl PathGeometry {
 
     #[must_use]
     pub fn topology(&self) -> PathTopology {
-        Self::topology_for(self.anchors.len(), self.closed)
+        let mut topo = Self::topology_for(self.anchors.len(), self.closed);
+        if self.closed
+            && self.anchors.len() == 2
+            && self
+                .anchors
+                .iter()
+                .any(|a| a.in_handle.is_some() || a.out_handle.is_some())
+        {
+            topo.closed_subpath_count = 1;
+        }
+        topo
     }
 
     #[must_use]

@@ -66,8 +66,11 @@ pub use intersection::{
     collect_open_polyline_intersections, intersect_lines, intersect_segments,
 };
 pub use motion::{
-    CubicBezierEasing, MotionError, SpringParams, SpringState, bake_css_linear, eval_spring,
-    eval_spring_state, format_css_linear, spring_settling_time,
+    CubicBezierEasing, MorphContourBuffer, MorphContourPair, MorphPlan, MotionError,
+    MotionPathSample, SpringParams, SpringState, bake_css_linear, compound_path_arc_length,
+    cubic_arc_length, eval_morph_path, eval_spring, eval_spring_state, format_css_linear,
+    hungarian_min_cost, morph_plan_to_buffers, path_arc_length, plan_geometry_morph,
+    sample_motion_path, segment_arc_length, spring_settling_time, trim_path,
 };
 pub use offset::{
     OffsetRailJoin, SegmentOffset, join_adjacent_segment_offsets, offset_open_polyline_segments,
