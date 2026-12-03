@@ -27,7 +27,7 @@ Zenith animates `.zen` pages through page transitions, numbered build steps, and
 
 1. Run `zenith validate deck.zen` and fix every `motion.*` diagnostic. A warning names a keyword the engine ignores.
 2. Run `zenith render deck.zen --frames frames/ --scale 0.5` for a fast proof.
-3. Read `frames/manifest.json`. Its `timeline` lists every transition and step with `start_frame` and `start_sec`.
+3. Read `frames/manifest.json`. Its `timeline` lists every transition and step with `start_frame` and `start_sec`. Its `events` list each cue's node, `start_sec`, `end_sec`, page `box`, and `from`/`to` pose `[tx, ty, scale, rotate, opacity]`.
 4. Read the frames at each `start_frame`, mid-motion, and at each settled hold. Frame `N` sits at `(N - 1) / fps` seconds.
 5. Fix the source, then render the final MP4 at full scale.
 

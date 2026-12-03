@@ -21,7 +21,7 @@ use super::frame_transitions::{
     PreparedTransition, TransitionRenderCtx, prepare_transition, rasterize_transition_frame,
 };
 use super::options::RenderOptions;
-use super::pacing::{page_auto_advance_ms, step_active_duration_ms, step_dwell_ms};
+use super::pacing::{page_auto_advance_ms, step_active_duration_ms, step_dwell_ms, step_hold_ms};
 use crate::assets::{
     build_asset_provider_with_imports, build_font_provider_with_imports,
     disk_diagnostics_with_imports, image_sizes, resolve_text_sources,
@@ -153,6 +153,7 @@ struct FramesManifest<'a> {
     height: u32,
     cancelled: bool,
     timeline: Vec<TimelineSegment>,
+    events: Vec<super::frame_events::CueEvent>,
 }
 
 /// One contiguous run of frames: a page transition or one build step,
@@ -295,6 +296,7 @@ pub fn render_frames(
     let mut schedule: Vec<FrameSpec> = Vec::new();
     let mut transitions: Vec<PreparedTransition> = Vec::new();
     let mut prev_page_state: Option<(usize, MotionPlan)> = None;
+    let mut events: Vec<super::frame_events::CueEvent> = Vec::new();
 
     let trans_ctx = TransitionRenderCtx {
         doc: &doc,
@@ -349,9 +351,13 @@ pub fn render_frames(
             }
         }
 
+        let mut step_starts: BTreeMap<u32, f64> = BTreeMap::new();
         for step in 0..=plan.max_step {
+            step_starts.insert(step, schedule.len() as f64 / fps_f);
             let active_ms = step_active_duration_ms(&plan, step);
-            let step_total_sec = step_dwell_ms(active_ms, auto_advance_ms, frame_ms) / 1000.0;
+            let hold_ms = step_hold_ms(&doc, page_index, step);
+            let step_total_sec =
+                step_dwell_ms(active_ms, hold_ms, auto_advance_ms, frame_ms) / 1000.0;
             let count = ((step_total_sec * fps_f).round() as usize).max(1);
             for local_idx in 0..count {
                 let frame_index = schedule.len();
@@ -378,6 +384,15 @@ pub fn render_frames(
             }
         }
 
+        if !plan.steps.is_empty() {
+            events.extend(super::frame_events::page_events(
+                page_index,
+                &pg.id,
+                &plan,
+                &step_starts,
+                &compiler.compiled_boxes(page_index),
+            ));
+        }
         prev_page_state = Some((page_index, plan));
     }
 
@@ -495,6 +510,7 @@ pub fn render_frames(
         height: first_h,
         cancelled,
         timeline,
+        events,
     };
     let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| {
         PipelineError::new(
@@ -603,7 +619,12 @@ pub fn render_frame_at(
         let mut found = (max_step, MotionQuery::Step(max_step));
         for s in 0..=max_step {
             let active_ms = step_active_duration_ms(p, s);
-            let total_ms = step_dwell_ms(active_ms, auto_advance_ms, frame_ms);
+            let total_ms = step_dwell_ms(
+                active_ms,
+                step_hold_ms(&doc, page_index, s),
+                auto_advance_ms,
+                frame_ms,
+            );
             if rem_ms < total_ms {
                 let q = if s == 0 || rem_ms >= active_ms {
                     MotionQuery::Step(s)

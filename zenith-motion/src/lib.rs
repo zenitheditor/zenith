@@ -24,6 +24,6 @@ pub use extras::{CueExtras, FollowState, evaluate_extras, parse_line_set};
 pub use morph::{BoxBounds, TransformMorphDelta, plan_transform_morph};
 pub use paths::{collect_page_paths, page_path_geometry};
 pub use timeline::{
-    CompiledCameraKeyframe, CompiledCue, CompiledTransition, CueTrigger, MotionPlan,
+    CompiledCameraKeyframe, CompiledCue, CompiledTransition, CuePose, CueTrigger, MotionPlan,
     ResolvedEasing, compile_page_motion,
 };

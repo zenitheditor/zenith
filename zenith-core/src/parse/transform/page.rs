@@ -178,6 +178,9 @@ pub(super) fn transform_page(
                 "motion-defaults" => {
                     motion.defaults = Some(super::motion::transform_motion_defaults(child));
                 }
+                "hold" => {
+                    motion.holds.push(super::motion::transform_step_hold(child));
+                }
                 "camera" => {
                     motion
                         .camera

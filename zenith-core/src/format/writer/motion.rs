@@ -154,6 +154,15 @@ pub(super) fn write_page_motion_children(motion: &PageMotion, out: &mut String, 
     for cam in &motion.camera {
         write_camera_keyframe(cam, out, depth);
     }
+    for hold in &motion.holds {
+        indent(out, depth);
+        let _ = write!(out, "hold step={}", hold.step);
+        if let Some(dur) = &hold.duration {
+            out.push_str(" duration=");
+            out.push_str(&dur.to_kdl_string());
+        }
+        out.push('\n');
+    }
 }
 
 fn write_camera_keyframe(cam: &CameraKeyframe, out: &mut String, depth: usize) {

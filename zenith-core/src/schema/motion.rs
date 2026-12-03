@@ -101,12 +101,15 @@ pub fn motion_descriptor() -> MotionDescriptor {
             `ease-out`. Pose fields are end values relative to the authored place; a field a cue \
             leaves out keeps its value from the node's earlier cues. Scale and rotation pivot on the \
             node's center. Durations and easings accept literals or `(token)\"id\"` refs to `duration` \
-            and `easing` tokens (`zenith schema token easing`).",
+            and `easing` tokens (`zenith schema token easing`). For video, `motion.too_many_steps` and \
+            `motion.excessive_duration` are slide pacing advice; a root `diagnostics { allow \"motion.too_many_steps\" }` \
+            block silences them.",
         page_attributes: &[
             (
                 "auto-advance",
                 "duration — time from the start of each step to the next step or page. Pages \
-                 without it inherit the first page value. Drives HTML autoplay and frame/MP4 pacing",
+                 without it inherit the first page value. Drives HTML autoplay and frame/MP4 pacing. \
+                 A `hold` child overrides it per step",
             ),
             (
                 "fps",
@@ -138,6 +141,12 @@ pub fn motion_descriptor() -> MotionDescriptor {
                 "`camera step=2 focus=\"node.id\" zoom=1.4 pan-x=0 pan-y=0 duration=(ms)600 \
                  easing=\"gentle\"` — page pan and zoom at a step. `focus` centers a node on this \
                  page. Repeat for more keyframes",
+            ),
+            (
+                "hold",
+                "`hold step=2 duration=(s)1.5` — in frame and MP4 export, step 2 holds this long after \
+                 its motion settles. Overrides `auto-advance` for that step. Step 0 and the last step \
+                 count. Repeat per step",
             ),
         ],
         node_block: "motion morph-key=\"<key>\" stagger=(ms)80 {\n\
@@ -194,7 +203,7 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ),
             (
                 "--frames DIR / --pipe-ffmpeg OUT.mp4 [--crf N]",
-                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
+                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start and `events`: each cue's node, start and end seconds, page box, and from/to pose. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
             ),
             (
                 "--pdf OUT --expand-steps",

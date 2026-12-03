@@ -56,6 +56,9 @@ pub(crate) fn suffix_page_motion(motion: &mut zenith_core::PageMotion, id_suffix
         }
         motion.nodes.insert(new_id, nm);
     }
+    for hold in &mut motion.holds {
+        hold.source_span = None;
+    }
     for cam in &mut motion.camera {
         cam.source_span = None;
         if let Some(ref mut focus) = cam.focus {

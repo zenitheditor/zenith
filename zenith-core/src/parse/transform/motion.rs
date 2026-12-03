@@ -7,7 +7,7 @@ use kdl::{KdlEntry, KdlNode, KdlValue};
 
 use crate::ast::motion::{
     CameraKeyframe, Duration, DurationUnit, EasingLiteral, MotionCue, MotionDefaults,
-    MotionDurationRef, MotionEasingRef, NodeMotion, PageTransition,
+    MotionDurationRef, MotionEasingRef, NodeMotion, PageTransition, StepHold,
 };
 use crate::ast::token::{TokenLiteral, TokenValue};
 use crate::error::{ParseError, ParseErrorCode};
@@ -219,6 +219,17 @@ pub(super) fn transform_motion_defaults(node: &KdlNode) -> MotionDefaults {
         enter: optional_string_prop(node, "enter").map(str::to_owned),
         duration: optional_duration_ref_prop(node, "duration"),
         easing: optional_easing_ref_prop(node, "easing"),
+        source_span: node_span(node),
+    }
+}
+
+/// Parse a `hold step=N duration=(s)X` child of `page`.
+pub(super) fn transform_step_hold(node: &KdlNode) -> StepHold {
+    StepHold {
+        step: optional_i64_prop(node, "step")
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0),
+        duration: optional_duration_prop(node, "duration"),
         source_span: node_span(node),
     }
 }

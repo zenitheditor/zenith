@@ -205,3 +205,41 @@ fn documented_motion_keywords_and_on_page_targets_are_clean() {
         .collect();
     assert!(bad.is_empty(), "{:?}", report.diagnostics);
 }
+
+#[test]
+fn step_holds_round_trip_and_need_a_duration() {
+    let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {}
+  styles {}
+  document id="d" {
+    page id="p" w=(px)400 h=(px)300 {
+      hold step=0 duration=(s)1.5
+      hold step=2
+    }
+  }
+}
+"##;
+    let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+    let holds = &doc.body.pages[0].motion.holds;
+    assert_eq!(holds.len(), 2);
+    assert_eq!(holds[0].step, 0);
+    assert_eq!(
+        holds[0].duration.as_ref().and_then(|d| d.to_ms()),
+        Some(1500.0)
+    );
+    let formatted = String::from_utf8(format_document(&doc).expect("format")).expect("utf8");
+    assert!(
+        formatted.contains("hold step=0 duration=(s)1.5"),
+        "{formatted}"
+    );
+    let reparsed = KdlAdapter.parse(formatted.as_bytes()).expect("reparse");
+    assert_eq!(strip_spans(reparsed), strip_spans(doc.clone()));
+    let report = validate(&doc);
+    let invalid: Vec<_> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "motion.invalid_hold")
+        .collect();
+    assert_eq!(invalid.len(), 1, "{:?}", report.diagnostics);
+    assert_eq!(invalid[0].severity, Severity::Error);
+}

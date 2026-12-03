@@ -686,6 +686,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "A page `camera` keyframe specifies a non-positive or non-finite `zoom`.",
     ),
     info(
+        "motion.invalid_hold",
+        Severity::Error,
+        "A page `hold` has no parseable `duration`.",
+    ),
+    info(
         "motion.invalid_spring_params",
         Severity::Error,
         "A spring easing specifies non-positive `stiffness`, `damping`, or `mass`.",

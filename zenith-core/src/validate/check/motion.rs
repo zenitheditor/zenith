@@ -95,6 +95,22 @@ pub(super) fn check_motion(
             }
         }
 
+        for hold in &page.motion.holds {
+            match &hold.duration {
+                Some(dur) => {
+                    check_duration_literal(dur, &page.id, "hold", hold.source_span, diagnostics);
+                }
+                None => diagnostics.push(Diagnostic::error(
+                    "motion.invalid_hold",
+                    format!(
+                        "page '{}' hold step={} needs `duration=(ms)N` or `duration=(s)N`",
+                        page.id, hold.step
+                    ),
+                    hold.source_span,
+                    Some(page.id.clone()),
+                )),
+            }
+        }
         for cam in &page.motion.camera {
             if cam.step > 0 {
                 steps_on_page.insert(cam.step);
@@ -377,7 +393,7 @@ fn check_duration_literal(
             span,
             Some(subject.to_owned()),
         ));
-    } else if label != "auto-advance" && ms > MAX_RECOMMENDED_BUILD_DURATION_MS {
+    } else if label != "auto-advance" && label != "hold" && ms > MAX_RECOMMENDED_BUILD_DURATION_MS {
         diagnostics.push(Diagnostic::warning(
             "motion.excessive_duration",
             format!(

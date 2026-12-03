@@ -216,6 +216,16 @@ pub struct CameraKeyframe {
     pub source_span: Option<Span>,
 }
 
+/// Page-level `hold step=N duration=…`: how long step `N` holds after its
+/// motion settles in frame and video export.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepHold {
+    pub step: u32,
+    /// `None` when the source has no parseable `duration` (validation errors).
+    pub duration: Option<Duration>,
+    pub source_span: Option<Span>,
+}
+
 /// Page-level presentation and motion metadata.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PageMotion {
@@ -227,6 +237,8 @@ pub struct PageMotion {
     pub defaults: Option<MotionDefaults>,
     /// Ordered page-level camera track keyframes (`camera step=...`).
     pub camera: Vec<CameraKeyframe>,
+    /// Per-step settled holds (`hold step=...`), in source order.
+    pub holds: Vec<StepHold>,
     /// Per-node `motion { ... }` blocks declared inline on nodes of this page,
     /// keyed by node `id` in deterministic `BTreeMap` order.
     pub nodes: BTreeMap<String, NodeMotion>,
@@ -242,6 +254,7 @@ impl PageMotion {
             && self.fps.is_none()
             && self.defaults.as_ref().is_none_or(MotionDefaults::is_empty)
             && self.camera.is_empty()
+            && self.holds.is_empty()
             && self.nodes.is_empty()
     }
 }

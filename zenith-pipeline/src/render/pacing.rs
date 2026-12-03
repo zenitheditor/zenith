@@ -53,11 +53,36 @@ pub fn step_active_duration_ms(plan: &MotionPlan, step: u32) -> f64 {
     cues.max(camera)
 }
 
-/// Total time in milliseconds one step occupies on the timeline: its motion
-/// plus the settled hold. With `auto-advance`, the step lasts the larger of the
-/// `auto-advance` value and its motion plus one frame, so motion never cuts.
+/// The `hold` of `step` on `page_index` in milliseconds, when the page sets one.
 #[must_use]
-pub fn step_dwell_ms(active_ms: f64, auto_advance_ms: Option<f64>, frame_ms: f64) -> f64 {
+pub fn step_hold_ms(doc: &Document, page_index: usize, step: u32) -> Option<f64> {
+    doc.body
+        .pages
+        .get(page_index)?
+        .motion
+        .holds
+        .iter()
+        .rev()
+        .find(|h| h.step == step)
+        .and_then(|h| h.duration.as_ref())
+        .and_then(zenith_core::Duration::to_ms)
+        .filter(|ms| *ms >= 0.0)
+}
+
+/// Total time in milliseconds one step occupies on the timeline: its motion
+/// plus the settled hold. A step `hold` wins. Else, with `auto-advance`, the
+/// step lasts the larger of the `auto-advance` value and its motion plus one
+/// frame, so motion never cuts.
+#[must_use]
+pub fn step_dwell_ms(
+    active_ms: f64,
+    hold_ms: Option<f64>,
+    auto_advance_ms: Option<f64>,
+    frame_ms: f64,
+) -> f64 {
+    if let Some(hold) = hold_ms {
+        return active_ms + hold.max(frame_ms);
+    }
     match auto_advance_ms {
         Some(auto) => auto.max(active_ms + frame_ms),
         None => active_ms + DEFAULT_HOLD_MS.max(frame_ms),
@@ -98,9 +123,16 @@ mod tests {
     #[test]
     fn dwell_never_cuts_motion_and_defaults_to_hold() {
         let frame = 1000.0 / 30.0;
-        assert_eq!(step_dwell_ms(400.0, None, frame), 1000.0);
-        assert_eq!(step_dwell_ms(400.0, Some(2500.0), frame), 2500.0);
-        assert_eq!(step_dwell_ms(900.0, Some(500.0), frame), 900.0 + frame);
-        assert_eq!(step_dwell_ms(0.0, None, 1000.0), 1000.0);
+        assert_eq!(step_dwell_ms(400.0, None, None, frame), 1000.0);
+        assert_eq!(step_dwell_ms(400.0, None, Some(2500.0), frame), 2500.0);
+        assert_eq!(
+            step_dwell_ms(900.0, None, Some(500.0), frame),
+            900.0 + frame
+        );
+        assert_eq!(step_dwell_ms(0.0, None, None, 1000.0), 1000.0);
+        assert_eq!(
+            step_dwell_ms(400.0, Some(2000.0), Some(500.0), frame),
+            2400.0
+        );
     }
 }

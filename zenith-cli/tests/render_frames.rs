@@ -119,6 +119,16 @@ fn frames_follow_auto_advance_and_page_fps_and_report_in_json() {
             (2, "step", 0, 14),
         ]
     );
+    let events = manifest["events"].as_array().expect("events array");
+    assert_eq!(events.len(), 1, "{events:?}");
+    let e = &events[0];
+    assert_eq!(e["node"], "card");
+    assert_eq!(e["preset"], "fade");
+    assert_eq!(e["start_sec"], 0.5);
+    assert_eq!(e["end_sec"], 0.7);
+    assert_eq!(e["box"], serde_json::json!([8.0, 8.0, 24.0, 16.0]));
+    assert_eq!(e["from"][4], 0.0);
+    assert_eq!(e["to"][4], 1.0);
     assert!(env.path("frames/frame_000018.png").exists());
     assert!(!env.path("frames/frame_000019.png").exists());
 }
@@ -151,4 +161,22 @@ fn crf_requires_pipe_ffmpeg() {
     );
     let out = env.zenith(&["render", "t.zen", "--pipe-ffmpeg", "o.mp4", "--crf", "52"]);
     assert!(!out.status.success(), "crf 52 is out of range");
+}
+
+#[test]
+fn step_hold_overrides_auto_advance_for_its_step() {
+    let held = DECK.replace(
+        "page id=\"p1\" w=(px)64 h=(px)36 auto-advance=(ms)500 fps=10 {",
+        "page id=\"p1\" w=(px)64 h=(px)36 auto-advance=(ms)500 fps=10 {\n      hold step=1 duration=(s)1",
+    );
+    assert_ne!(held, DECK);
+    let env = Env::with_doc(&held);
+    let out = env.zenith(&["render", "t.zen", "--frames", "frames", "--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Step 1: 200 ms fade + 1 s hold = 12 frames instead of 5; total 18 + 7.
+    assert_eq!(json(&out)["frames"]["count"], 25);
 }
