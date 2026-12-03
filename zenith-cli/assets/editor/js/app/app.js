@@ -894,6 +894,7 @@ export class App {
       { command: "select.at_offset", params: { offset: this.index.toByte(head) } },
       { command: "node.handles", params: {} },
       { command: "node.inspect", params: {} },
+      { command: "motion.inspect", params: { page: this.page } },
     ];
     if (render) steps.unshift(render);
     return { steps, head, render };
@@ -924,7 +925,11 @@ export class App {
       handles: env("node.handles"),
       inspect: env("node.inspect"),
     });
-    void this.refreshMotion();
+    const motion = env("motion.inspect");
+    if (motion) {
+      this.motionSeq = (this.motionSeq || 0) + 1;
+      this.inspector.setMotionInfo(motion.ok ? motion.result : null);
+    }
     await shown;
   }
 
