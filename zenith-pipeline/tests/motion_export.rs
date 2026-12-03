@@ -278,3 +278,130 @@ fn streaming_frames_are_deterministic_across_threads_and_support_early_cancel() 
     assert!(cancelled_summary.cancelled);
     assert_eq!(cancelled_summary.emitted_frames, 2);
 }
+
+#[test]
+fn streaming_frames_render_cross_page_fade_slide_and_morph_deterministically() {
+    const TRANSITION_DECK: &str = r##"
+zenith version=1 {
+tokens format="zenith" {
+    token id="bg1" type="color" value="#0F172A"
+    token id="bg2" type="color" value="#111827"
+    token id="bg3" type="color" value="#1E293B"
+    token id="bg4" type="color" value="#020617"
+    token id="sky" type="color" value="#38BDF8"
+    token id="purple" type="color" value="#A855F7"
+    token id="pink" type="color" value="#EC4899"
+    token id="green" type="color" value="#22C55E"
+    token id="amber" type="color" value="#F59E0B"
+}
+document id="transition-deck" {
+    page id="p1" w=(px)320 h=(px)180 background=(token)"bg1" {
+        rect id="card" x=(px)20 y=(px)40 w=(px)80 h=(px)80 fill=(token)"sky" {
+            motion {
+                morph-key "hero"
+            }
+        }
+        path id="blob" fill=(token)"purple" closed=#true {
+            anchor x=(px)140 y=(px)40
+            anchor x=(px)220 y=(px)40
+            anchor x=(px)220 y=(px)120
+            anchor x=(px)140 y=(px)120
+            motion {
+                morph-key "shape"
+            }
+        }
+    }
+    page id="p2" w=(px)320 h=(px)180 background=(token)"bg2" {
+        transition "morph" duration=(ms)500 easing="spring(220, 24)"
+        rect id="card2" x=(px)180 y=(px)20 w=(px)120 h=(px)100 fill=(token)"sky" {
+            motion {
+                morph-key "hero"
+            }
+        }
+        path id="blob2" fill=(token)"pink" closed=#true {
+            anchor x=(px)60 y=(px)30
+            anchor x=(px)120 y=(px)130
+            anchor x=(px)20 y=(px)130
+            motion {
+                morph-key "shape"
+            }
+        }
+    }
+    page id="p3" w=(px)320 h=(px)180 background=(token)"bg3" {
+        transition "slide" duration=(ms)400 easing="ease-out"
+        rect id="panel" x=(px)40 y=(px)40 w=(px)240 h=(px)100 fill=(token)"green"
+    }
+    page id="p4" w=(px)320 h=(px)180 background=(token)"bg4" {
+        transition "fade" duration=(ms)400 easing="linear"
+        rect id="end" x=(px)80 y=(px)50 w=(px)160 h=(px)80 fill=(token)"amber"
+    }
+}
+}
+"##;
+
+    let fs = MemFs::new();
+    let cfg = NoConfig;
+    let flags = PolicyFlags::default();
+    let frames_opts = FramesOptions {
+        fps: 10,
+        hold_sec: 0.1,
+        batch_size: 4,
+    };
+
+    let host_seq = Host::new(&fs, &cfg);
+    let mut seq_frames: Vec<(usize, Vec<u8>)> = Vec::new();
+    let seq_summary = render_frames(
+        host_seq,
+        TRANSITION_DECK,
+        None,
+        None,
+        RenderOptions::new(&flags),
+        frames_opts,
+        &mut |frame| {
+            seq_frames.push((frame.page_index, frame.png));
+            ControlFlow::Continue(())
+        },
+    )
+    .expect("sequential transition frames");
+
+    // 4 pages * 1 hold frame + morph(5) + slide(4) + fade(4) = 17 frames.
+    assert_eq!(seq_summary.emitted_frames, 17);
+
+    // Every transition emits intermediate frames distinct from both endpoints.
+    let p1_hold = &seq_frames[0].1;
+    let morph_mid = &seq_frames[3].1;
+    let p2_hold = &seq_frames[6].1;
+    assert_ne!(morph_mid, p1_hold, "morph mid-frame must differ from p1");
+    assert_ne!(morph_mid, p2_hold, "morph mid-frame must differ from p2");
+
+    let slide_mid = &seq_frames[8].1;
+    let p3_hold = &seq_frames[11].1;
+    assert_ne!(slide_mid, p2_hold, "slide mid-frame must differ from p2");
+    assert_ne!(slide_mid, p3_hold, "slide mid-frame must differ from p3");
+
+    let fade_mid = &seq_frames[13].1;
+    let p4_hold = &seq_frames[16].1;
+    assert_ne!(fade_mid, p3_hold, "fade mid-frame must differ from p3");
+    assert_ne!(fade_mid, p4_hold, "fade mid-frame must differ from p4");
+
+    // Multi-thread rendering must be bit-identical across every frame.
+    let host_par = Host::new(&fs, &cfg).with_runner(&MultiThreadTestRunner);
+    let mut par_frames: Vec<(usize, Vec<u8>)> = Vec::new();
+    render_frames(
+        host_par,
+        TRANSITION_DECK,
+        None,
+        None,
+        RenderOptions::new(&flags),
+        frames_opts,
+        &mut |frame| {
+            par_frames.push((frame.page_index, frame.png));
+            ControlFlow::Continue(())
+        },
+    )
+    .expect("parallel transition frames");
+    assert_eq!(
+        seq_frames, par_frames,
+        "1-thread and 4-thread transition frames must be bit-identical"
+    );
+}

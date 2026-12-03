@@ -14,6 +14,7 @@
 //!   optional raster (the editor canvas path).
 
 mod compile;
+mod frame_transitions;
 mod frames;
 mod html;
 mod html_motion;

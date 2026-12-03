@@ -195,7 +195,7 @@ pub(super) fn populate_follow_samples(
     }
 }
 
-fn collect_page_paths(nodes: &[Node]) -> BTreeMap<&str, &PathNode> {
+pub(super) fn collect_page_paths(nodes: &[Node]) -> BTreeMap<&str, &PathNode> {
     let mut out = BTreeMap::new();
     collect_paths_rec(nodes, &mut out);
     out
@@ -233,7 +233,7 @@ fn collect_paths_rec<'a>(nodes: &'a [Node], out: &mut BTreeMap<&'a str, &'a Path
     }
 }
 
-fn path_node_to_compound(path: &PathNode) -> Option<CompoundPathGeometry> {
+pub(super) fn path_node_to_compound(path: &PathNode) -> Option<CompoundPathGeometry> {
     let mut contours = Vec::new();
     if !path.anchors.is_empty()
         && let Some(pg) = anchors_to_geom(&path.anchors, path.closed.unwrap_or(false))

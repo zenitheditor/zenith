@@ -17,6 +17,9 @@ use zenith_render::{encode_png, render_image_scaled};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
+use super::frame_transitions::{
+    PreparedTransition, TransitionRenderCtx, prepare_transition, rasterize_transition_frame,
+};
 use super::options::RenderOptions;
 use crate::assets::{
     build_asset_provider_with_imports, build_font_provider_with_imports,
@@ -105,15 +108,28 @@ pub struct SingleFrameArtifact {
 }
 
 #[derive(Debug, Clone, Copy)]
+enum FrameKind {
+    Page {
+        query: MotionQuery,
+        /// When `Some((page_index, step))`, this frame is in the settled hold phase
+        /// and can reuse the cached settled PNG bytes for that `(page_index, step)`.
+        settled_key: Option<(usize, u32)>,
+    },
+    Transition {
+        /// Index into the precomputed `transitions` slice.
+        transition_idx: usize,
+        /// Eased progress evaluated from `CompiledTransition::easing`.
+        eased_t: f64,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
 struct FrameSpec {
     frame_index: usize,
     page_index: usize,
     step: u32,
     time_sec: f64,
-    query: MotionQuery,
-    /// When `Some((page_index, step))`, this frame is in the settled hold phase
-    /// and can reuse the cached settled PNG bytes for that `(page_index, step)`.
-    settled_key: Option<(usize, u32)>,
+    kind: FrameKind,
 }
 
 #[derive(Serialize)]
@@ -218,17 +234,66 @@ pub fn render_frames(
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
 
-    // Build deterministic continuous frame schedule across all selected pages.
+    // Build deterministic continuous frame schedule across all selected pages,
+    // including cross-page transitions (`fade`, `slide`, `morph`) when declared.
     let resolved = resolve_tokens(&doc.tokens).resolved;
     let fps_f = f64::from(frames_opts.fps);
     let hold_ms = (frames_opts.hold_sec.max(1.0 / fps_f)) * 1000.0;
     let mut schedule: Vec<FrameSpec> = Vec::new();
+    let mut transitions: Vec<PreparedTransition> = Vec::new();
+    let mut prev_page_state: Option<(usize, MotionPlan)> = None;
+
+    let trans_ctx = TransitionRenderCtx {
+        doc: &doc,
+        compiler: &compiler,
+        fonts: &fonts,
+        assets: &assets,
+        policy: &policy,
+        opts,
+    };
 
     for &page_index in &indices {
         let Some(pg) = doc.body.pages.get(page_index) else {
             continue;
         };
         let plan = compile_page_motion(pg, &resolved);
+
+        if let Some((prev_page_idx, ref prev_plan)) = prev_page_state
+            && let Some(ref tr) = plan.transition
+            && tr.kind != "cut"
+            && tr.duration_ms > 0.0
+        {
+            let (prepared, trans_diags) = prepare_transition(
+                trans_ctx,
+                prev_page_idx,
+                prev_plan,
+                page_index,
+                &plan,
+                &tr.kind,
+            )
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
+            diagnostics.extend(trans_diags);
+            let transition_idx = transitions.len();
+            transitions.push(prepared);
+
+            let trans_frames = ((tr.duration_ms / 1000.0) * fps_f).round().max(1.0) as usize;
+            for local_idx in 0..trans_frames {
+                let frame_index = schedule.len();
+                let u = ((local_idx as f64) + 0.5) / (trans_frames as f64);
+                let eased_t = tr.easing.eval(u, tr.duration_ms);
+                schedule.push(FrameSpec {
+                    frame_index,
+                    page_index,
+                    step: 0,
+                    time_sec: (frame_index as f64) / fps_f,
+                    kind: FrameKind::Transition {
+                        transition_idx,
+                        eased_t,
+                    },
+                });
+            }
+        }
+
         for step in 0..=plan.max_step {
             let active_ms = step_active_duration_ms(&plan, step);
             let step_total_sec = (active_ms + hold_ms) / 1000.0;
@@ -252,11 +317,12 @@ pub fn render_frames(
                     page_index,
                     step,
                     time_sec: (frame_index as f64) / fps_f,
-                    query,
-                    settled_key,
+                    kind: FrameKind::Page { query, settled_key },
                 });
             }
         }
+
+        prev_page_state = Some((page_index, plan));
     }
 
     let planned_frames = schedule.len();
@@ -273,9 +339,21 @@ pub fn render_frames(
     for chunk in schedule.chunks(batch_size) {
         let mut to_render: Vec<FrameSpec> = Vec::new();
         for &spec in chunk {
-            if let Some(key) = spec.settled_key
+            let settled_key = match spec.kind {
+                FrameKind::Page { settled_key, .. } => settled_key,
+                FrameKind::Transition { .. } => None,
+            };
+            if let Some(key) = settled_key
                 && (settled_cache.contains_key(&key)
-                    || to_render.iter().any(|s| s.settled_key == Some(key)))
+                    || to_render.iter().any(|s| {
+                        matches!(
+                            s.kind,
+                            FrameKind::Page {
+                                settled_key: Some(k),
+                                ..
+                            } if k == key
+                        )
+                    }))
             {
                 continue;
             }
@@ -284,7 +362,7 @@ pub fn render_frames(
 
         let rendered: Vec<Result<(FrameOutput, Vec<Diagnostic>), PipelineError>> =
             map_slice(host.runner, &to_render, |spec| {
-                rasterize_single_frame(&doc, &compiler, &fonts, &assets, &policy, opts, *spec)
+                rasterize_single_frame(trans_ctx, &transitions, *spec)
             });
 
         let mut rendered_by_idx: BTreeMap<usize, FrameOutput> = BTreeMap::new();
@@ -297,16 +375,24 @@ pub fn render_frames(
             {
                 diagnostics.extend(frame_diags);
             }
-            if let Some(key) = spec.settled_key {
+            if let FrameKind::Page {
+                settled_key: Some(key),
+                ..
+            } = spec.kind
+            {
                 settled_cache.insert(key, (frame.width, frame.height, frame.png.clone()));
             }
             rendered_by_idx.insert(spec.frame_index, frame);
         }
 
         for &spec in chunk {
+            let settled_key = match spec.kind {
+                FrameKind::Page { settled_key, .. } => settled_key,
+                FrameKind::Transition { .. } => None,
+            };
             let frame = if let Some(f) = rendered_by_idx.remove(&spec.frame_index) {
                 f
-            } else if let Some(key) = spec.settled_key
+            } else if let Some(key) = settled_key
                 && let Some((width, height, png)) = settled_cache.get(&key)
             {
                 FrameOutput {
@@ -475,12 +561,21 @@ pub fn render_frame_at(
         page_index,
         step: chosen_step,
         time_sec: time_sec.unwrap_or(0.0).max(0.0),
-        query,
-        settled_key: None,
+        kind: FrameKind::Page {
+            query,
+            settled_key: None,
+        },
     };
-    let (frame, frame_diags) =
-        rasterize_single_frame(&doc, &compiler, &fonts, &assets, &policy, opts, spec)
-            .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let trans_ctx = TransitionRenderCtx {
+        doc: &doc,
+        compiler: &compiler,
+        fonts: &fonts,
+        assets: &assets,
+        policy: &policy,
+        opts,
+    };
+    let (frame, frame_diags) = rasterize_single_frame(trans_ctx, &[], spec)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(frame_diags);
     let diagnostics = Diagnostic::dedup(diagnostics);
     if Diagnostic::has_errors(&diagnostics) {
@@ -495,47 +590,82 @@ pub fn render_frame_at(
 }
 
 fn rasterize_single_frame(
-    doc: &zenith_core::Document,
-    compiler: &PageCompiler<'_, zenith_core::BytesFontProvider>,
-    fonts: &dyn zenith_core::FontProvider,
-    assets: &dyn zenith_core::AssetProvider,
-    policy: &zenith_core::DiagnosticPolicy,
-    opts: RenderOptions<'_>,
+    ctx: TransitionRenderCtx<'_>,
+    transitions: &[PreparedTransition],
     spec: FrameSpec,
 ) -> Result<(FrameOutput, Vec<Diagnostic>), PipelineError> {
-    let compile_opts = CompileOptions {
-        emit_node_groups: false,
-        motion_query: Some(spec.query),
-    };
-    let compiled =
-        compile_local_for_render_with_options(doc, compiler, spec.page_index, opts, compile_opts);
-    let governed = govern_compile_diagnostics(compiled.diagnostics, policy);
-    let image = render_image_scaled(&compiled.scene, opts.scale, fonts, assets).map_err(|e| {
-        PipelineError::new(
-            "render.frame_failed",
-            format!("frame {} rasterization failed: {e}", spec.frame_index),
-            2,
-        )
-    })?;
-    let width = image.width;
-    let height = image.height;
-    let png = encode_png(&image).map_err(|e| {
-        PipelineError::new(
-            "render.frame_encode_failed",
-            format!("frame {} PNG encoding failed: {e}", spec.frame_index),
-            2,
-        )
-    })?;
-    Ok((
-        FrameOutput {
-            frame_index: spec.frame_index,
-            page_index: spec.page_index,
-            step: spec.step,
-            time_sec: spec.time_sec,
-            width,
-            height,
-            png,
-        },
-        governed,
-    ))
+    match spec.kind {
+        FrameKind::Page { query, .. } => {
+            let compile_opts = CompileOptions {
+                emit_node_groups: false,
+                motion_query: Some(query),
+            };
+            let compiled = compile_local_for_render_with_options(
+                ctx.doc,
+                ctx.compiler,
+                spec.page_index,
+                ctx.opts,
+                compile_opts,
+            );
+            let governed = govern_compile_diagnostics(compiled.diagnostics, ctx.policy);
+            let image = render_image_scaled(&compiled.scene, ctx.opts.scale, ctx.fonts, ctx.assets)
+                .map_err(|e| {
+                    PipelineError::new(
+                        "render.frame_failed",
+                        format!("frame {} rasterization failed: {e}", spec.frame_index),
+                        2,
+                    )
+                })?;
+            let width = image.width;
+            let height = image.height;
+            let png = encode_png(&image).map_err(|e| {
+                PipelineError::new(
+                    "render.frame_encode_failed",
+                    format!("frame {} PNG encoding failed: {e}", spec.frame_index),
+                    2,
+                )
+            })?;
+            Ok((
+                FrameOutput {
+                    frame_index: spec.frame_index,
+                    page_index: spec.page_index,
+                    step: spec.step,
+                    time_sec: spec.time_sec,
+                    width,
+                    height,
+                    png,
+                },
+                governed,
+            ))
+        }
+        FrameKind::Transition {
+            transition_idx,
+            eased_t,
+        } => {
+            let prepared = transitions.get(transition_idx).ok_or_else(|| {
+                PipelineError::new(
+                    "render.frame_failed",
+                    format!(
+                        "missing prepared transition {transition_idx} for frame {}",
+                        spec.frame_index
+                    ),
+                    2,
+                )
+            })?;
+            let (width, height, png) =
+                rasterize_transition_frame(ctx, prepared, eased_t, spec.frame_index)?;
+            Ok((
+                FrameOutput {
+                    frame_index: spec.frame_index,
+                    page_index: spec.page_index,
+                    step: spec.step,
+                    time_sec: spec.time_sec,
+                    width,
+                    height,
+                    png,
+                },
+                Vec::new(),
+            ))
+        }
+    }
 }
