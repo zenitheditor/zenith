@@ -218,11 +218,23 @@ pub(in crate::engine) fn apply_remove_node(
     diagnostics: &mut Vec<Diagnostic>,
     affected: &mut Vec<String>,
 ) {
+    let mut removed = None;
     for children in root_lists_mut(doc) {
-        if remove_node_by_id(children, node_id).is_some() {
-            record_affected(node_id, affected);
-            return;
+        if let Some(node) = remove_node_by_id(children, node_id) {
+            removed = Some(node);
+            break;
         }
+    }
+    if let Some(node) = removed {
+        let mut removed_ids = Vec::new();
+        collect_subtree_ids(&node, &mut removed_ids);
+        for page in &mut doc.body.pages {
+            for id in &removed_ids {
+                page.motion.nodes.remove(id);
+            }
+        }
+        record_affected(node_id, affected);
+        return;
     }
     diagnostics.push(Diagnostic::error(
         "tx.unknown_node",
@@ -230,4 +242,25 @@ pub(in crate::engine) fn apply_remove_node(
         None,
         Some(node_id.to_owned()),
     ));
+}
+
+fn collect_subtree_ids(node: &Node, out: &mut Vec<String>) {
+    if let Some(id) = node.id() {
+        out.push(id.to_owned());
+    }
+    if let Some(children) = node.children() {
+        for child in children {
+            collect_subtree_ids(child, out);
+        }
+    }
+    if let Node::Table(table) = node {
+        for cell in table.rows.iter().flat_map(|row| &row.cells) {
+            for child in &cell.children {
+                collect_subtree_ids(child, out);
+            }
+        }
+    }
+    if let Node::Pattern(pattern) = node {
+        collect_subtree_ids(&pattern.motif, out);
+    }
 }
