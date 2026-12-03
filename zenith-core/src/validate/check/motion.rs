@@ -253,7 +253,20 @@ fn check_duration_ref(
             Some(ResolvedValue::Duration(dur)) => {
                 check_duration_literal(dur, subject, "cue", span, diagnostics);
             }
-            _ => {
+            Some(
+                ResolvedValue::Color(_)
+                | ResolvedValue::CmykColor { .. }
+                | ResolvedValue::Dimension(_)
+                | ResolvedValue::Number(_)
+                | ResolvedValue::FontFamily(_)
+                | ResolvedValue::FontWeight(_)
+                | ResolvedValue::Gradient(_)
+                | ResolvedValue::Shadow(_)
+                | ResolvedValue::Filter(_)
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Easing(_),
+            )
+            | None => {
                 diagnostics.push(Diagnostic::error(
                     "motion.unknown_duration_token",
                     format!("{subject} references unknown or non-duration token '{id}'"),
@@ -278,7 +291,20 @@ fn check_easing_ref(
             Some(ResolvedValue::Easing(lit)) => {
                 check_easing_literal(lit, subject, span, diagnostics);
             }
-            _ => {
+            Some(
+                ResolvedValue::Color(_)
+                | ResolvedValue::CmykColor { .. }
+                | ResolvedValue::Dimension(_)
+                | ResolvedValue::Number(_)
+                | ResolvedValue::FontFamily(_)
+                | ResolvedValue::FontWeight(_)
+                | ResolvedValue::Gradient(_)
+                | ResolvedValue::Shadow(_)
+                | ResolvedValue::Filter(_)
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_),
+            )
+            | None => {
                 diagnostics.push(Diagnostic::error(
                     "motion.unknown_easing_token",
                     format!("{subject} references unknown or non-easing token '{id}'"),

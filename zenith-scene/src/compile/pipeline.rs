@@ -85,17 +85,18 @@ impl RenderCtx {
 
 /// Options controlling opt-in compilation output.
 ///
-/// The default (`emit_node_groups: false`, `motion_step: None`) is
+/// The default (`emit_node_groups: false`, `motion_query: None`) is
 /// byte-identical to prior builds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CompileOptions {
     /// Wrap each compiled node in `SceneCommand::BeginNode` / `EndNode` for
     /// SVG `<g data-zen-id="…">` grouping and HTML presentation export.
     pub emit_node_groups: bool,
-    /// When `Some(step)`, evaluate the page's compiled motion plan at settled
-    /// click step `step` (`0` = initial state before step 1). Used by PDF
-    /// `--expand-steps` and single-step previews.
-    pub motion_step: Option<u32>,
+    /// When `Some(query)`, evaluate the page's compiled motion plan at `query`
+    /// (`MotionQuery::Step(k)` for PDF `--expand-steps`, or
+    /// `MotionQuery::StepProgress { step, t_ms }` for continuous `--frames`
+    /// and `motion.preview_at`).
+    pub motion_query: Option<zenith_motion::MotionQuery>,
 }
 
 /// The result of compiling a [`Document`] into a [`Scene`].

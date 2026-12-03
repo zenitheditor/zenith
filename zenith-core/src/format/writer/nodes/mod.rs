@@ -104,10 +104,32 @@ fn write_node_with_motion(
     depth: usize,
 ) {
     let mut buf = String::new();
-    write_node(node, &mut buf, depth);
+    match node {
+        Node::Frame(f) => container::write_frame_with_motion(f, node_motions, &mut buf, depth),
+        Node::Group(g) => container::write_group_with_motion(g, node_motions, &mut buf, depth),
+        Node::Rect(_)
+        | Node::Ellipse(_)
+        | Node::Line(_)
+        | Node::Path(_)
+        | Node::Polygon(_)
+        | Node::Polyline(_)
+        | Node::Shape(_)
+        | Node::Text(_)
+        | Node::Code(_)
+        | Node::Image(_)
+        | Node::Chart(_)
+        | Node::Table(_)
+        | Node::Connector(_)
+        | Node::Instance(_)
+        | Node::Field(_)
+        | Node::Footnote(_)
+        | Node::Toc(_)
+        | Node::Pattern(_)
+        | Node::Mesh(_)
+        | Node::Light(_)
+        | Node::Unknown(_) => write_node(node, &mut buf, depth),
+    }
 
-    // If this node is a container whose descendants have motion, inject inside
-    // each descendant first by recursively rewriting only when needed.
     if let Some(id) = node.id()
         && let Some(motion) = node_motions.get(id)
         && !motion.is_empty()

@@ -1,17 +1,18 @@
 //! Streaming multi-core PNG frame-sequence renderer (`--frames`, `--pipe-ffmpeg`)
 //! and single-frame deterministic preview (`motion.preview_at`).
 //!
-//! Renders frames in bounded chunks (`batch_size = 16`, peak RAM `O(batch_size)`)
-//! through a single cached [`PageCompiler`] and the host's [`crate::PageRunner`],
-//! streaming each completed PNG in strict frame order into `on_frame` so broken
-//! pipes or user cancellation stop immediately via [`ControlFlow::Break`].
+//! Evaluates continuous sub-step timestamps `t_k = k / fps` through
+//! [`MotionQuery::StepProgress`], renders in bounded chunks (`batch_size = 16`,
+//! peak RAM `O(batch_size)`), caches settled hold frames to avoid redundant
+//! rasterization, and streams each PNG in strict frame order into `on_frame`.
 
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::path::Path;
 
 use serde::Serialize;
 use zenith_core::{BytesAssetProvider, Diagnostic, resolve_tokens};
-use zenith_motion::compile_page_motion;
+use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
 use zenith_render::{encode_png, render_image_scaled};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
 
@@ -109,6 +110,10 @@ struct FrameSpec {
     page_index: usize,
     step: u32,
     time_sec: f64,
+    query: MotionQuery,
+    /// When `Some((page_index, step))`, this frame is in the settled hold phase
+    /// and can reuse the cached settled PNG bytes for that `(page_index, step)`.
+    settled_key: Option<(usize, u32)>,
 }
 
 #[derive(Serialize)]
@@ -122,17 +127,26 @@ struct FramesManifest<'a> {
     cancelled: bool,
 }
 
+fn step_active_duration_ms(plan: &MotionPlan, step: u32) -> f64 {
+    if step == 0 {
+        return 0.0;
+    }
+    plan.steps
+        .get(&step)
+        .map(|cues| {
+            cues.iter()
+                .map(|c| c.delay_ms + c.duration_ms)
+                .fold(0.0_f64, f64::max)
+        })
+        .unwrap_or(0.0)
+}
+
 /// Stream deterministic PNG frames for all pages (or 1-based `page`) in bounded
 /// multi-core batches through `host.runner`.
 ///
-/// Each frame is delivered in strict ascending `frame_index` order to `on_frame`.
-/// Returning [`ControlFlow::Break`] stops rendering immediately without starting
-/// subsequent batches.
-///
-/// # Errors
-///
-/// Invalid `fps` (`0`), parse/validation errors, out-of-range page, locked
-/// asset failure, blocking compile diagnostics, or PNG encoding errors.
+/// Active motion intervals evaluate exact sub-step timestamps via
+/// [`MotionQuery::StepProgress`]; settled hold frames reuse the cached settled
+/// PNG bytes for `(page_index, step)` for exact byte-identity and high throughput.
 pub fn render_frames(
     host: Host<'_>,
     src: &str,
@@ -204,10 +218,10 @@ pub fn render_frames(
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
 
-    // Build deterministic frame schedule across all selected pages.
+    // Build deterministic continuous frame schedule across all selected pages.
     let resolved = resolve_tokens(&doc.tokens).resolved;
     let fps_f = f64::from(frames_opts.fps);
-    let hold_sec = frames_opts.hold_sec.max(1.0 / fps_f);
+    let hold_ms = (frames_opts.hold_sec.max(1.0 / fps_f)) * 1000.0;
     let mut schedule: Vec<FrameSpec> = Vec::new();
 
     for &page_index in &indices {
@@ -216,28 +230,30 @@ pub fn render_frames(
         };
         let plan = compile_page_motion(pg, &resolved);
         for step in 0..=plan.max_step {
-            let step_dur_sec = if step == 0 {
-                hold_sec
-            } else {
-                let cue_ms = plan
-                    .steps
-                    .get(&step)
-                    .map(|cues| {
-                        cues.iter()
-                            .map(|c| c.delay_ms + c.duration_ms)
-                            .fold(0.0_f64, f64::max)
-                    })
-                    .unwrap_or(0.0);
-                (cue_ms / 1000.0) + hold_sec
-            };
-            let count = ((step_dur_sec * fps_f).round() as usize).max(1);
-            for _ in 0..count {
+            let active_ms = step_active_duration_ms(&plan, step);
+            let step_total_sec = (active_ms + hold_ms) / 1000.0;
+            let count = ((step_total_sec * fps_f).round() as usize).max(1);
+            for local_idx in 0..count {
                 let frame_index = schedule.len();
+                let local_t_ms = (local_idx as f64) * 1000.0 / fps_f;
+                let (query, settled_key) = if step == 0 || local_t_ms >= active_ms {
+                    (MotionQuery::Step(step), Some((page_index, step)))
+                } else {
+                    (
+                        MotionQuery::StepProgress {
+                            step,
+                            t_ms: local_t_ms,
+                        },
+                        None,
+                    )
+                };
                 schedule.push(FrameSpec {
                     frame_index,
                     page_index,
                     step,
                     time_sec: (frame_index as f64) / fps_f,
+                    query,
+                    settled_key,
                 });
             }
         }
@@ -249,20 +265,66 @@ pub fn render_frames(
     let mut first_w = 0_u32;
     let mut first_h = 0_u32;
     let mut cancelled = false;
+    // Cache settled hold frames `(page_index, step) -> (width, height, png)` so
+    // identical hold frames are rasterized once and streamed deterministically.
+    let mut settled_cache: BTreeMap<(usize, u32), (u32, u32, Vec<u8>)> = BTreeMap::new();
+    let mut seen_diag_keys: BTreeMap<(usize, u32), ()> = BTreeMap::new();
 
     for chunk in schedule.chunks(batch_size) {
-        let batch_results: Vec<Result<(FrameOutput, Vec<Diagnostic>), PipelineError>> =
-            map_slice(host.runner, chunk, |spec| {
+        let mut to_render: Vec<FrameSpec> = Vec::new();
+        for &spec in chunk {
+            if let Some(key) = spec.settled_key
+                && (settled_cache.contains_key(&key)
+                    || to_render.iter().any(|s| s.settled_key == Some(key)))
+            {
+                continue;
+            }
+            to_render.push(spec);
+        }
+
+        let rendered: Vec<Result<(FrameOutput, Vec<Diagnostic>), PipelineError>> =
+            map_slice(host.runner, &to_render, |spec| {
                 rasterize_single_frame(&doc, &compiler, &fonts, &assets, &policy, opts, *spec)
             });
 
-        for item in batch_results {
+        let mut rendered_by_idx: BTreeMap<usize, FrameOutput> = BTreeMap::new();
+        for (spec, item) in to_render.into_iter().zip(rendered) {
             let (frame, frame_diags) =
                 item.map_err(|e| e.with_import_files(import_files.clone()))?;
+            if seen_diag_keys
+                .insert((spec.page_index, spec.step), ())
+                .is_none()
+            {
+                diagnostics.extend(frame_diags);
+            }
+            if let Some(key) = spec.settled_key {
+                settled_cache.insert(key, (frame.width, frame.height, frame.png.clone()));
+            }
+            rendered_by_idx.insert(spec.frame_index, frame);
+        }
+
+        for &spec in chunk {
+            let frame = if let Some(f) = rendered_by_idx.remove(&spec.frame_index) {
+                f
+            } else if let Some(key) = spec.settled_key
+                && let Some((width, height, png)) = settled_cache.get(&key)
+            {
+                FrameOutput {
+                    frame_index: spec.frame_index,
+                    page_index: spec.page_index,
+                    step: spec.step,
+                    time_sec: spec.time_sec,
+                    width: *width,
+                    height: *height,
+                    png: png.clone(),
+                }
+            } else {
+                continue;
+            };
+
             if emitted_frames == 0 {
                 first_w = frame.width;
                 first_h = frame.height;
-                diagnostics.extend(frame_diags);
             }
             emitted_frames += 1;
             if let ControlFlow::Break(()) = on_frame(frame) {
@@ -311,8 +373,8 @@ pub fn render_frames(
     })
 }
 
-/// Render a single deterministic frame for 1-based `page` at `step` (or
-/// `time_sec` mapped onto the page's step timeline). Used by `motion.preview_at`.
+/// Render a single deterministic frame for 1-based `page` at `step` or
+/// continuous `time_sec` mapped against the page's compiled [`MotionPlan`].
 pub fn render_frame_at(
     host: Host<'_>,
     src: &str,
@@ -367,14 +429,45 @@ pub fn render_frame_at(
         .map(|pg| compile_page_motion(pg, &resolved));
     let max_step = plan.as_ref().map_or(0, |p| p.max_step);
 
-    let chosen_step = if let Some(s) = step {
-        s.min(max_step)
-    } else if let Some(t) = time_sec {
-        let t_clamped = t.max(0.0);
-        // Map seconds onto settled step index using 0.6s default hold per step.
-        ((t_clamped / 0.6).floor() as u32).min(max_step)
+    let (chosen_step, query) = if let Some(s) = step {
+        let clamped = s.min(max_step);
+        if let Some(t) = time_sec {
+            (
+                clamped,
+                MotionQuery::StepProgress {
+                    step: clamped,
+                    t_ms: (t.max(0.0)) * 1000.0,
+                },
+            )
+        } else {
+            (clamped, MotionQuery::Step(clamped))
+        }
+    } else if let Some(t) = time_sec
+        && let Some(ref p) = plan
+    {
+        let hold_ms = FramesOptions::default().hold_sec * 1000.0;
+        let mut rem_ms = t.max(0.0) * 1000.0;
+        let mut found = (max_step, MotionQuery::Step(max_step));
+        for s in 0..=max_step {
+            let active_ms = step_active_duration_ms(p, s);
+            let total_ms = active_ms + hold_ms;
+            if rem_ms < total_ms {
+                let q = if s == 0 || rem_ms >= active_ms {
+                    MotionQuery::Step(s)
+                } else {
+                    MotionQuery::StepProgress {
+                        step: s,
+                        t_ms: rem_ms,
+                    }
+                };
+                found = (s, q);
+                break;
+            }
+            rem_ms -= total_ms;
+        }
+        found
     } else {
-        max_step
+        (max_step, MotionQuery::Step(max_step))
     };
 
     let spec = FrameSpec {
@@ -382,6 +475,8 @@ pub fn render_frame_at(
         page_index,
         step: chosen_step,
         time_sec: time_sec.unwrap_or(0.0).max(0.0),
+        query,
+        settled_key: None,
     };
     let (frame, frame_diags) =
         rasterize_single_frame(&doc, &compiler, &fonts, &assets, &policy, opts, spec)
@@ -410,7 +505,7 @@ fn rasterize_single_frame(
 ) -> Result<(FrameOutput, Vec<Diagnostic>), PipelineError> {
     let compile_opts = CompileOptions {
         emit_node_groups: false,
-        motion_step: Some(spec.step),
+        motion_query: Some(spec.query),
     };
     let compiled =
         compile_local_for_render_with_options(doc, compiler, spec.page_index, opts, compile_opts);

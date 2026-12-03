@@ -60,6 +60,7 @@ pub(in crate::compile) fn compile_node(
     }
 
     let mut effective_ctx = ctx;
+    let mut pushed_motion_xform = false;
     if let Some(state) = motion_state {
         effective_ctx.opacity *= state.opacity.clamp(0.0, 1.0);
         effective_ctx.dx += state.tx;
@@ -82,6 +83,24 @@ pub(in crate::compile) fn compile_node(
             motion_key,
         });
     }
+    if let Some(state) = motion_state
+        && ((state.scale - 1.0).abs() > 1.0e-6 || state.rotate_deg.abs() > 1.0e-6)
+    {
+        let (pcx, pcy) = node_id
+            .and_then(|id| cx.anchors.get(id))
+            .map_or((effective_ctx.dx, effective_ctx.dy), |&(ax, ay)| {
+                (ax + effective_ctx.dx, ay + effective_ctx.dy)
+            });
+        let (sin_r, cos_r) = zenith_geometry::math::sin_cos(state.rotate_deg.to_radians());
+        let a = state.scale * cos_r;
+        let b = state.scale * sin_r;
+        let c = -state.scale * sin_r;
+        let d = state.scale * cos_r;
+        let e = pcx - (a * pcx + c * pcy);
+        let f = pcy - (b * pcx + d * pcy);
+        commands.push(SceneCommand::PushTransformMatrix { a, b, c, d, e, f });
+        pushed_motion_xform = true;
+    }
     let content_h = compile_kind(
         node,
         cx,
@@ -90,6 +109,9 @@ pub(in crate::compile) fn compile_node(
         connector_strokes,
         effective_ctx,
     );
+    if pushed_motion_xform {
+        commands.push(SceneCommand::PopTransform);
+    }
     if emit_group.is_some() {
         commands.push(SceneCommand::EndNode);
     }
@@ -97,7 +119,7 @@ pub(in crate::compile) fn compile_node(
         recorder.record(Compiled {
             node,
             cx,
-            ctx,
+            ctx: effective_ctx,
             commands,
             stream,
             start,

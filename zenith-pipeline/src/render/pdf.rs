@@ -131,26 +131,26 @@ fn render_pages(
         compiler.document_diagnostics(),
         &policy,
     ));
-    let compiled = if opts.expand_steps {
+    let (compiled, job_source_pages) = if opts.expand_steps {
         let token_res = zenith_core::resolve_tokens(&doc.tokens);
-        let mut jobs: Vec<(usize, Option<u32>)> = Vec::new();
+        let mut jobs: Vec<(usize, Option<zenith_motion::MotionQuery>)> = Vec::new();
         for &index in &indices {
             let max_step = doc
                 .body
                 .pages
                 .get(index)
-                .filter(|p| !p.motion.nodes.is_empty())
                 .map(|p| zenith_motion::compile_page_motion(p, &token_res.resolved).max_step)
                 .unwrap_or(0);
             if max_step == 0 {
                 jobs.push((index, None));
             } else {
                 for step in 0..=max_step {
-                    jobs.push((index, Some(step)));
+                    jobs.push((index, Some(zenith_motion::MotionQuery::Step(step))));
                 }
             }
         }
-        map_slice(host.runner, &jobs, |&(index, motion_step)| {
+        let source_pages: Vec<usize> = jobs.iter().map(|&(idx, _)| idx + 1).collect();
+        let results = map_slice(host.runner, &jobs, |&(index, motion_query)| {
             compile_local_for_render_with_options(
                 &doc,
                 &compiler,
@@ -158,14 +158,17 @@ fn render_pages(
                 opts,
                 zenith_scene::CompileOptions {
                     emit_node_groups: false,
-                    motion_step,
+                    motion_query,
                 },
             )
-        })
+        });
+        (results, source_pages)
     } else {
-        map_slice(host.runner, &indices, |&index| {
+        let source_pages: Vec<usize> = indices.iter().map(|&idx| idx + 1).collect();
+        let results = map_slice(host.runner, &indices, |&index| {
             compile_local_for_render(&doc, &compiler, index, opts)
-        })
+        });
+        (results, source_pages)
     };
     let mut scenes = Vec::with_capacity(compiled.len());
     for result in compiled {
@@ -209,8 +212,12 @@ fn render_pages(
     })?;
     if opts.impose.is_none() {
         for region in &mut output.rasterized_regions {
-            if let Some(&index) = region.page.checked_sub(1).and_then(|n| indices.get(n)) {
-                region.page = index + 1;
+            if let Some(&source_page) = region
+                .page
+                .checked_sub(1)
+                .and_then(|n| job_source_pages.get(n))
+            {
+                region.page = source_page;
             }
         }
     }

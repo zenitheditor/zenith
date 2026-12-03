@@ -233,6 +233,18 @@ pub fn compile_page_motion(page: &Page, resolved: &BTreeMap<String, ResolvedToke
         }
     }
 
+    // Chain `AfterPrev` triggers sequentially within each step so both
+    // continuous frame rendering and HTML WAAPI export agree on exact start delays.
+    for step_cues in steps.values_mut() {
+        let mut prev_end_ms = 0.0_f64;
+        for cue in step_cues.iter_mut() {
+            if cue.trigger == CueTrigger::AfterPrev {
+                cue.delay_ms += prev_end_ms;
+            }
+            prev_end_ms = prev_end_ms.max(cue.delay_ms + cue.duration_ms);
+        }
+    }
+
     let mut cameras = Vec::with_capacity(page.motion.camera.len());
     for cam in &page.motion.camera {
         max_step = max_step.max(cam.step);
@@ -281,7 +293,27 @@ fn collect_container_children(nodes: &[Node], out: &mut BTreeMap<String, Vec<Str
                 out.insert(f.id.clone(), kids);
                 collect_container_children(&f.children, out);
             }
-            _ => {}
+            Node::Rect(_)
+            | Node::Ellipse(_)
+            | Node::Line(_)
+            | Node::Path(_)
+            | Node::Polygon(_)
+            | Node::Polyline(_)
+            | Node::Shape(_)
+            | Node::Text(_)
+            | Node::Code(_)
+            | Node::Image(_)
+            | Node::Chart(_)
+            | Node::Table(_)
+            | Node::Connector(_)
+            | Node::Instance(_)
+            | Node::Field(_)
+            | Node::Footnote(_)
+            | Node::Toc(_)
+            | Node::Pattern(_)
+            | Node::Mesh(_)
+            | Node::Light(_)
+            | Node::Unknown(_) => {}
         }
     }
 }
@@ -317,9 +349,14 @@ fn pose_for_cue(preset: &str, cue: &MotionCue) -> (CuePose, CuePose, bool, bool)
             from.tx = -36.0;
             is_entrance = true;
         }
-        "scale-in" | "pop" => {
+        "scale-in" => {
             from.opacity = 0.0;
             from.scale = 0.88;
+            is_entrance = true;
+        }
+        "pop" => {
+            from.opacity = 0.0;
+            from.scale = 0.72;
             is_entrance = true;
         }
         "draw" | "write" => {
@@ -369,7 +406,20 @@ fn resolve_duration_ref_only(
         MotionDurationRef::Literal(d) => d.to_ms(),
         MotionDurationRef::Token(id) => match resolved.get(id.as_str()).map(|t| &t.value) {
             Some(ResolvedValue::Duration(d)) => d.to_ms(),
-            _ => None,
+            Some(
+                ResolvedValue::Color(_)
+                | ResolvedValue::CmykColor { .. }
+                | ResolvedValue::Dimension(_)
+                | ResolvedValue::Number(_)
+                | ResolvedValue::FontFamily(_)
+                | ResolvedValue::FontWeight(_)
+                | ResolvedValue::Gradient(_)
+                | ResolvedValue::Shadow(_)
+                | ResolvedValue::Filter(_)
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Easing(_),
+            )
+            | None => None,
         },
     }
 }
@@ -408,7 +458,20 @@ fn resolve_easing_ref(
         MotionEasingRef::Literal(lit) => Some(lit),
         MotionEasingRef::Token(id) => match resolved.get(id.as_str()).map(|t| &t.value) {
             Some(ResolvedValue::Easing(lit)) => Some(lit),
-            _ => None,
+            Some(
+                ResolvedValue::Color(_)
+                | ResolvedValue::CmykColor { .. }
+                | ResolvedValue::Dimension(_)
+                | ResolvedValue::Number(_)
+                | ResolvedValue::FontFamily(_)
+                | ResolvedValue::FontWeight(_)
+                | ResolvedValue::Gradient(_)
+                | ResolvedValue::Shadow(_)
+                | ResolvedValue::Filter(_)
+                | ResolvedValue::Mask(_)
+                | ResolvedValue::Duration(_),
+            )
+            | None => None,
         },
     };
     match lit {

@@ -118,7 +118,7 @@ pub fn render_html(
 
     let compile_opts = CompileOptions {
         emit_node_groups: true,
-        motion_step: None,
+        motion_query: None,
     };
     let mut compiled = map_slice(host.runner, &indices, |&index| {
         compile_local_for_render_with_options(&doc, &compiler, index, opts, compile_opts)

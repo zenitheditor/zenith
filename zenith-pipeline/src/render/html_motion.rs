@@ -185,7 +185,26 @@ fn collect_paths_rec<'a>(nodes: &'a [Node], out: &mut BTreeMap<&'a str, &'a Path
             }
             Node::Group(g) => collect_paths_rec(&g.children, out),
             Node::Frame(f) => collect_paths_rec(&f.children, out),
-            _ => {}
+            Node::Rect(_)
+            | Node::Ellipse(_)
+            | Node::Line(_)
+            | Node::Polygon(_)
+            | Node::Polyline(_)
+            | Node::Shape(_)
+            | Node::Text(_)
+            | Node::Code(_)
+            | Node::Image(_)
+            | Node::Chart(_)
+            | Node::Table(_)
+            | Node::Connector(_)
+            | Node::Instance(_)
+            | Node::Field(_)
+            | Node::Footnote(_)
+            | Node::Toc(_)
+            | Node::Pattern(_)
+            | Node::Mesh(_)
+            | Node::Light(_)
+            | Node::Unknown(_) => {}
         }
     }
 }

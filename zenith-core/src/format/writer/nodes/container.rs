@@ -1,9 +1,12 @@
 //! Container node writers: frame, group, and table (with its `column` / `row` /
 //! `cell` children).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::ast::{FrameNode, GroupNode, ProtectedRegion, TableCell, TableNode, TableRow};
+use crate::ast::{
+    FrameNode, GroupNode, NodeMotion, ProtectedRegion, TableCell, TableNode, TableRow,
+};
 
 use crate::format::writer::{
     fmt_dimension, fmt_unknown_property, indent, write_opt_bool, write_opt_dimension,
@@ -11,9 +14,27 @@ use crate::format::writer::{
 };
 
 use super::layout::{write_box_size, write_layout_container, write_layout_item};
-use super::write_children_block;
+use super::{write_children_block, write_children_block_with_motion};
 
 pub(super) fn write_frame(f: &FrameNode, out: &mut String, depth: usize) {
+    write_frame_inner(f, None, out, depth);
+}
+
+pub(super) fn write_frame_with_motion(
+    f: &FrameNode,
+    node_motions: &BTreeMap<String, NodeMotion>,
+    out: &mut String,
+    depth: usize,
+) {
+    write_frame_inner(f, Some(node_motions), out, depth);
+}
+
+fn write_frame_inner(
+    f: &FrameNode,
+    node_motions: Option<&BTreeMap<String, NodeMotion>>,
+    out: &mut String,
+    depth: usize,
+) {
     indent(out, depth);
     out.push_str("frame");
 
@@ -71,12 +92,33 @@ pub(super) fn write_frame(f: &FrameNode, out: &mut String, depth: usize) {
     }
 
     out.push_str(" {\n");
-    write_children_block(&f.children, out, depth);
+    match node_motions {
+        Some(m) => write_children_block_with_motion(&f.children, m, out, depth),
+        None => write_children_block(&f.children, out, depth),
+    }
     indent(out, depth);
     out.push_str("}\n");
 }
 
 pub(super) fn write_group(g: &GroupNode, out: &mut String, depth: usize) {
+    write_group_inner(g, None, out, depth);
+}
+
+pub(super) fn write_group_with_motion(
+    g: &GroupNode,
+    node_motions: &BTreeMap<String, NodeMotion>,
+    out: &mut String,
+    depth: usize,
+) {
+    write_group_inner(g, Some(node_motions), out, depth);
+}
+
+fn write_group_inner(
+    g: &GroupNode,
+    node_motions: Option<&BTreeMap<String, NodeMotion>>,
+    out: &mut String,
+    depth: usize,
+) {
     indent(out, depth);
     out.push_str("group");
 
@@ -144,7 +186,10 @@ pub(super) fn write_group(g: &GroupNode, out: &mut String, depth: usize) {
         out.push_str(param_id);
         out.push_str("\"\n");
     }
-    write_children_block(&g.children, out, depth);
+    match node_motions {
+        Some(m) => write_children_block_with_motion(&g.children, m, out, depth),
+        None => write_children_block(&g.children, out, depth),
+    }
     indent(out, depth);
     out.push_str("}\n");
 }

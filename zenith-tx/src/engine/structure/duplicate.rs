@@ -10,7 +10,7 @@ use zenith_core::{Diagnostic, Document, Node};
 
 use super::super::{find_node_shared, record_affected, root_index_of, root_lists, root_lists_mut};
 use super::copy_ids::{pick_suffix, subtree_id_map};
-use super::suffix::{copy_ports, copy_subtree, suffix_page_copy};
+use super::suffix::{copy_ports, copy_subtree, suffix_page_copy, suffix_page_motion};
 
 /// Set the `id` field on a leaf [`Node`] variant to `new_id`.
 ///
@@ -407,6 +407,7 @@ pub(in crate::engine) fn apply_duplicate_page(
         &mut clone.ports,
         id_suffix,
     );
+    suffix_page_motion(&mut clone.motion, id_suffix);
 
     // 5. Insert the clone immediately after the source page.
     doc.body.pages.insert(position + 1, clone);

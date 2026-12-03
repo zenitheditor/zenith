@@ -235,15 +235,12 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             section_name: section_assign.map(|a| a.name),
         };
 
-        let motion_states = options.motion_step.and_then(|step| {
+        let motion_states = options.motion_query.and_then(|query| {
             if page.motion.nodes.is_empty() {
                 None
             } else {
                 let plan = zenith_motion::compile_page_motion(page, resolved);
-                Some(zenith_motion::evaluate_plan(
-                    &plan,
-                    zenith_motion::MotionQuery::Step(step),
-                ))
+                Some(zenith_motion::evaluate_plan(&plan, query))
             }
         });
 

@@ -41,6 +41,29 @@ pub(crate) fn suffix_page_copy(
     );
 }
 
+/// Re-key `page.motion.nodes` and remap internal `cue.follow` / `camera.focus`
+/// references after `suffix_page_copy` appends `id_suffix` to every node id.
+pub(crate) fn suffix_page_motion(motion: &mut zenith_core::PageMotion, id_suffix: &str) {
+    let old_nodes = std::mem::take(&mut motion.nodes);
+    for (old_id, mut nm) in old_nodes {
+        let new_id = format!("{old_id}{id_suffix}");
+        nm.source_span = None;
+        for cue in &mut nm.cues {
+            cue.source_span = None;
+            if let Some(ref mut follow) = cue.follow {
+                follow.push_str(id_suffix);
+            }
+        }
+        motion.nodes.insert(new_id, nm);
+    }
+    for cam in &mut motion.camera {
+        cam.source_span = None;
+        if let Some(ref mut focus) = cam.focus {
+            focus.push_str(id_suffix);
+        }
+    }
+}
+
 /// Re-id a cloned subtree: `root` takes `new_id` and every descendant takes
 /// its entry in `ids` (old id to new id, root included).
 ///
