@@ -1,4 +1,4 @@
-//! Streaming multi-core PNG frame-sequence renderer (`--frames`, `--pipe-ffmpeg`)
+//! Streaming multi-core PNG frame-sequence renderer (`--frames`, `--video`)
 //! and single-frame deterministic preview (`motion.preview_at`).
 //!
 //! Evaluates continuous sub-step timestamps `t_k = k / fps` through
@@ -13,7 +13,7 @@ use std::path::Path;
 use serde::Serialize;
 use zenith_core::{BytesAssetProvider, Diagnostic, Document, resolve_tokens};
 use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
-use zenith_render::{RasterOptions, encode_png, render_image_with};
+use zenith_render::{RasterImage, RasterOptions, encode_png, render_image_with};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
@@ -54,6 +54,9 @@ pub struct FramesOptions {
     pub fps: Option<u32>,
     /// Number of frames rasterized in parallel per streaming batch (default `16`).
     pub batch_size: usize,
+    /// Encode each frame as PNG in [`FrameOutput::png`] (default `true`).
+    /// A video encoder reads [`FrameOutput::rgba`] and turns this off.
+    pub png: bool,
 }
 
 impl Default for FramesOptions {
@@ -61,6 +64,7 @@ impl Default for FramesOptions {
         Self {
             fps: None,
             batch_size: DEFAULT_FRAME_BATCH_SIZE,
+            png: true,
         }
     }
 }
@@ -82,7 +86,9 @@ pub struct FrameOutput {
     pub width: u32,
     /// Rasterized frame height in pixels.
     pub height: u32,
-    /// Encoded PNG bytes.
+    /// Straight-alpha RGBA8 pixels, row-major, `width * height * 4` bytes.
+    pub rgba: Vec<u8>,
+    /// Encoded PNG bytes. Empty when [`FramesOptions::png`] is off.
     pub png: Vec<u8>,
 }
 
@@ -403,9 +409,10 @@ pub fn render_frames(
     let mut first_w = 0_u32;
     let mut first_h = 0_u32;
     let mut cancelled = false;
-    // Cache settled hold frames `(page_index, step) -> (width, height, png)` so
-    // identical hold frames are rasterized once and streamed deterministically.
-    let mut settled_cache: BTreeMap<(usize, u32), (u32, u32, Vec<u8>)> = BTreeMap::new();
+    // Cache settled hold frames by `(page_index, step)` so identical hold frames
+    // are rasterized once and streamed deterministically. A step's frames are
+    // contiguous, so the cache keeps only the newest step's frame.
+    let mut settled_cache: BTreeMap<(usize, u32), FrameOutput> = BTreeMap::new();
     let mut seen_diag_keys: BTreeMap<(usize, u32), ()> = BTreeMap::new();
 
     for chunk in schedule.chunks(batch_size) {
@@ -434,7 +441,7 @@ pub fn render_frames(
 
         let rendered: Vec<Result<(FrameOutput, Vec<Diagnostic>), PipelineError>> =
             map_slice(host.runner, &to_render, |spec| {
-                rasterize_single_frame(trans_ctx, &transitions, *spec)
+                rasterize_single_frame(trans_ctx, &transitions, *spec, frames_opts.png)
             });
 
         let mut rendered_by_idx: BTreeMap<usize, FrameOutput> = BTreeMap::new();
@@ -452,7 +459,7 @@ pub fn render_frames(
                 ..
             } = spec.kind
             {
-                settled_cache.insert(key, (frame.width, frame.height, frame.png.clone()));
+                settled_cache.insert(key, frame.clone());
             }
             rendered_by_idx.insert(spec.frame_index, frame);
         }
@@ -465,17 +472,14 @@ pub fn render_frames(
             let frame = if let Some(f) = rendered_by_idx.remove(&spec.frame_index) {
                 f
             } else if let Some(key) = settled_key
-                && let Some((width, height, png)) = settled_cache.get(&key)
+                && let Some(cached) = settled_cache.get(&key)
             {
                 FrameOutput {
                     frame_index: spec.frame_index,
                     page_index: spec.page_index,
                     step: spec.step,
                     time_sec: spec.time_sec,
-                    fps: spec.fps,
-                    width: *width,
-                    height: *height,
-                    png: png.clone(),
+                    ..cached.clone()
                 }
             } else {
                 continue;
@@ -494,6 +498,12 @@ pub fn render_frames(
         if cancelled {
             break;
         }
+        // Later chunks reuse at most the last step of this chunk.
+        let last_key = chunk.last().and_then(|spec| match spec.kind {
+            FrameKind::Page { settled_key, .. } => settled_key,
+            FrameKind::Transition { .. } => None,
+        });
+        settled_cache.retain(|key, _| Some(*key) == last_key);
     }
 
     let diagnostics = Diagnostic::dedup(diagnostics);
@@ -663,7 +673,7 @@ pub fn render_frame_at(
         policy: &policy,
         opts,
     };
-    let (frame, frame_diags) = rasterize_single_frame(trans_ctx, &[], spec)
+    let (frame, frame_diags) = rasterize_single_frame(trans_ctx, &[], spec, true)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(frame_diags);
     let diagnostics = Diagnostic::dedup(diagnostics);
@@ -682,6 +692,7 @@ fn rasterize_single_frame(
     ctx: TransitionRenderCtx<'_>,
     transitions: &[PreparedTransition],
     spec: FrameSpec,
+    png: bool,
 ) -> Result<(FrameOutput, Vec<Diagnostic>), PipelineError> {
     match spec.kind {
         FrameKind::Page { query, .. } => {
@@ -711,28 +722,7 @@ fn rasterize_single_frame(
                     2,
                 )
             })?;
-            let width = image.width;
-            let height = image.height;
-            let png = encode_png(&image).map_err(|e| {
-                PipelineError::new(
-                    "render.frame_encode_failed",
-                    format!("frame {} PNG encoding failed: {e}", spec.frame_index),
-                    2,
-                )
-            })?;
-            Ok((
-                FrameOutput {
-                    frame_index: spec.frame_index,
-                    page_index: spec.page_index,
-                    step: spec.step,
-                    time_sec: spec.time_sec,
-                    fps: spec.fps,
-                    width,
-                    height,
-                    png,
-                },
-                governed,
-            ))
+            Ok((frame_output(spec, image, png)?, governed))
         }
         FrameKind::Transition {
             transition_idx,
@@ -748,21 +738,38 @@ fn rasterize_single_frame(
                     2,
                 )
             })?;
-            let (width, height, png) =
-                rasterize_transition_frame(ctx, prepared, eased_t, spec.frame_index)?;
-            Ok((
-                FrameOutput {
-                    frame_index: spec.frame_index,
-                    page_index: spec.page_index,
-                    step: spec.step,
-                    time_sec: spec.time_sec,
-                    fps: spec.fps,
-                    width,
-                    height,
-                    png,
-                },
-                Vec::new(),
-            ))
+            let image = rasterize_transition_frame(ctx, prepared, eased_t, spec.frame_index)?;
+            Ok((frame_output(spec, image, png)?, Vec::new()))
         }
     }
+}
+
+/// The output of one rasterized frame, with PNG bytes when `png` is on.
+fn frame_output(
+    spec: FrameSpec,
+    image: RasterImage,
+    png: bool,
+) -> Result<FrameOutput, PipelineError> {
+    let png_bytes = if png {
+        encode_png(&image).map_err(|e| {
+            PipelineError::new(
+                "render.frame_encode_failed",
+                format!("frame {} PNG encoding failed: {e}", spec.frame_index),
+                2,
+            )
+        })?
+    } else {
+        Vec::new()
+    };
+    Ok(FrameOutput {
+        frame_index: spec.frame_index,
+        page_index: spec.page_index,
+        step: spec.step,
+        time_sec: spec.time_sec,
+        fps: spec.fps,
+        width: image.width,
+        height: image.height,
+        rgba: image.rgba,
+        png: png_bytes,
+    })
 }

@@ -29,9 +29,11 @@ Zenith exports deterministic PNG, SVG, and PDF artifacts from editable `.zen` so
 | `--embed-full-fonts` | Embeds whole PDF fonts instead of subsets. Rasterized text remains unselectable. |
 | `--html PATH` | Writes one offline HTML presenter deck with all motion. Read `motion.md`. |
 | `--frames DIR` | Streams `frame_NNNNNN.png` and `manifest.json` for every build step and transition. Read `motion.md`. |
-| `--pipe-ffmpeg PATH` | Encodes the same frames to MP4 through `ffmpeg` on `PATH`. |
-| `--crf N` | H.264 quality for `--pipe-ffmpeg`, 0–51. Default 16. Lower is better and larger. |
-| `--fps N` | Frame rate for `--frames` and `--pipe-ffmpeg`. Default: first page `fps`, else 30. |
+| `--video PATH` | Encodes the same frames to `.mp4` or `.mkv` in-process. No external program runs. |
+| `--codec h264\|av1\|hevc` | Codec for `--video`. Default `h264`, which plays everywhere. `av1` makes smaller files. `hevc` needs NVENC. |
+| `--encoder cpu\|nvenc` | Encoder for `--video`. Default `cpu`. `nvenc` needs a build with the `nvenc` feature. |
+| `--cq N` | Constant quality for `--video`, lower is better. H.264 and HEVC 1–51 (default 18), AV1 1–63 (default 24). |
+| `--fps N` | Frame rate for `--frames` and `--video`. Default: first page `fps`, else 30. |
 | `--expand-steps` | With `--pdf`: one page per build step. |
 | `--json` | Reports diagnostics, committed output paths, and rasterized regions. |
 

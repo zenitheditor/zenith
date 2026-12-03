@@ -57,7 +57,7 @@ auditable, and dependency-light.
 
 - **No `unwrap` / `expect` / `panic!` / `unreachable!` / `todo!` / unchecked indexing in library code.** Return `Result`. (Tests may use them.)
 - **`unsafe` is forbidden** workspace-wide (`unsafe_code = "forbid"`). No FFI.
-- **The dependency graph stays C-free** — no `zstd-sys` / `libz-sys` / `zlib-sys` or other C deps in `Cargo.lock`. (This is why history compression uses DEFLATE, not zstd.)
+- **Prefer pure Rust.** A C or C++ dependency enters only when a needed capability has no pure-Rust option (today: OpenH264 inside vidr for `--video`). Never add one where a pure-Rust crate exists, as DEFLATE replaces zstd for history compression.
 - **Determinism on the render path** — use `BTreeMap` / `BTreeSet`, never `HashMap` / `HashSet`. No time, no randomness, no iteration-order dependence. Same bytes in → same bytes out, on any machine.
 - **Exhaustive matches on our own enums** — no `_` wildcard arm over a Zenith enum; a new node kind or op must force a compile error at every site.
 - **No `#[allow(...)]`.** Fix the cause. Over-long argument lists are bundled into a `Copy` context struct, not suppressed.

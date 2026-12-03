@@ -44,7 +44,9 @@ pub use plugin::{
 };
 pub use reflow::ReflowArgs;
 pub(crate) use render::parse_bleed_dim_px;
-pub use render::{DuplexArg, ImposeArg, PdfColorspaceArg, RenderArgs};
+pub use render::{
+    DuplexArg, ImposeArg, PdfColorspaceArg, RenderArgs, VideoCodecArg, VideoEncoderArg,
+};
 pub use schema::{SchemaArgs, SchemaSub};
 pub use tx::{COMMON_EDITS, OutlineTextArgs, TxArgs};
 pub use workspace::{

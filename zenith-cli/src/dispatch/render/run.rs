@@ -26,14 +26,14 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         && args.svg.is_none()
         && args.html.is_none()
         && args.frames.is_none()
-        && args.pipe_ffmpeg.is_none()
+        && args.video.is_none()
         && args.all_pages_svg.is_none()
         && args.pdf.is_none()
         && args.all_pages.is_none()
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --frames <DIR>, --pipe-ffmpeg <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
+            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --frames <DIR>, --video <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
         )
         .emit(json);
     }
@@ -44,21 +44,32 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     if scale.is_some()
         && args.png.is_none()
         && args.frames.is_none()
-        && args.pipe_ffmpeg.is_none()
+        && args.video.is_none()
         && args.all_pages.is_none()
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: --scale applies only to PNG outputs; add --png <OUT>, --frames <DIR>, --pipe-ffmpeg <OUT>, --all-pages <DIR>, or --contact-sheet <OUT>",
+            "error: --scale applies only to PNG outputs; add --png <OUT>, --frames <DIR>, --video <OUT>, --all-pages <DIR>, or --contact-sheet <OUT>",
         )
         .emit(json);
     }
-    if args.fps.is_some() && args.frames.is_none() && args.pipe_ffmpeg.is_none() {
-        return CliError::usage("error: --fps requires --frames <DIR> or --pipe-ffmpeg <OUT>")
+    if args.fps.is_some() && args.frames.is_none() && args.video.is_none() {
+        return CliError::usage("error: --fps requires --frames <DIR> or --video <OUT>").emit(json);
+    }
+    if (args.codec.is_some() || args.encoder.is_some() || args.cq.is_some()) && args.video.is_none()
+    {
+        return CliError::usage("error: --codec, --encoder, and --cq require --video <OUT>")
             .emit(json);
     }
-    if args.crf.is_some() && args.pipe_ffmpeg.is_none() {
-        return CliError::usage("error: --crf requires --pipe-ffmpeg <OUT>").emit(json);
+    if let Some(cq) = args.cq {
+        let codec = args.codec.unwrap_or(crate::cli::VideoCodecArg::H264);
+        let (_, max) = super::video::cq_range(codec);
+        if cq == 0 || cq > max {
+            return CliError::usage(format!(
+                "error: --cq {cq} is out of range for {codec:?}; use 1-{max}"
+            ))
+            .emit(json);
+        }
     }
     if args.colorspace.is_some() && args.pdf.is_none() {
         return CliError::usage("error: --colorspace requires --pdf <OUT>").emit(json);
@@ -259,7 +270,7 @@ pub(super) struct RenderRun<'a> {
     /// Written PNGs with size and scale, in write order.
     pub(super) images: Vec<RenderImageJson>,
     pub(super) rasterized_regions: Vec<crate::json_types::RenderRasterizedRegionJson>,
-    /// The frame sequence of `--frames` / `--pipe-ffmpeg`, once written.
+    /// The frame sequence of `--frames` / `--video`, once written.
     pub(super) frames: Option<crate::json_types::RenderFramesJson>,
     /// Diagnostics of every finished output, in output order.
     pub(super) diagnostics: Vec<Diagnostic>,
@@ -410,7 +421,7 @@ impl RenderRun<'_> {
                 "HTML",
             )?;
         }
-        if args.frames.is_some() || args.pipe_ffmpeg.is_some() {
+        if args.frames.is_some() || args.video.is_some() {
             let fps = args.fps;
             let render_opts = RenderOptions::new(self.flags)
                 .with_scale(self.output_scale())
@@ -425,8 +436,15 @@ impl RenderRun<'_> {
                 super::frames::FrameSinks {
                     fps,
                     frames_dir: args.frames.as_deref(),
-                    pipe_ffmpeg: args.pipe_ffmpeg.as_deref(),
-                    crf: args.crf.unwrap_or(super::frames::DEFAULT_CRF),
+                    video: args.video.clone().map(|path| {
+                        let codec = args.codec.unwrap_or(crate::cli::VideoCodecArg::H264);
+                        super::video::VideoRequest {
+                            path,
+                            codec,
+                            encoder: args.encoder.unwrap_or(crate::cli::VideoEncoderArg::Cpu),
+                            cq: args.cq.unwrap_or(super::video::cq_range(codec).0),
+                        }
+                    }),
                 },
             )?;
             gate(&summary.diagnostics, &summary.import_files)?;
@@ -444,7 +462,7 @@ impl RenderRun<'_> {
                 self.outputs
                     .push(fdir.join("manifest.json").display().to_string());
             }
-            if let Some(mp4) = &args.pipe_ffmpeg {
+            if let Some(mp4) = &args.video {
                 self.outputs.push(mp4.display().to_string());
             }
             if !args.json {
@@ -458,7 +476,7 @@ impl RenderRun<'_> {
                         summary.height
                     ));
                 }
-                if let Some(mp4) = &args.pipe_ffmpeg {
+                if let Some(mp4) = &args.video {
                     self.messages.push(format!(
                         "video encoded to '{}' ({} frame(s) @ {} fps = {duration_sec:.2} s)",
                         mp4.display(),

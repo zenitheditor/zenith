@@ -150,17 +150,48 @@ fn fps_flag_overrides_the_page_fps() {
 }
 
 #[test]
-fn crf_requires_pipe_ffmpeg() {
+fn video_flags_require_video_and_check_the_cq_range() {
     let env = Env::with_doc(DECK);
-    let out = env.zenith(&["render", "t.zen", "--frames", "frames", "--crf", "18"]);
+    let out = env.zenith(&["render", "t.zen", "--frames", "frames", "--cq", "18"]);
     assert!(!out.status.success());
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("--crf requires --pipe-ffmpeg"),
+        String::from_utf8_lossy(&out.stderr).contains("require --video"),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let out = env.zenith(&["render", "t.zen", "--pipe-ffmpeg", "o.mp4", "--crf", "52"]);
-    assert!(!out.status.success(), "crf 52 is out of range");
+    let out = env.zenith(&["render", "t.zen", "--video", "o.mp4", "--cq", "52"]);
+    assert!(!out.status.success(), "cq 52 is out of range for H.264");
+    let out = env.zenith(&[
+        "render", "t.zen", "--video", "o.mp4", "--codec", "av1", "--cq", "60",
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn video_writes_every_frame_to_mp4_and_mkv() {
+    let env = Env::with_doc(DECK);
+    for (name, codec) in [("o.mp4", "h264"), ("o.mkv", "av1")] {
+        let out = env.zenith(&[
+            "render", "t.zen", "--video", name, "--codec", codec, "--json",
+        ]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report = json(&out);
+        assert_eq!(report["frames"]["count"], 18, "{report}");
+        let input = vidr::media::Input::open(&env.path(name))
+            .unwrap_or_else(|e| panic!("open {name}: {e}"));
+        let facts =
+            vidr::media::read_stream_facts(&input).unwrap_or_else(|e| panic!("facts {name}: {e}"));
+        assert_eq!(facts.frames.len(), 18, "{name}");
+        assert_eq!(facts.geometry.coded.width(), 64, "{name}");
+    }
 }
 
 #[test]

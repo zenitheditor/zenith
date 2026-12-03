@@ -7,13 +7,13 @@ Zenith animates `.zen` pages through page transitions, numbered build steps, and
 | Goal | Command |
 | --- | --- |
 | Clickable deck with notes | `zenith render deck.zen --html deck.html` |
-| Video | `zenith render deck.zen --pipe-ffmpeg out.mp4` |
+| Video | `zenith render deck.zen --video out.mp4` |
 | Frames to inspect or edit elsewhere | `zenith render deck.zen --frames frames/` |
 | Handout of every build step | `zenith render deck.zen --pdf steps.pdf --expand-steps` |
 
-- **ffmpeg:** `--pipe-ffmpeg` needs `ffmpeg` on `PATH`. Zenith never bundles it.
+- **Encoders:** `--video` encodes in-process. H.264 is the default; pass `--codec av1` for smaller files, or `--encoder nvenc` on an NVIDIA build.
 - **Export gaps:** frames and MP4 do not render every cue yet. Read the `Export support` rows of `zenith schema motion` before you pick a feature for a video.
-- **Audio:** Zenith writes silent video. Add a music or voice track afterwards with `ffmpeg`.
+- **Audio:** Zenith writes silent video. A video tool adds music or voice afterwards.
 
 ## Pace a video
 

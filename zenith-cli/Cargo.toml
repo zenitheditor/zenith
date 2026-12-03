@@ -56,6 +56,10 @@ rayon = "1.12"
 # and the `unsafe` stays inside the crate, so the C-free invariant and
 # `unsafe_code = "forbid"` hold. `termination` adds SIGTERM and SIGHUP.
 ctrlc = { version = "3.5", features = ["termination"] }
+# Native video for `--video`: OpenH264 (C++) and rav1r encoders, numr colour
+# conversion, and the containr MP4/Matroska mux. No external program runs.
+vidr = { version = "0.1", features = ["mp4", "mkv", "frame", "openh264", "cpu-av1"] }
+numr = "0.15.1"
 
 [features]
 default = []
@@ -63,6 +67,8 @@ default = []
 # reports it was built out). It runs on the bounded `std::net` HTTP layer of
 # `zenith edit`, so it adds no dependency.
 http = []
+# NVIDIA NVENC for `--video --encoder nvenc`. Needs nvcc at build time.
+nvenc = ["vidr/nvenc", "numr/cuda"]
 
 [dev-dependencies]
 tiny-skia = "0.11"

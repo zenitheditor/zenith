@@ -1,5 +1,5 @@
 //! Deterministic cross-page transition rasterization (`fade`, `slide`,
-//! `TransformMorph`, `GeometryMorph`) for streaming `--frames` / `--pipe-ffmpeg`.
+//! `TransformMorph`, `GeometryMorph`) for streaming `--frames` / `--video`.
 //!
 //! Precomputes endpoint scenes, unmatched cross-fade layers, and morph plans
 //! once per adjacent page boundary so every intermediate transition frame
@@ -17,7 +17,7 @@ use zenith_geometry::{
 use zenith_motion::{
     BoxBounds, MotionPlan, MotionQuery, TransformMorphDelta, plan_transform_morph,
 };
-use zenith_render::{RasterImage, composite_over, encode_png, render_image_with};
+use zenith_render::{RasterImage, composite_over, render_image_with};
 use zenith_scene::ir::PathSegment as ScenePathSegment;
 use zenith_scene::{CompileOptions, CompiledBox, PageCompiler, Scene, SceneCommand};
 
@@ -195,7 +195,7 @@ pub(super) fn rasterize_transition_frame(
     prepared: &PreparedTransition,
     eased_t: f64,
     frame_index: usize,
-) -> Result<(u32, u32, Vec<u8>), PipelineError> {
+) -> Result<RasterImage, PipelineError> {
     let image = match prepared {
         PreparedTransition::Fade {
             prev_image,
@@ -266,16 +266,7 @@ pub(super) fn rasterize_transition_frame(
         }
     };
 
-    let width = image.width;
-    let height = image.height;
-    let png = encode_png(&image).map_err(|e| {
-        PipelineError::new(
-            "render.frame_encode_failed",
-            format!("frame {frame_index} PNG encoding failed: {e}"),
-            2,
-        )
-    })?;
-    Ok((width, height, png))
+    Ok(image)
 }
 
 fn rasterize_scene(

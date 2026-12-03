@@ -120,7 +120,7 @@ pub enum SchemaSub {
     /// Covers the step model and pacing, page motion attributes and children,
     /// the node `motion { cue … }` block, every preset, trigger, transition
     /// kind, and named easing, and which export (`--html`, `--frames`,
-    /// `--pipe-ffmpeg`, `--pdf --expand-steps`) renders each feature.
+    /// `--video`, `--pdf --expand-steps`) renders each feature.
     Motion,
 
     /// Show the structure of the `variants` block and the `override` entry.

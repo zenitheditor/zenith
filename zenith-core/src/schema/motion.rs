@@ -202,8 +202,8 @@ pub fn motion_descriptor() -> MotionDescriptor {
                  series, notes, autoplay, loop",
             ),
             (
-                "--frames DIR / --pipe-ffmpeg OUT.mp4 [--crf N]",
-                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start and `events`: each cue's node, start and end seconds, page box, and from/to pose. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
+                "--frames DIR / --video OUT.mp4|.mkv [--codec h264|av1|hevc] [--cq N]",
+                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start and `events`: each cue's node, start and end seconds, page box, and from/to pose. Gradients dither against banding. Video encodes in-process: H.264 (default, quality 18) or AV1 on the CPU, or NVENC in an `nvenc` build. No ffmpeg",
             ),
             (
                 "--pdf OUT --expand-steps",

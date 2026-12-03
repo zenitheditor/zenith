@@ -4,7 +4,7 @@ Thanks for your interest in Zenith. This guide covers contributing to the **engi
 
 Zenith is in active public release. The format and APIs can still evolve, so opening an issue to discuss a change before you write it is usually the fastest path.
 
-> **Before writing any code, read [AGENTS.md](AGENTS.md).** It is the source of truth for the repository's conventions and hard rules (determinism, C-free dependencies, no `unwrap`/`panic` in library code, `BTreeMap`-only, exhaustive enum matches, lean `mod.rs`, files under ~1000 lines, and more). Changes that violate those invariants will be sent back.
+> **Before writing any code, read [AGENTS.md](AGENTS.md).** It is the source of truth for the repository's conventions and hard rules (determinism, pure-Rust dependencies, no `unwrap`/`panic` in library code, `BTreeMap`-only, exhaustive enum matches, lean `mod.rs`, files under ~1000 lines, and more). Changes that violate those invariants will be sent back.
 
 ## Ways to Contribute
 
@@ -25,7 +25,7 @@ cargo build --release
 cargo test --workspace
 ```
 
-No C toolchain or system libraries are needed — the dependency graph is C-free.
+The build needs a C++ compiler for the OpenH264 video encoder. No system libraries are needed.
 
 The build output is at `target/release/zenith`; run it directly, or install it onto your `PATH`:
 
@@ -122,7 +122,7 @@ Built-in presets are embedded in the binary. To add one:
 3. Add a test that `resolve_packs(None)` exposes the new pack and that `library add` materializes
    one of its items cleanly (no diagnostics, ids namespaced).
 
-Keep preset assets redistributable and the dependency graph C-free; bundled fonts/images must
+Keep preset assets redistributable and add no C dependency; bundled fonts/images must
 carry a license that permits redistribution (see `zenith-core/assets/fonts/LICENSE.txt` for the Noto example).
 
 ## Adding a Node Kind, Op, or Diagnostic

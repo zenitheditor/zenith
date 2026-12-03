@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn only_loopback_urls_with_a_token_parse() {
         let r = Remote::parse("http://127.0.0.1:4000/#token=abc", None).expect("parse");
-        assert_eq!(r.addr(), "127.0.0.1:4000".parse().expect("addr"));
+        assert_eq!(r.addr(), "127.0.0.1:4000".parse::<SocketAddr>().expect("addr"));
         assert_eq!(r.token, "abc");
         let r = Remote::parse("http://localhost:4000", Some("t")).expect("parse");
         assert_eq!(r.token, "t");

@@ -15,6 +15,29 @@ it.
 
 ## [Unreleased]
 
+### Added
+
+- **Native video export (`zenith-cli`):** `zenith render --video OUT.mp4|.mkv` encodes in-process through vidr: H.264 (default) or AV1 on the CPU, H.264/HEVC/AV1 on NVENC with the `nvenc` feature. `--codec`, `--encoder`, and `--cq` set codec, backend, and quality.
+- **Raster motion parity (`zenith-motion`, `zenith-scene`):** frames and video render camera moves, `draw`/`write`, `follow`, code `lines`, and chart `series` as the HTML presenter does.
+- **Video pacing (`zenith-core`, `zenith-pipeline`):** frame export follows page `auto-advance` and `fps`; page `hold step=N duration=…` sets one step's settled hold.
+- **Frames manifest (`zenith-pipeline`):** `manifest.json` lists a step `timeline` and per-cue `events` (node, start, end, page box, from/to pose). `--json` reports the frame count, fps, and duration.
+- **`zenith schema motion` (`zenith-cli`):** the motion grammar, every preset, trigger, transition, and easing, and which export renders each feature.
+- **Diagnostics (`zenith-core`):** `motion.unknown_keyword`, `motion.unknown_target`, `motion.invalid_hold`, `code.unknown_language`, `text.collapsed_indent`.
+- **KDL highlighting (`zenith-core`):** `code language="kdl"` (or `zen`).
+
+### Changed
+
+- **Cue poses (`zenith-motion`):** pose fields are end values from the authored place, kept across cues; a cue with pose fields and no preset is the new `move` preset and stays visible at step 0. Scale and rotation pivot on the node center.
+- **Gradients in frames (`zenith-render`):** frame and video export dither gradients against 8-bit banding.
+
+### Removed
+
+- **`--pipe-ffmpeg` and `--crf` (`zenith-cli`):** replaced by `--video`; no external `ffmpeg` runs.
+
+### Fixed
+
+- Shape morphs and `follow` paths inside frames or groups use page coordinates.
+
 ## [0.3.0] — 2026-12-03
 
 Deterministic Motion & Presentation Engine release: plain-text `.zen` motion grammar, analytical spring physics, topology-aware vector morphing, zero-dependency offline HTML presenter decks, streaming multi-core PNG/MP4 frame export, and browser editor Motion Inspector + Present Mode.

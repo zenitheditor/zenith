@@ -155,7 +155,7 @@ pub struct TokensOutput {
 /// `"blocked"`. `outputs` lists the written paths in write order. `images`
 /// lists every written PNG with its pixel size and raster scale, in write
 /// order; it is omitted when no PNG was written. `frames` reports the frame
-/// sequence of `--frames` / `--pipe-ffmpeg`; it is omitted otherwise.
+/// sequence of `--frames` / `--video`; it is omitted otherwise.
 #[derive(Debug, Serialize)]
 pub struct RenderOutput {
     pub schema: &'static str,
@@ -170,7 +170,7 @@ pub struct RenderOutput {
     pub diagnostics: Vec<DiagnosticJson>,
 }
 
-/// The frame sequence of `--frames` / `--pipe-ffmpeg`.
+/// The frame sequence of `--frames` / `--video`.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct RenderFramesJson {
     /// Frames written or encoded.

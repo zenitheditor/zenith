@@ -212,6 +212,7 @@ fn streaming_frames_are_deterministic_across_threads_and_support_early_cancel() 
     let flags = PolicyFlags::default();
     let frames_opts = FramesOptions {
         fps: Some(4),
+        png: true,
         batch_size: 4,
     };
 
@@ -344,6 +345,7 @@ document id="transition-deck" {
     let flags = PolicyFlags::default();
     let frames_opts = FramesOptions {
         fps: Some(10),
+        png: true,
         batch_size: 4,
     };
 

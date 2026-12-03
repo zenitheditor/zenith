@@ -131,7 +131,7 @@ cargo install --path zenith-cli   # installs `zenith` to ~/.cargo/bin
 ./scripts/install.sh --local      # installs the local build to ~/.local/bin
 ```
 
-The release binary lands at `target/release/zenith`. No C toolchain or system libraries are required — the dependency graph is C-free and `unsafe` is forbidden workspace-wide.
+The release binary lands at `target/release/zenith`. The build needs a C++ compiler for the OpenH264 video encoder behind `zenith render --video`. Everything else is pure Rust, and `unsafe` is forbidden in Zenith's own crates.
 
 ## Quick start
 

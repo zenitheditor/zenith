@@ -1,4 +1,4 @@
-//! Build-step pacing shared by `--frames`, `--pipe-ffmpeg`, `motion.preview_at`,
+//! Build-step pacing shared by `--frames`, `--video`, `motion.preview_at`,
 //! and the HTML presenter.
 //!
 //! A page's `auto-advance` is the time from the start of each build step to the

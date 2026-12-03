@@ -3,6 +3,26 @@
 use clap::{Args, ValueEnum};
 use std::path::PathBuf;
 
+/// The codec of `--video`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum VideoCodecArg {
+    /// H.264, the widest playback support.
+    H264,
+    /// HEVC. NVENC only.
+    Hevc,
+    /// AV1, the smallest files.
+    Av1,
+}
+
+/// The encoder backend of `--video`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum VideoEncoderArg {
+    /// Software: OpenH264 for H.264, rav1r for AV1.
+    Cpu,
+    /// NVIDIA NVENC on the GPU. Needs a build with the `nvenc` feature.
+    Nvenc,
+}
+
 /// Color space override for `--pdf` output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum PdfColorspaceArg {
@@ -266,18 +286,25 @@ pub struct RenderArgs {
     #[arg(long, value_name = "DIR")]
     pub frames: Option<PathBuf>,
 
-    /// Frames per second for `--frames` and `--pipe-ffmpeg` (default: the first page `fps`, else 30).
+    /// Frames per second for `--frames` and `--video` (default: the first page `fps`, else 30).
     #[arg(long, value_name = "FPS")]
     pub fps: Option<u32>,
 
-    /// Stream deterministic PNG frames directly into user-installed `ffmpeg` to encode an MP4 video.
-    /// Encodes H.264 (`-preset slow -tune animation`) with a deband filter against gradient banding.
+    /// Encode the frames to a video file: `.mp4` or `.mkv`. Built in; no external program runs.
     #[arg(long, value_name = "OUT")]
-    pub pipe_ffmpeg: Option<PathBuf>,
+    pub video: Option<PathBuf>,
 
-    /// H.264 quality for `--pipe-ffmpeg`: 0 (lossless) to 51 (worst). Default 16, visually lossless.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(0..=51))]
-    pub crf: Option<u8>,
+    /// Codec for `--video`: `h264` (plays everywhere, default), `av1` (smallest), or `hevc` (NVENC only).
+    #[arg(long, value_enum, value_name = "CODEC")]
+    pub codec: Option<VideoCodecArg>,
+
+    /// Encoder for `--video`: `cpu` (default) or `nvenc` (NVIDIA GPU; needs a build with the `nvenc` feature).
+    #[arg(long, value_enum, value_name = "ENCODER")]
+    pub encoder: Option<VideoEncoderArg>,
+
+    /// Constant quality for `--video`, lower is better: 1-51 for H.264 and HEVC (default 18), 1-63 for AV1 (default 24).
+    #[arg(long, value_name = "N")]
+    pub cq: Option<u8>,
 
     /// Write a vector PDF (with print boxes + DeviceRGB/DeviceCMYK) to this path.
     #[arg(long, value_name = "OUT")]
