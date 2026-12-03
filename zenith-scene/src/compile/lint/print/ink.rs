@@ -136,7 +136,9 @@ fn colors_of(command: &SceneCommand) -> Vec<(Role, Color)> {
         | SceneCommand::BeginFilter { .. }
         | SceneCommand::EndFilter
         | SceneCommand::BeginMask { .. }
-        | SceneCommand::EndMask => Vec::new(),
+        | SceneCommand::EndMask
+        | SceneCommand::BeginNode { .. }
+        | SceneCommand::EndNode => Vec::new(),
     }
 }
 

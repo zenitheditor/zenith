@@ -78,6 +78,21 @@ pub fn render_svg_with_options(
     assets: &dyn AssetProvider,
     options: SvgOptions,
 ) -> Result<SvgOutput, RenderError> {
+    render_svg_with_prefix(scene, fonts, assets, options, "")
+}
+
+/// Export SVG with raster reports, fallback resolution, and an explicit `<defs>` ID prefix.
+///
+/// Passing an empty prefix `""` is byte-identical to [`render_svg_with_options`].
+/// Multi-slide HTML export passes per-page prefixes (e.g. `"p0_"`, `"p1_"`) so
+/// inline `<svg>` elements never share colliding `url(#clip0)` / `url(#gradient0)` IDs.
+pub fn render_svg_with_prefix(
+    scene: &Scene,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: SvgOptions,
+    id_prefix: &str,
+) -> Result<SvgOutput, RenderError> {
     crate::raster_capture::check_scale(options.raster_scale)?;
     if !scene.width.is_finite()
         || !scene.height.is_finite()
@@ -93,7 +108,7 @@ pub fn render_svg_with_options(
     if !regions.is_empty() {
         crate::raster_capture::check_capture((scene.width, scene.height), options.raster_scale)?;
     }
-    let mut writer = Writer::new(scene.width, scene.height);
+    let mut writer = Writer::new_with_prefix(scene.width, scene.height, id_prefix);
     let mut index = 0;
     for region in &regions {
         for command in scene

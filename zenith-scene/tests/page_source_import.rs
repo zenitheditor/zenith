@@ -106,7 +106,9 @@ fn solid_fill_colors(result: &zenith_scene::CompileResult) -> Vec<(u8, u8, u8)> 
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => None,
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         })
         .collect()
 }
@@ -147,7 +149,9 @@ fn scale_translate_commands(result: &zenith_scene::CompileResult) -> Vec<(f64, f
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => None,
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         })
         .collect()
 }
@@ -188,7 +192,9 @@ fn image_asset_ids(result: &zenith_scene::CompileResult) -> Vec<&str> {
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => None,
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         })
         .collect()
 }

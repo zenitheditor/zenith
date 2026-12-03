@@ -186,7 +186,9 @@ pub(in crate::compile) fn glyph_inks(
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => {}
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {}
         }
     }
     out

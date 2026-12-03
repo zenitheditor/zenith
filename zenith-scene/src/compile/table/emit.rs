@@ -99,6 +99,7 @@ impl<'a> TableEmitCtx<'a> {
             image_sizes: self.image_sizes,
             boxes: self.boxes,
             backdrop: self.backdrop,
+            emit_node_groups: false,
         }
     }
 }

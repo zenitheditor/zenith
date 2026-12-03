@@ -251,6 +251,7 @@ fn compile_imported_instance(
         backdrop: cx.backdrop,
         image_sizes: cx.image_sizes,
         boxes: cx.boxes,
+        emit_node_groups: cx.emit_node_groups,
     };
 
     let mut imported_diagnostics: Vec<Diagnostic> = Vec::new();

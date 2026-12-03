@@ -14,6 +14,7 @@
 //!   optional raster (the editor canvas path).
 
 mod compile;
+mod html;
 mod impose;
 mod options;
 mod pdf;
@@ -26,6 +27,7 @@ mod svg;
 mod view;
 
 pub use compile::{CompiledPage, CompiledPages, PageSelection, compile_pages};
+pub use html::{HtmlArtifact, render_html};
 pub use impose::{
     DEFAULT_GRID, DuplexMode, ImposeMode, ImposeOptions, impose_scenes, parse_grid_spec,
 };

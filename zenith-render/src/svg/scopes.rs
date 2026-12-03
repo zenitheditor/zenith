@@ -59,7 +59,9 @@ pub(super) fn plan(
             | SceneCommand::EndShadow
             | SceneCommand::EndBlur
             | SceneCommand::EndFilter
-            | SceneCommand::EndMask => {}
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {}
         }
         let step = tracker.advance(index, command).map_err(scope_error)?;
         if step.crossed_now && reason.is_none() {

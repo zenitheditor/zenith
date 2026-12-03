@@ -24,7 +24,7 @@ use super::super::lint::{LintEnv, PaintEnv, lint_page, note_flow_on_overflow};
 use super::super::page_source::{PageSourceEnv, compile_page_source};
 use super::super::paint::{resolve_property_color, resolve_property_gradient};
 use super::super::text::ShapeEnv;
-use super::super::{CompileResult, RenderCtx};
+use super::super::{CompileOptions, CompileResult, RenderCtx};
 use super::fonts::FontsRef;
 use super::page::PageCompiler;
 
@@ -38,7 +38,18 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
     /// `scene.page_out_of_range` advisory.
     #[must_use]
     pub fn compile_page(&self, page_index: usize) -> CompileResult {
-        self.compile_page_with(page_index, true, true).0
+        self.compile_page_with(page_index, true, true, CompileOptions::default())
+            .0
+    }
+
+    /// Compile the page at `page_index` with explicit [`CompileOptions`].
+    #[must_use]
+    pub fn compile_page_with_options(
+        &self,
+        page_index: usize,
+        options: CompileOptions,
+    ) -> CompileResult {
+        self.compile_page_with(page_index, true, true, options).0
     }
 
     /// Compile the page at `page_index` with only its own diagnostics.
@@ -49,7 +60,19 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
     /// scene is identical to [`PageCompiler::compile_page`].
     #[must_use]
     pub fn compile_page_local(&self, page_index: usize) -> CompileResult {
-        self.compile_page_with(page_index, false, true).0
+        self.compile_page_with(page_index, false, true, CompileOptions::default())
+            .0
+    }
+
+    /// Compile the page at `page_index` with only its own diagnostics and
+    /// explicit [`CompileOptions`].
+    #[must_use]
+    pub fn compile_page_local_with_options(
+        &self,
+        page_index: usize,
+        options: CompileOptions,
+    ) -> CompileResult {
+        self.compile_page_with(page_index, false, true, options).0
     }
 
     /// Compile the page at `page_index` and record the final geometry of
@@ -73,7 +96,8 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         page_index: usize,
         lint: bool,
     ) -> (CompileResult, BTreeMap<String, CompiledBox>) {
-        let (result, recorded) = self.compile_page_with(page_index, true, lint);
+        let (result, recorded) =
+            self.compile_page_with(page_index, true, lint, CompileOptions::default());
         (result, recorded.map(|r| r.boxes).unwrap_or_default())
     }
 
@@ -104,6 +128,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         page_index: usize,
         with_document: bool,
         lint: bool,
+        options: CompileOptions,
     ) -> (CompileResult, Option<Recorded>) {
         let recorder = BoxRecorder::default();
         let boxes = Some(&recorder);
@@ -227,6 +252,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             image_sizes: &prep.image_sizes,
             boxes,
             backdrop: page_backdrop(page.background.as_ref(), resolved),
+            emit_node_groups: options.emit_node_groups,
         };
 
         let root_ctx = root_render_ctx(page, bleed);

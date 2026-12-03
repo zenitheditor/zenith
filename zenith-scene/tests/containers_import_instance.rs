@@ -119,7 +119,9 @@ fn fill_rects(result: &zenith_scene::CompileResult) -> Vec<FillRectSummary> {
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => None,
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         })
         .collect()
 }
@@ -206,7 +208,9 @@ fn image_asset_ids(result: &zenith_scene::CompileResult) -> Vec<&str> {
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => None,
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         })
         .collect()
 }

@@ -57,7 +57,9 @@ fn of_push(cmd: &SceneCommand) -> Option<Affine2> {
         | SceneCommand::BeginFilter { .. }
         | SceneCommand::EndFilter
         | SceneCommand::BeginMask { .. }
-        | SceneCommand::EndMask => None,
+        | SceneCommand::EndMask
+        | SceneCommand::BeginNode { .. }
+        | SceneCommand::EndNode => None,
     }
 }
 
@@ -354,7 +356,9 @@ pub(super) fn measure(commands: &[SceneCommand], bases: Bases, shape: ShapeEnv<'
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => {}
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {}
         }
     }
     let [unrotated, local, visual] = lanes.0;

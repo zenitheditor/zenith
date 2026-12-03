@@ -6,8 +6,8 @@ use std::path::Path;
 use zenith_core::DataContext;
 use zenith_pipeline::assets::DataInputError;
 use zenith_pipeline::render::{
-    ContactSheetArtifact, PdfArtifact, PngArtifact, PngPagesArtifact, RenderOptions, SceneArtifact,
-    SpreadOptions, SvgArtifact, SvgPagesArtifact,
+    ContactSheetArtifact, HtmlArtifact, PdfArtifact, PngArtifact, PngPagesArtifact, RenderOptions,
+    SceneArtifact, SpreadOptions, SvgArtifact, SvgPagesArtifact,
 };
 use zenith_pipeline::{PipelineError, PolicyFlags, render};
 
@@ -327,4 +327,18 @@ pub fn to_contact_sheet(
     opts: RenderOptions<'_>,
 ) -> Result<ContactSheetArtifact, PipelineError> {
     render::render_contact_sheet(native::host(), src, project_dir, page, scale, opts)
+}
+
+/// [`render::render_html`] on the native host.
+///
+/// # Errors
+///
+/// As [`render::render_html`].
+pub fn to_html_with_dir_options(
+    src: &str,
+    project_dir: Option<&Path>,
+    page: Option<usize>,
+    opts: RenderOptions<'_>,
+) -> Result<HtmlArtifact, PipelineError> {
+    render::render_html(native::host(), src, project_dir, page, opts)
 }

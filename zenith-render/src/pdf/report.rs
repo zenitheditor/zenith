@@ -273,7 +273,9 @@ fn preflight(
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => Ok(()),
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => Ok(()),
         };
         result.map_err(|error| RenderError::new(format!("command {index}: {error}")))?;
     }

@@ -634,7 +634,9 @@ pub(super) fn rasterize_surface(
             | SceneCommand::StrokePath { .. }
             | SceneCommand::DrawImage { .. }
             | SceneCommand::DrawSvgAsset { .. }
-            | SceneCommand::DrawGlyphRun { .. } => {}
+            | SceneCommand::DrawGlyphRun { .. }
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {}
         }
 
         // The active drawing target, innermost-first: the topmost effect

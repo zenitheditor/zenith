@@ -12,16 +12,18 @@ pub(super) struct Writer {
     width: f64,
     height: f64,
     counter: u64,
+    id_prefix: String,
 }
 
 impl Writer {
-    pub(super) fn new(width: f64, height: f64) -> Self {
+    pub(super) fn new_with_prefix(width: f64, height: f64, id_prefix: &str) -> Self {
         Self {
             body: String::new(),
             defs: String::new(),
             width,
             height,
             counter: 0,
+            id_prefix: id_prefix.to_owned(),
         }
     }
 
@@ -33,7 +35,7 @@ impl Writer {
     }
 
     pub(super) fn id(&mut self, prefix: &str) -> String {
-        let id = format!("{prefix}{}", self.counter);
+        let id = format!("{}{prefix}{}", self.id_prefix, self.counter);
         self.counter += 1;
         id
     }
@@ -107,7 +109,7 @@ impl Writer {
         fonts: &dyn FontProvider,
         assets: &dyn AssetProvider,
     ) -> Result<Option<super::assets::SvgCapture<'a>>, RenderError> {
-        let mut writer = Self::new(self.width, self.height);
+        let mut writer = Self::new_with_prefix(self.width, self.height, &self.id_prefix);
         if matches!(
             command,
             SceneCommand::DrawImage { .. } | SceneCommand::DrawSvgAsset { .. }
@@ -419,6 +421,37 @@ impl Writer {
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
             | SceneCommand::EndMask => super::effects::check(command),
+            SceneCommand::BeginNode { id, motion_key } => {
+                let escaped_id = escape_xml_attr(id);
+                if let Some(key) = motion_key {
+                    let escaped_key = escape_xml_attr(key);
+                    self.body.push_str(&format!(
+                        "<g data-zen-id=\"{escaped_id}\" data-zen-motion-key=\"{escaped_key}\">"
+                    ));
+                } else {
+                    self.body
+                        .push_str(&format!("<g data-zen-id=\"{escaped_id}\">"));
+                }
+                Ok(())
+            }
+            SceneCommand::EndNode => {
+                self.body.push_str("</g>");
+                Ok(())
+            }
         }
     }
+}
+
+fn escape_xml_attr(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }

@@ -9,6 +9,7 @@ mod backend;
 mod compose;
 mod error;
 mod glyph_bitmap;
+mod html;
 mod intrinsic;
 mod pdf;
 mod raster_capture;
@@ -23,6 +24,7 @@ mod tiny_skia;
 pub use backend::{RasterBackend, RasterImage};
 pub use compose::composite_over;
 pub use error::RenderError;
+pub use html::{HtmlDeckOptions, HtmlSlide, render_html_deck};
 pub use intrinsic::{asset_intrinsic_size, asset_intrinsic_sizes};
 pub use pdf::{
     PdfExportOptions, PdfOptions, PdfOutput, PdfRasterizationReason, PdfRasterizedRegion,
@@ -39,6 +41,6 @@ pub use render::{
 };
 pub use svg::{
     SvgOptions, SvgOutput, SvgRasterizationReason, SvgRasterizedRegion, render_svg,
-    render_svg_with, render_svg_with_options,
+    render_svg_with, render_svg_with_options, render_svg_with_prefix,
 };
 pub use tiny_skia::TinySkiaBackend;

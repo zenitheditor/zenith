@@ -6,7 +6,8 @@ use std::path::Path;
 
 use zenith_core::{BytesAssetProvider, BytesFontProvider, Diagnostic, Document};
 use zenith_scene::{
-    CompileResult, CompiledBox, DocumentPrep, PageCompiler, Scene, append_construction_overlay,
+    CompileOptions, CompileResult, CompiledBox, DocumentPrep, PageCompiler, Scene,
+    append_construction_overlay,
 };
 
 use super::options::RenderOptions;
@@ -44,6 +45,22 @@ pub(crate) fn compile_local_for_render(
     with_overlay(
         doc,
         compiler.compile_page_local(page_index),
+        page_index,
+        opts,
+    )
+}
+
+/// [`compile_local_for_render`] with explicit [`CompileOptions`].
+pub(crate) fn compile_local_for_render_with_options(
+    doc: &Document,
+    compiler: &PageCompiler<'_, BytesFontProvider>,
+    page_index: usize,
+    opts: RenderOptions<'_>,
+    compile_opts: CompileOptions,
+) -> CompileResult {
+    with_overlay(
+        doc,
+        compiler.compile_page_local_with_options(page_index, compile_opts),
         page_index,
         opts,
     )

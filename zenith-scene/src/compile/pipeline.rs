@@ -83,6 +83,16 @@ impl RenderCtx {
 
 // ── Public result type ────────────────────────────────────────────────────────
 
+/// Options controlling opt-in compilation output.
+///
+/// The default (`emit_node_groups: false`) is byte-identical to prior builds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CompileOptions {
+    /// Wrap each compiled node in `SceneCommand::BeginNode` / `EndNode` for
+    /// SVG `<g data-zen-id="…">` grouping and HTML presentation export.
+    pub emit_node_groups: bool,
+}
+
 /// The result of compiling a [`Document`] into a [`Scene`].
 #[derive(Debug, Clone)]
 pub struct CompileResult {

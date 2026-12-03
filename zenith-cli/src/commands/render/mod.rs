@@ -17,7 +17,7 @@ mod tests;
 pub use batch::{BatchExportOptions, BatchFormat, BatchLayout};
 pub(crate) use batch::{encode_batch_pdf, encode_batch_scene, load_batch_policy};
 pub use entry::{
-    load_data_context, to_contact_sheet, to_pdf_all_pages_with_dir,
+    load_data_context, to_contact_sheet, to_html_with_dir_options, to_pdf_all_pages_with_dir,
     to_pdf_all_pages_with_dir_options, to_pdf_with_dir, to_pdf_with_dir_options, to_png,
     to_png_all_pages, to_png_all_pages_options, to_png_spread, to_png_with_dir,
     to_png_with_dir_options, to_scene_json, to_scene_json_with_options, to_svg_all_pages_with_dir,

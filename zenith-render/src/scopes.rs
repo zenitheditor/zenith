@@ -53,7 +53,9 @@ fn action(command: &SceneCommand) -> Action {
         | SceneCommand::StrokePath { .. }
         | SceneCommand::DrawImage { .. }
         | SceneCommand::DrawSvgAsset { .. }
-        | SceneCommand::DrawGlyphRun { .. } => Action::Draw,
+        | SceneCommand::DrawGlyphRun { .. }
+        | SceneCommand::BeginNode { .. }
+        | SceneCommand::EndNode => Action::Draw,
     }
 }
 

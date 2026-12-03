@@ -395,6 +395,18 @@ pub enum SceneCommand {
     /// Close the active mask capture: composite the captured ink through the
     /// mask coverage onto the current target.
     EndMask,
+    // ── Semantic node grouping (opt-in) ───────────────────────────────────
+    /// Open a semantic node group. Emitted only when
+    /// `CompileOptions::emit_node_groups` is `true`, strictly outside
+    /// node-level effect scopes. Ignored by raster and PDF backends; the SVG
+    /// backend wraps the enclosed commands in `<g data-zen-id="…">`.
+    BeginNode {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        motion_key: Option<String>,
+    },
+    /// Close the most recent [`SceneCommand::BeginNode`].
+    EndNode,
 }
 
 /// Serde skip predicate for `DrawGlyphRun::selectable`: omit the default `true`.

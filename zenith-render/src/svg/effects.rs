@@ -63,7 +63,9 @@ pub(super) fn check(command: &SceneCommand) -> Result<(), RenderError> {
         | SceneCommand::EndShadow
         | SceneCommand::EndBlur
         | SceneCommand::EndFilter
-        | SceneCommand::EndMask => {}
+        | SceneCommand::EndMask
+        | SceneCommand::BeginNode { .. }
+        | SceneCommand::EndNode => {}
     }
     Ok(())
 }

@@ -54,7 +54,21 @@ pub(in crate::compile) fn compile_node(
     // The rank is taken before the children compile: a parent ranks below
     // them.
     let rank = cx.boxes.map(|recorder| recorder.begin(stream, start));
+    let node_id = if cx.emit_node_groups {
+        node.id().filter(|id| !id.is_empty())
+    } else {
+        None
+    };
+    if let Some(id) = node_id {
+        commands.push(SceneCommand::BeginNode {
+            id: id.to_owned(),
+            motion_key: None,
+        });
+    }
     let content_h = compile_kind(node, cx, commands, diagnostics, connector_strokes, ctx);
+    if node_id.is_some() {
+        commands.push(SceneCommand::EndNode);
+    }
     if let (Some(recorder), Some(rank)) = (cx.boxes, rank) {
         recorder.record(Compiled {
             node,
@@ -96,6 +110,7 @@ fn compile_kind(
         image_sizes,
         boxes,
         backdrop,
+        emit_node_groups: _,
     } = cx;
 
     match node {

@@ -24,13 +24,14 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     if args.scene.is_none()
         && args.png.is_none()
         && args.svg.is_none()
+        && args.html.is_none()
         && args.all_pages_svg.is_none()
         && args.pdf.is_none()
         && args.all_pages.is_none()
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
+            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
         )
         .emit(json);
     }
@@ -125,10 +126,11 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     if args.raster_scale.is_some()
         && args.pdf.is_none()
         && args.svg.is_none()
+        && args.html.is_none()
         && args.all_pages_svg.is_none()
     {
         return CliError::usage(
-            "error: --raster-scale requires --pdf <OUT>, --svg <OUT>, or --all-pages-svg <DIR>",
+            "error: --raster-scale requires --pdf <OUT>, --svg <OUT>, --html <OUT>, or --all-pages-svg <DIR>",
         )
         .emit(json);
     }
@@ -375,6 +377,21 @@ impl RenderRun<'_> {
             )?;
         }
         self.render_svg_outputs()?;
+        if let Some(html_out) = &args.html {
+            let artifact = commands::render::to_html_with_dir_options(
+                self.src,
+                dir,
+                args.page,
+                self.entry_options(),
+            )?;
+            self.write(
+                html_out,
+                artifact.html,
+                artifact.diagnostics,
+                &artifact.import_files,
+                "HTML",
+            )?;
+        }
         if let Some(out_dir) = &args.all_pages {
             self.render_pages(out_dir)?;
         }

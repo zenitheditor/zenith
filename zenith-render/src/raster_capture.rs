@@ -89,7 +89,9 @@ pub(crate) fn check_transforms(
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => None,
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         };
         if let Some(matrix) = matrix {
             let composed = current.pre_concat(matrix);

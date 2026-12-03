@@ -290,7 +290,9 @@ fn prefix_imported_command_refs(commands: &mut [SceneCommand], prefixes: Importe
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => {}
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {}
         }
     }
 }

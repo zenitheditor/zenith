@@ -114,7 +114,9 @@ pub(in crate::tiny_skia) fn draw_command(
         | SceneCommand::BeginFilter { .. }
         | SceneCommand::EndFilter
         | SceneCommand::BeginMask { .. }
-        | SceneCommand::EndMask => {}
+        | SceneCommand::EndMask
+        | SceneCommand::BeginNode { .. }
+        | SceneCommand::EndNode => {}
     }
 }
 

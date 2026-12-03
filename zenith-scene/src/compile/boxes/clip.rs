@@ -142,7 +142,9 @@ impl Tracker {
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => {
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {
                 self.stack.step(cmd, false);
                 return;
             }
@@ -213,7 +215,9 @@ impl Open {
                 | SceneCommand::BeginFilter { .. }
                 | SceneCommand::EndFilter
                 | SceneCommand::BeginMask { .. }
-                | SceneCommand::EndMask => {
+                | SceneCommand::EndMask
+                | SceneCommand::BeginNode { .. }
+                | SceneCommand::EndNode => {
                     stack.step(cmd, false);
                     None
                 }

@@ -72,4 +72,7 @@ pub(in crate::compile) struct NodeCtx<'a> {
     /// The solid colour the node draws over (see [`super::backdrop`]): the
     /// page background, replaced by each enclosing frame or table fill.
     pub(in crate::compile) backdrop: Color,
+    /// When `true`, `compile_node` wraps each compiled node in
+    /// [`crate::SceneCommand::BeginNode`] / [`crate::SceneCommand::EndNode`].
+    pub(in crate::compile) emit_node_groups: bool,
 }

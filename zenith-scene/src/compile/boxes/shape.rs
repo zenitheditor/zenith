@@ -476,7 +476,9 @@ pub(super) fn hit_shape(own: &[SceneCommand], base: Affine2) -> Option<HitShape>
             | SceneCommand::BeginFilter { .. }
             | SceneCommand::EndFilter
             | SceneCommand::BeginMask { .. }
-            | SceneCommand::EndMask => {}
+            | SceneCommand::EndMask
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => {}
         }
     }
     (!(shape.fills.is_empty() && shape.strokes.is_empty())).then_some(shape)

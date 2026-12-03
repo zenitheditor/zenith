@@ -84,7 +84,9 @@ pub(super) fn effect_pad(scene: &Scene, scale: f64) -> u32 {
             | SceneCommand::StrokePath { .. }
             | SceneCommand::DrawImage { .. }
             | SceneCommand::DrawSvgAsset { .. }
-            | SceneCommand::DrawGlyphRun { .. } => None,
+            | SceneCommand::DrawGlyphRun { .. }
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode => None,
         };
         if let Some(r) = opened {
             open.push(r);

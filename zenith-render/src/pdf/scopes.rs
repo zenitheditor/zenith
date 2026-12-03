@@ -155,6 +155,8 @@ fn is_draw(command: &SceneCommand) -> bool {
             | SceneCommand::DrawImage { .. }
             | SceneCommand::DrawSvgAsset { .. }
             | SceneCommand::DrawGlyphRun { .. }
+            | SceneCommand::BeginNode { .. }
+            | SceneCommand::EndNode
     )
 }
 
@@ -211,7 +213,9 @@ fn command_reason(
         | SceneCommand::EndShadow
         | SceneCommand::EndBlur
         | SceneCommand::EndFilter
-        | SceneCommand::EndMask => None,
+        | SceneCommand::EndMask
+        | SceneCommand::BeginNode { .. }
+        | SceneCommand::EndNode => None,
     }
 }
 

@@ -719,5 +719,7 @@ pub(in crate::pdf) fn emit_command(
         SceneCommand::EndFilter => {}
         SceneCommand::BeginMask { .. } => {}
         SceneCommand::EndMask => {}
+        SceneCommand::BeginNode { .. } => {}
+        SceneCommand::EndNode => {}
     }
 }
