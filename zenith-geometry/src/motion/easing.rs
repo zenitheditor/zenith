@@ -126,47 +126,63 @@ pub fn eval_spring_state(params: SpringParams, t_sec: f64) -> Result<SpringState
         });
     }
 
-    let omega0 = (params.stiffness / params.mass).sqrt();
-    let zeta = params.damping / (2.0 * (params.stiffness * params.mass).sqrt());
+    let sqrt_k = params.stiffness.sqrt();
+    let sqrt_m = params.mass.sqrt();
+    let omega0 = sqrt_k / sqrt_m;
+    let zeta = params.damping / (2.0 * sqrt_k * sqrt_m);
     let y0 = -1.0;
     let v0 = params.velocity;
     let b = v0 + zeta * omega0 * y0;
     let dv_coeff = zeta * omega0 * v0 + omega0 * omega0 * y0;
 
     let (y, dy) = if zeta < 1.0 {
-        let omega_d = omega0 * (1.0 - zeta * zeta).sqrt();
-        let u = omega_d * t_sec;
-        let decay = math::exp(-zeta * omega0 * t_sec);
-        let c = math::cos(u);
-        let t_sinc = t_sec * sinc(u);
-        let y = decay * (y0 * c + b * t_sinc);
-        let dy = decay * (v0 * c - dv_coeff * t_sinc);
-        (y, dy)
+        if zeta * omega0 * t_sec > 750.0 {
+            (0.0, 0.0)
+        } else {
+            let omega_d = omega0 * ((1.0 - zeta) * (1.0 + zeta)).sqrt();
+            let u = omega_d * t_sec;
+            let decay = math::exp(-zeta * omega0 * t_sec);
+            let c = math::cos(u);
+            let t_sinc = t_sec * sinc(u);
+            let y = decay * (y0 * c + b * t_sinc);
+            let dy = decay * (v0 * c - dv_coeff * t_sinc);
+            (y, dy)
+        }
     } else if zeta > 1.0 {
-        let s = (zeta * zeta - 1.0).sqrt();
+        let s = ((zeta - 1.0) * (zeta + 1.0)).sqrt();
         let omega_h = omega0 * s;
         let u = omega_h * t_sec;
         if u < 1e-3 {
-            let u2 = u * u;
-            let cosh_u = 1.0 + u2 * 0.5 + (u2 * u2) / 24.0;
-            let sinhc_u = 1.0 + u2 / 6.0 + (u2 * u2) / 120.0;
-            let decay = math::exp(-zeta * omega0 * t_sec);
-            let y = decay * (y0 * cosh_u + b * t_sec * sinhc_u);
-            let dy = decay * (v0 * cosh_u - dv_coeff * t_sec * sinhc_u);
-            (y, dy)
+            if zeta * omega0 * t_sec > 750.0 {
+                (0.0, 0.0)
+            } else {
+                let u2 = u * u;
+                let cosh_u = 1.0 + u2 * 0.5 + (u2 * u2) / 24.0;
+                let sinhc_u = 1.0 + u2 / 6.0 + (u2 * u2) / 120.0;
+                let decay = math::exp(-zeta * omega0 * t_sec);
+                let y = decay * (y0 * cosh_u + b * t_sec * sinhc_u);
+                let dy = decay * (v0 * cosh_u - dv_coeff * t_sec * sinhc_u);
+                (y, dy)
+            }
         } else {
             // Both roots are strictly negative; compute r2 via rationalized form
             // to avoid catastrophic cancellation when zeta >> 1.
             let r1 = -omega0 * (zeta + s);
             let r2 = -omega0 / (zeta + s);
-            let e1 = math::exp(r1 * t_sec);
-            let e2 = math::exp(r2 * t_sec);
-            let decay_cosh = 0.5 * (e1 + e2);
-            let decay_t_sinhc = 0.5 * (e2 - e1) / omega_h;
-            let y = y0 * decay_cosh + b * decay_t_sinhc;
-            let dy = v0 * decay_cosh - dv_coeff * decay_t_sinhc;
-            (y, dy)
+            if r2 * t_sec < -750.0 {
+                (0.0, 0.0)
+            } else {
+                let e1 = math::exp(r1 * t_sec);
+                let e2 = math::exp(r2 * t_sec);
+                let decay_cosh = 0.5 * (e1 + e2);
+                let decay_t_sinhc = 0.5 * (e2 - e1) / omega_h;
+                let y = y0 * decay_cosh + b * decay_t_sinhc;
+                let dy = v0 * decay_cosh - dv_coeff * decay_t_sinhc;
+                (y, dy)
+            }
         }
+    } else if omega0 * t_sec > 750.0 {
+        (0.0, 0.0)
     } else {
         let decay = math::exp(-omega0 * t_sec);
         let y = decay * (y0 + b * t_sec);
@@ -185,72 +201,59 @@ pub fn eval_spring(params: SpringParams, t_sec: f64) -> Result<f64, MotionError>
     Ok(eval_spring_state(params, t_sec)?.position)
 }
 
-/// Compute the settling time `t_settle` after which `|x(t) - 1| < epsilon` and
-/// `|x'(t)| / omega_0 < epsilon` remain satisfied for all `t >= t_settle`.
+/// Compute the settling time `t_settle` using the strictly monotone Lyapunov
+/// energy invariant `E(t) = (x(t) - 1)^2 + (x'(t) / omega_0)^2 < epsilon^2`.
+///
+/// Since `dE/dt = -4 * zeta * omega_0 * (x'/omega_0)^2 <= 0` for all `zeta > 0`,
+/// `E(t) < epsilon^2` is strictly monotone in `t`, guarantees both
+/// `|x(t') - 1| < epsilon` and `|x'(t')| / omega_0 < epsilon` for all
+/// `t' >= t_settle`, and converges in `O(1)` 60-step bisection without hanging
+/// on lightly damped springs.
 pub fn spring_settling_time(params: SpringParams, epsilon: f64) -> Result<f64, MotionError> {
     params.validate()?;
     if !epsilon.is_finite() || epsilon <= 0.0 {
         return Err(MotionError::InvalidTolerance);
     }
 
-    let omega0 = (params.stiffness / params.mass).sqrt();
-    let zeta = params.damping / (2.0 * (params.stiffness * params.mass).sqrt());
+    let sqrt_k = params.stiffness.sqrt();
+    let sqrt_m = params.mass.sqrt();
+    let omega0 = sqrt_k / sqrt_m;
+    let zeta = params.damping / (2.0 * sqrt_k * sqrt_m);
+    let eps2 = epsilon * epsilon;
 
     let is_settled = |t: f64| -> Result<bool, MotionError> {
         let st = eval_spring_state(params, t)?;
-        Ok((st.position - 1.0).abs() < epsilon && (st.velocity.abs() / omega0) < epsilon)
+        let y = st.position - 1.0;
+        let w = st.velocity / omega0;
+        Ok(y * y + w * w < eps2)
     };
 
-    // Slowest exponential decay rate governing long-term envelope.
+    if is_settled(0.0)? {
+        return Ok(0.0);
+    }
+
     let slow_rate = if zeta <= 1.0 {
         zeta * omega0
     } else {
-        omega0 / (zeta + (zeta * zeta - 1.0).sqrt())
+        omega0 / (zeta + ((zeta - 1.0) * (zeta + 1.0)).sqrt())
     };
 
     let vel_term = math::ln(1.0 + params.velocity.abs() / omega0);
-    let mut t_hi = (math::ln(4.0 / epsilon) + vel_term + 4.0) / slow_rate;
-    if t_hi < 1e-3 {
-        t_hi = 1e-3;
-    }
+    let mut t_hi = ((math::ln(4.0 / epsilon) + vel_term + 4.0) / slow_rate).max(1e-3);
 
-    // Guarantee the upper bound is strictly inside the settled envelope.
-    for _ in 0..32 {
+    for _ in 0..64 {
         if is_settled(t_hi)? {
             break;
         }
         t_hi *= 2.0;
-    }
-
-    // Scan backward from t_hi with a step fine enough not to skip an underdamped lobe.
-    let step = if zeta < 1.0 {
-        let omega_d = omega0 * (1.0 - zeta * zeta).sqrt();
-        let quarter_period = std::f64::consts::FRAC_PI_2 / omega_d;
-        (t_hi / 128.0).min(quarter_period * 0.25).max(1e-6)
-    } else {
-        (t_hi / 128.0).max(1e-6)
-    };
-
-    let mut settled_hi = t_hi;
-    let mut unsettled_lo = 0.0;
-    let mut probe = t_hi - step;
-    while probe > 0.0 {
-        if is_settled(probe)? {
-            settled_hi = probe;
-            probe -= step;
-        } else {
-            unsettled_lo = probe;
-            break;
+        if !t_hi.is_finite() {
+            return Err(MotionError::InvalidSpringParams);
         }
     }
 
-    if unsettled_lo == 0.0 && is_settled(0.0)? {
-        return Ok(0.0);
-    }
-
-    let mut lo = unsettled_lo;
-    let mut hi = settled_hi;
-    for _ in 0..48 {
+    let mut lo = 0.0;
+    let mut hi = t_hi;
+    for _ in 0..60 {
         let mid = 0.5 * (lo + hi);
         if is_settled(mid)? {
             hi = mid;
@@ -326,7 +329,8 @@ fn solve_cubic_x(x1: f64, x2: f64, target_x: f64) -> f64 {
 
     for _ in 0..8 {
         let x = eval_cubic_1d(x1, x2, u) - target_x;
-        if x.abs() < 1e-11 {
+        let dx = eval_cubic_1d_deriv(x1, x2, u);
+        if x.abs() <= 1e-14 && x.abs() <= 1e-12 * dx.abs() {
             return u;
         }
         if x < 0.0 {
@@ -334,7 +338,6 @@ fn solve_cubic_x(x1: f64, x2: f64, target_x: f64) -> f64 {
         } else {
             hi = u;
         }
-        let dx = eval_cubic_1d_deriv(x1, x2, u);
         if dx.abs() < 1e-9 {
             break;
         }
@@ -346,11 +349,11 @@ fn solve_cubic_x(x1: f64, x2: f64, target_x: f64) -> f64 {
         }
     }
 
-    for _ in 0..52 {
-        let x = eval_cubic_1d(x1, x2, u) - target_x;
-        if x.abs() < 1e-11 || (hi - lo) < 1e-12 {
-            return u;
+    for _ in 0..56 {
+        if (hi - lo) < 1e-12 {
+            return 0.5 * (lo + hi);
         }
+        let x = eval_cubic_1d(x1, x2, u) - target_x;
         if x < 0.0 {
             lo = u;
         } else {
@@ -380,11 +383,15 @@ pub fn bake_css_linear(
         return Err(MotionError::InvalidMaxPoints);
     }
 
-    let seed_segments = 8usize.min(max_points - 1);
+    let seed_segments = 16usize.min(max_points - 1);
     let mut points = Vec::with_capacity(max_points.min(128));
     for i in 0..=seed_segments {
         let t = i as f64 / seed_segments as f64;
-        points.push((t, eval(t)));
+        let v = eval(t);
+        if !v.is_finite() {
+            return Err(MotionError::InvalidTime);
+        }
+        points.push((t, v));
     }
 
     while points.len() < max_points {
@@ -400,6 +407,9 @@ pub fn bake_css_linear(
             for frac in [0.25, 0.5, 0.75] {
                 let tm = t0 + (t1 - t0) * frac;
                 let vm = eval(tm);
+                if !vm.is_finite() {
+                    return Err(MotionError::InvalidTime);
+                }
                 let interp = v0 + (v1 - v0) * frac;
                 let err = (vm - interp).abs();
                 if err > worst_err {

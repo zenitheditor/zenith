@@ -100,7 +100,8 @@ pub struct ExportMorphContour {
     pub centroid_from: [f32; 2],
     pub centroid_to: [f32; 2],
     pub rotation_rad: f32,
-    pub scale_ratio: f32,
+    pub scale_from: f32,
+    pub scale_to: f32,
     pub from_local: Vec<f32>,
     pub to_local_aligned: Vec<f32>,
 }
@@ -112,7 +113,8 @@ impl From<MorphContourBuffer> for ExportMorphContour {
             centroid_from: b.centroid_from,
             centroid_to: b.centroid_to,
             rotation_rad: b.rotation_rad,
-            scale_ratio: b.scale_ratio,
+            scale_from: b.scale_from,
+            scale_to: b.scale_to,
             from_local: b.from_local,
             to_local_aligned: b.to_local_aligned,
         }

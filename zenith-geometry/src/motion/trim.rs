@@ -26,7 +26,6 @@ const GL5_WEIGHTS: [f64; 5] = [
     0.236_926_885_056_189_1,
 ];
 
-const ARC_LEN_TOL: f64 = 1.0e-8;
 const MAX_SUBDIV_DEPTH: u8 = 14;
 const ZERO_LEN_EPS: f64 = 1.0e-12;
 
@@ -39,11 +38,12 @@ pub struct MotionPathSample {
 }
 
 /// Exact arc length of a [`CubicBezier`] using adaptive de Casteljau
-/// subdivision and 5-point Gauss-Legendre quadrature.
+/// subdivision and 5-point Gauss-Legendre quadrature with scale-relative tolerance.
 #[must_use]
 pub fn cubic_arc_length(curve: CubicBezier) -> f64 {
     let whole = gl5_arc_length(curve);
-    adaptive_cubic_arc_length(curve, whole, ARC_LEN_TOL, MAX_SUBDIV_DEPTH)
+    let tol = (whole * 1.0e-9).max(1.0e-12);
+    adaptive_cubic_arc_length(curve, whole, tol, MAX_SUBDIV_DEPTH)
 }
 
 /// Exact arc length of a single [`PathSegment`].
@@ -125,7 +125,7 @@ pub(crate) fn cubic_t_at_arc_length(curve: CubicBezier, target_s: f64, total_s: 
         let (left, _) = split_cubic_unchecked(curve, t);
         let len = cubic_arc_length(left);
         let err = len - target_s;
-        if err.abs() <= 1.0e-7 * total_s.max(1.0) {
+        if err.abs() <= (1.0e-7 * total_s).max(1.0e-12) {
             return t;
         }
         if err < 0.0 {
@@ -157,6 +157,9 @@ pub(crate) fn cubic_t_at_arc_length(curve: CubicBezier, target_s: f64, total_s: 
 ///
 /// Zero-length segments are safely skipped without producing `NaN`.
 pub fn trim_path(path: &PathGeometry, start: f64, end: f64) -> Result<PathGeometry, GeometryError> {
+    if !start.is_finite() || !end.is_finite() {
+        return Err(GeometryError::NonFinitePoint);
+    }
     let start = start.clamp(0.0, 1.0);
     let end = end.clamp(0.0, 1.0);
     if end <= start + ZERO_LEN_EPS {
@@ -221,6 +224,9 @@ pub fn sample_motion_path(
     path: &PathGeometry,
     s: f64,
 ) -> Result<Option<MotionPathSample>, GeometryError> {
+    if !s.is_finite() {
+        return Err(GeometryError::NonFinitePoint);
+    }
     let segments = path.segments()?;
     if segments.is_empty() {
         return Ok(None);
@@ -271,18 +277,15 @@ pub fn sample_motion_path(
             let pt = curve.evaluate(t);
             let mut d = curve.derivative(t);
             if math::hypot(d.x, d.y) <= ZERO_LEN_EPS {
-                // Degenerate endpoint handle or cusp: sample a tiny interior nudge.
-                let t_probe = if t < 0.5 {
-                    (t + 1.0e-4).min(1.0)
+                // Exact L'Hopital higher-order derivatives at degenerate handles / cusps.
+                let d2 = cubic_second_derivative(curve, t);
+                let sign = if t >= 0.5 { -1.0 } else { 1.0 };
+                if math::hypot(d2.x, d2.y) > ZERO_LEN_EPS {
+                    d = Point2::new_unchecked(sign * d2.x, sign * d2.y);
                 } else {
-                    (t - 1.0e-4).max(0.0)
-                };
-                let p_probe = curve.evaluate(t_probe);
-                d = if t_probe >= t {
-                    Point2::new_unchecked(p_probe.x - pt.x, p_probe.y - pt.y)
-                } else {
-                    Point2::new_unchecked(pt.x - p_probe.x, pt.y - p_probe.y)
-                };
+                    let d3 = cubic_third_derivative(curve);
+                    d = d3;
+                }
             }
             (pt, d)
         }
@@ -300,6 +303,22 @@ pub fn sample_motion_path(
         tangent,
         angle_deg,
     }))
+}
+
+fn cubic_second_derivative(c: CubicBezier, t: f64) -> Point2 {
+    let omt = 1.0 - t;
+    let x =
+        6.0 * omt * (c.p2.x - 2.0 * c.p1.x + c.p0.x) + 6.0 * t * (c.p3.x - 2.0 * c.p2.x + c.p1.x);
+    let y =
+        6.0 * omt * (c.p2.y - 2.0 * c.p1.y + c.p0.y) + 6.0 * t * (c.p3.y - 2.0 * c.p2.y + c.p1.y);
+    Point2::new_unchecked(x, y)
+}
+
+fn cubic_third_derivative(c: CubicBezier) -> Point2 {
+    Point2::new_unchecked(
+        6.0 * (c.p3.x - 3.0 * c.p2.x + 3.0 * c.p1.x - c.p0.x),
+        6.0 * (c.p3.y - 3.0 * c.p2.y + 3.0 * c.p1.y - c.p0.y),
+    )
 }
 
 fn gl5_arc_length(curve: CubicBezier) -> f64 {

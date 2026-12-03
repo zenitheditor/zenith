@@ -221,7 +221,9 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
       const cx = c.centroid_from[0] + (c.centroid_to[0] - c.centroid_from[0]) * t;
       const cy = c.centroid_from[1] + (c.centroid_to[1] - c.centroid_from[1]) * t;
       const ang = c.rotation_rad * t;
-      const sc = Math.max(0, 1 + (c.scale_ratio - 1) * t);
+      const sf = c.scale_from !== undefined ? c.scale_from : 1;
+      const st = c.scale_to !== undefined ? c.scale_to : 1;
+      const sc = Math.max(0, sf + (st - sf) * t);
       const co = Math.cos(ang), si = Math.sin(ang);
       const a = c.from_local, b = c.to_local_aligned;
       const n = Math.floor(Math.min(a.length, b.length) / 8);

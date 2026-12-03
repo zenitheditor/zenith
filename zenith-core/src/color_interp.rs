@@ -146,14 +146,15 @@ pub fn lerp_color_oklab(a: Color, b: Color, t: f64) -> Color {
 
     let alpha_a = f64::from(a.a) / 255.0;
     let alpha_b = f64::from(b.a) / 255.0;
-    let alpha_out = (alpha_a + (alpha_b - alpha_a) * t).clamp(0.0, 1.0);
+    let alpha_raw = alpha_a + (alpha_b - alpha_a) * t;
+    let alpha_out = alpha_raw.clamp(0.0, 1.0);
     let out_a = (alpha_out * 255.0).round().clamp(0.0, 255.0) as u8;
 
     let lab_out = if a.a == 0 {
         srgb_to_oklab(b.r, b.g, b.b)
     } else if b.a == 0 {
         srgb_to_oklab(a.r, a.g, a.b)
-    } else if alpha_out <= 1e-6 {
+    } else if alpha_raw <= 1e-6 {
         let la = srgb_to_oklab(a.r, a.g, a.b);
         let lb = srgb_to_oklab(b.r, b.g, b.b);
         Oklab {
@@ -168,9 +169,9 @@ pub fn lerp_color_oklab(a: Color, b: Color, t: f64) -> Color {
         let pa = la.a * alpha_a + (lb.a * alpha_b - la.a * alpha_a) * t;
         let pb = la.b * alpha_a + (lb.b * alpha_b - la.b * alpha_a) * t;
         Oklab {
-            l: pl / alpha_out,
-            a: pa / alpha_out,
-            b: pb / alpha_out,
+            l: pl / alpha_raw,
+            a: pa / alpha_raw,
+            b: pb / alpha_raw,
         }
     };
 
@@ -214,65 +215,103 @@ pub fn solid_as_gradient(color: Color, angle_deg: f64) -> GradientPaint {
     }
 }
 
-/// Sample a gradient's stop list at `offset` in `[0.0, 1.0]` using premultiplied Oklab.
-fn sample_gradient_stops(stops: &[GradientStop], offset: f64) -> Color {
+/// Sample a sorted gradient stop list at `offset` in `[0.0, 1.0]` using
+/// premultiplied Oklab. When `prefer_left` is `true`, duplicate hard-stop
+/// offsets return the left-hand limit; otherwise they return the right-hand limit.
+fn sample_gradient_stops(stops: &[GradientStop], offset: f64, prefer_left: bool) -> Color {
     let Some(first) = stops.first() else {
         return Color::srgb(0, 0, 0, 0);
     };
-    if offset <= first.offset {
+    if offset < first.offset {
         return first.color;
     }
-    for pair in stops.windows(2) {
-        let [s0, s1] = pair else {
-            continue;
-        };
-        if offset <= s1.offset {
-            let span = s1.offset - s0.offset;
-            if span <= 1e-12 {
-                return s1.color;
+    if prefer_left {
+        for pair in stops.windows(2) {
+            let [s0, s1] = pair else {
+                continue;
+            };
+            if (offset - s0.offset).abs() <= 1e-12 {
+                return s0.color;
             }
-            let local_t = (offset - s0.offset) / span;
-            return lerp_color_oklab(s0.color, s1.color, local_t);
+            if offset < s1.offset {
+                let span = s1.offset - s0.offset;
+                if span <= 1e-12 {
+                    return s0.color;
+                }
+                return lerp_color_oklab(s0.color, s1.color, (offset - s0.offset) / span);
+            }
+        }
+    } else {
+        for pair in stops.windows(2) {
+            let [s0, s1] = pair else {
+                continue;
+            };
+            if offset <= s1.offset {
+                let span = s1.offset - s0.offset;
+                if span <= 1e-12 {
+                    return s1.color;
+                }
+                return lerp_color_oklab(s0.color, s1.color, (offset - s0.offset) / span);
+            }
         }
     }
     stops.last().map_or(first.color, |last| last.color)
 }
 
 /// Interpolate two [`GradientPaint`] values by normalizing stop offsets to their
-/// sorted union, interpolating each stop in premultiplied Oklab, and wrapping
-/// `angle_deg` along the shortest angular arc.
+/// sorted union (preserving hard stops), interpolating each stop in premultiplied
+/// Oklab, and wrapping `angle_deg` along the shortest angular arc.
 #[must_use]
 pub fn lerp_gradient_oklab(a: &GradientPaint, b: &GradientPaint, t: f64) -> GradientPaint {
     let t = if t.is_finite() { t } else { 0.0 };
 
+    let a_ang = if a.angle_deg.is_finite() {
+        a.angle_deg
+    } else {
+        0.0
+    };
+    let b_ang = if b.angle_deg.is_finite() {
+        b.angle_deg
+    } else {
+        0.0
+    };
     // Shortest-arc angle interpolation in [-180, 180].
-    let delta = (b.angle_deg - a.angle_deg + 180.0).rem_euclid(360.0) - 180.0;
-    let angle_deg = (a.angle_deg + delta * t).rem_euclid(360.0);
+    let delta = (b_ang - a_ang + 180.0).rem_euclid(360.0) - 180.0;
+    let angle_deg = (a_ang + delta * t).rem_euclid(360.0);
 
-    let mut offsets = Vec::with_capacity(a.stops.len() + b.stops.len());
-    for stop in &a.stops {
-        offsets.push(stop.offset.clamp(0.0, 1.0));
-    }
-    for stop in &b.stops {
-        offsets.push(stop.offset.clamp(0.0, 1.0));
-    }
-    offsets.sort_by(f64::total_cmp);
+    let mut a_sorted: Vec<GradientStop> = a.stops.clone();
+    a_sorted.sort_by(|x, y| x.offset.total_cmp(&y.offset));
+    let mut b_sorted: Vec<GradientStop> = b.stops.clone();
+    b_sorted.sort_by(|x, y| x.offset.total_cmp(&y.offset));
 
-    let mut unique_offsets: Vec<f64> = Vec::with_capacity(offsets.len());
-    for off in offsets {
-        if unique_offsets
+    let mut raw_offsets: Vec<(f64, bool)> = Vec::with_capacity(a_sorted.len() + b_sorted.len());
+    for list in [&a_sorted, &b_sorted] {
+        for (idx, stop) in list.iter().enumerate() {
+            let off = stop.offset.clamp(0.0, 1.0);
+            let is_hard_right = idx > 0
+                && list
+                    .get(idx - 1)
+                    .is_some_and(|prev| (prev.offset.clamp(0.0, 1.0) - off).abs() <= 1e-6);
+            raw_offsets.push((off, !is_hard_right));
+        }
+    }
+    raw_offsets.sort_by(|x, y| x.0.total_cmp(&y.0).then_with(|| y.1.cmp(&x.1)));
+
+    let mut sampled_offsets: Vec<(f64, bool)> = Vec::with_capacity(raw_offsets.len());
+    for item in raw_offsets {
+        if sampled_offsets
             .last()
-            .is_none_or(|prev| (off - prev).abs() > 1e-6)
+            .is_none_or(|prev| (item.0 - prev.0).abs() > 1e-6 || item.1 != prev.1)
         {
-            unique_offsets.push(off);
+            sampled_offsets.push(item);
         }
     }
 
-    let stops = unique_offsets
+    let stops = sampled_offsets
         .into_iter()
-        .map(|offset| {
-            let ca = sample_gradient_stops(&a.stops, offset);
-            let cb = sample_gradient_stops(&b.stops, offset);
+        .map(|(offset, prefer_left)| {
+            let ca = sample_gradient_stops(&a_sorted, offset, prefer_left);
+            let cb = sample_gradient_stops(&b_sorted, offset, prefer_left);
             GradientStop {
                 offset,
                 color: lerp_color_oklab(ca, cb, t),
@@ -296,7 +335,7 @@ pub fn lerp_gradient_oklab(a: &GradientPaint, b: &GradientPaint, t: f64) -> Grad
         radial,
         center_x: lerp_opt(a.center_x, b.center_x, 0.5),
         center_y: lerp_opt(a.center_y, b.center_y, 0.5),
-        radius_frac: lerp_opt(a.radius_frac, b.radius_frac, 1.0),
+        radius_frac: lerp_opt(a.radius_frac, b.radius_frac, 1.0).map(|r| r.max(0.0)),
     }
 }
 

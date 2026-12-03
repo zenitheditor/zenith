@@ -1,13 +1,17 @@
 //! Topology-aware vector morphing (`GeometryMorph`):
 //! - Partitions contours by [`FilledContourBoundaryRole`] (`Paint` vs `Hole`)
-//!   and `closed` flag before matching.
+//!   and `closed` flag before matching, with a scale-relative tolerance and
+//!   signed-area fallback for touching/self-intersecting font glyphs.
 //! - Matches open contours only with open contours (forward vs reversed, no
-//!   cyclic rotation).
-//! - Factors out optimal 2D Procrustes / Kabsch rigid rotation + scale +
-//!   centroid before interpolating local cubic residuals, eliminating the
-//!   classic 180-degree linear-interpolation area collapse.
-//! - Outputs deterministic `f32` control-point buffers for zero-dependency
-//!   HTML `rAF` playback.
+//!   cyclic rotation) using 2D Umeyama/Procrustes rigid decomposition.
+//! - Factors out optimal 2D Umeyama rigid rotation + scale + centroid before
+//!   interpolating local cubic residuals, eliminating 180-degree area collapse.
+//! - Uses `scale_from`/`scale_to` clamped to `>= 0` so collapsed contours never
+//!   re-expand inside-out on spring overshoot.
+//! - Zero unchecked indexing in library code.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 
 use crate::motion::trim::{cubic_arc_length, cubic_t_at_arc_length, split_cubic_unchecked};
 use crate::{
@@ -24,7 +28,8 @@ pub struct MorphContourPair {
     pub centroid_from: Point2,
     pub centroid_to: Point2,
     pub rotation_rad: f64,
-    pub scale_ratio: f64,
+    pub scale_from: f64,
+    pub scale_to: f64,
     pub from_local: Vec<CubicBezier>,
     pub to_local_aligned: Vec<CubicBezier>,
 }
@@ -42,7 +47,8 @@ pub struct MorphContourBuffer {
     pub centroid_from: [f32; 2],
     pub centroid_to: [f32; 2],
     pub rotation_rad: f32,
-    pub scale_ratio: f32,
+    pub scale_from: f32,
+    pub scale_to: f32,
     /// Flat `[p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, ...]` in `from_local`.
     pub from_local: Vec<f32>,
     /// Flat `[p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, ...]` in `to_local_aligned`.
@@ -66,8 +72,8 @@ struct ExtractedContour {
     radius: f64,
 }
 
-/// Compile a topology-preserving, Procrustes-decomposed [`MorphPlan`] between
-/// `from` and `to`.
+/// Compile a topology-preserving, Umeyama-Procrustes-decomposed [`MorphPlan`]
+/// between `from` and `to`.
 pub fn plan_geometry_morph(
     from: &CompoundPathGeometry,
     to: &CompoundPathGeometry,
@@ -97,8 +103,11 @@ pub fn plan_geometry_morph(
 }
 
 /// Evaluate a [`MorphPlan`] at normalized progress `t` (unclamped for spring
-/// overshoots, though `scale` is clamped to `>= 0.0`).
+/// overshoots; scale is clamped to `>= 0.0` so collapsed contours never invert).
 pub fn eval_morph_path(plan: &MorphPlan, t: f64) -> Result<CompoundPathGeometry, GeometryError> {
+    if !t.is_finite() {
+        return Err(GeometryError::NonFinitePoint);
+    }
     let mut contours = Vec::with_capacity(plan.pairs.len());
     for pair in &plan.pairs {
         let cubics = eval_pair_cubics(pair, t);
@@ -121,7 +130,8 @@ pub fn morph_plan_to_buffers(plan: &MorphPlan) -> Vec<MorphContourBuffer> {
             centroid_from: [pair.centroid_from.x as f32, pair.centroid_from.y as f32],
             centroid_to: [pair.centroid_to.x as f32, pair.centroid_to.y as f32],
             rotation_rad: pair.rotation_rad as f32,
-            scale_ratio: pair.scale_ratio as f32,
+            scale_from: pair.scale_from as f32,
+            scale_to: pair.scale_to as f32,
             from_local: flatten_cubics_f32(&pair.from_local),
             to_local_aligned: flatten_cubics_f32(&pair.to_local_aligned),
         })
@@ -129,8 +139,8 @@ pub fn morph_plan_to_buffers(plan: &MorphPlan) -> Vec<MorphContourBuffer> {
 }
 
 /// Solve exact minimum-cost rectangular assignment via the Hungarian
-/// (Kuhn-Munkres) algorithm. Returns `assignment[row] = Some(col)` for each
-/// matched row in `0..rows`.
+/// (Kuhn-Munkres) algorithm. Non-finite costs are safely clamped to a large
+/// finite penalty so the solver always terminates in `O(n^2 m)` time.
 #[must_use]
 pub fn hungarian_min_cost(cost: &[Vec<f64>]) -> Vec<Option<usize>> {
     let rows = cost.len();
@@ -139,6 +149,14 @@ pub fn hungarian_min_cost(cost: &[Vec<f64>]) -> Vec<Option<usize>> {
         return vec![None; rows];
     }
 
+    let max_finite = cost
+        .iter()
+        .flat_map(|r| r.iter())
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0_f64, |acc, v| acc.max(v.abs()));
+    let fallback_cost = (max_finite * 1024.0).max(1.0e9);
+
     let transposed = rows > cols;
     let (n, m) = if transposed {
         (cols, rows)
@@ -146,67 +164,93 @@ pub fn hungarian_min_cost(cost: &[Vec<f64>]) -> Vec<Option<usize>> {
         (rows, cols)
     };
 
-    // 1-indexed Kuhn-Munkres for n <= m.
     let mut u = vec![0.0_f64; n + 1];
     let mut v = vec![0.0_f64; m + 1];
     let mut p = vec![0_usize; m + 1];
     let mut way = vec![0_usize; m + 1];
 
     for i in 1..=n {
-        p[0] = i;
+        if let Some(slot) = p.get_mut(0) {
+            *slot = i;
+        }
         let mut j0 = 0_usize;
         let mut minv = vec![f64::INFINITY; m + 1];
         let mut used = vec![false; m + 1];
 
-        loop {
-            used[j0] = true;
-            let i0 = p[j0];
+        for _ in 0..=m {
+            if let Some(u_slot) = used.get_mut(j0) {
+                *u_slot = true;
+            }
+            let i0 = p.get(j0).copied().unwrap_or(0);
+            let u_i0 = u.get(i0).copied().unwrap_or(0.0);
             let mut delta = f64::INFINITY;
             let mut j1 = 0_usize;
 
             for j in 1..=m {
-                if used[j] {
+                if used.get(j).copied().unwrap_or(true) {
                     continue;
                 }
-                let raw = if transposed {
+                let raw_val = if transposed {
                     cost.get(j - 1)
-                        .and_then(|r| r.get(i0 - 1))
+                        .and_then(|r| r.get(i0.saturating_sub(1)))
                         .copied()
-                        .unwrap_or(0.0)
+                        .unwrap_or(fallback_cost)
                 } else {
-                    cost.get(i0 - 1)
+                    cost.get(i0.saturating_sub(1))
                         .and_then(|r| r.get(j - 1))
                         .copied()
-                        .unwrap_or(0.0)
+                        .unwrap_or(fallback_cost)
                 };
-                let cur = raw - u[i0] - v[j];
-                if cur < minv[j] {
-                    minv[j] = cur;
-                    way[j] = j0;
-                }
-                if minv[j] < delta {
-                    delta = minv[j];
-                    j1 = j;
+                let raw = if raw_val.is_finite() {
+                    raw_val
+                } else {
+                    fallback_cost
+                };
+                let v_j = v.get(j).copied().unwrap_or(0.0);
+                let cur = raw - u_i0 - v_j;
+                if let Some(mv) = minv.get_mut(j) {
+                    if cur < *mv {
+                        *mv = cur;
+                        if let Some(w) = way.get_mut(j) {
+                            *w = j0;
+                        }
+                    }
+                    if *mv < delta {
+                        delta = *mv;
+                        j1 = j;
+                    }
                 }
             }
 
+            if !delta.is_finite() || j1 == 0 {
+                break;
+            }
+
             for j in 0..=m {
-                if used[j] {
-                    u[p[j]] += delta;
-                    v[j] -= delta;
-                } else {
-                    minv[j] -= delta;
+                if used.get(j).copied().unwrap_or(false) {
+                    let pj = p.get(j).copied().unwrap_or(0);
+                    if let Some(u_slot) = u.get_mut(pj) {
+                        *u_slot += delta;
+                    }
+                    if let Some(v_slot) = v.get_mut(j) {
+                        *v_slot -= delta;
+                    }
+                } else if let Some(mv) = minv.get_mut(j) {
+                    *mv -= delta;
                 }
             }
             j0 = j1;
-            if p[j0] == 0 {
+            if p.get(j0).copied().unwrap_or(0) == 0 {
                 break;
             }
         }
 
-        loop {
-            let j1 = way[j0];
-            p[j0] = p[j1];
+        for _ in 0..=m {
+            let j1 = way.get(j0).copied().unwrap_or(0);
+            let prev_p = p.get(j1).copied().unwrap_or(0);
+            if let Some(p_slot) = p.get_mut(j0) {
+                *p_slot = prev_p;
+            }
             j0 = j1;
             if j0 == 0 {
                 break;
@@ -234,53 +278,84 @@ fn extract_contours(
     path: &CompoundPathGeometry,
     rule: CompoundFillRule,
 ) -> Result<Vec<ExtractedContour>, GeometryError> {
-    let mut closed_indices = Vec::new();
     let mut closed_geoms = Vec::new();
-    for (idx, contour) in path.contours().iter().enumerate() {
+    for contour in path.contours() {
         if contour.closed() && !contour.anchors().is_empty() {
-            closed_indices.push(idx);
             closed_geoms.push(contour.clone());
         }
     }
 
-    let roles: Vec<Option<FilledContourBoundaryRole>> = if closed_geoms.is_empty() {
-        Vec::new()
+    let tol = path.bounds()?.map_or(0.25, |b| {
+        let diag = math::hypot(b.max_x - b.min_x, b.max_y - b.min_y);
+        (diag * 1.0e-3).clamp(1.0e-5, 0.25)
+    });
+
+    let roles: Option<Vec<FilledContourBoundaryRole>> = if closed_geoms.is_empty() {
+        Some(Vec::new())
     } else {
         let closed_compound = CompoundPathGeometry::new(closed_geoms);
-        match classify_compound_path_fill_topology(&closed_compound, rule, 0.25) {
-            Ok(topo) => topo.contours.into_iter().map(|c| Some(c.role)).collect(),
-            Err(_) => vec![None; closed_indices.len()],
-        }
+        classify_compound_path_fill_topology(&closed_compound, rule, tol)
+            .ok()
+            .map(|topo| topo.contours.into_iter().map(|c| c.role).collect())
     };
 
-    let mut out = Vec::with_capacity(path.contour_count());
-    let mut closed_cursor = 0_usize;
+    // Precompute signed areas to support robust per-contour winding fallback
+    // when touching/self-intersecting font glyphs fail strict topology classification.
+    let mut raw_entries: Vec<(bool, Vec<CubicBezier>, Point2, f64, f64)> =
+        Vec::with_capacity(path.contour_count());
+    let mut dominant_area_sign = 0.0_f64;
+    let mut max_abs_area = 0.0_f64;
 
     for contour in path.contours() {
         let cubics = path_to_cubics(contour)?;
         if cubics.is_empty() {
-            if contour.closed() && !contour.anchors().is_empty() {
-                closed_cursor += 1;
-            }
             continue;
         }
         let (centroid, signed_area, radius) = contour_moments(&cubics, contour.closed());
-        let bucket = if !contour.closed() {
-            ContourBucket::Open
-        } else {
-            let role = roles.get(closed_cursor).copied().flatten();
-            closed_cursor += 1;
-            match role {
-                Some(FilledContourBoundaryRole::Hole) => ContourBucket::Hole,
-                Some(
-                    FilledContourBoundaryRole::Paint | FilledContourBoundaryRole::NoFillChange,
-                )
-                | None => ContourBucket::Paint,
+        if contour.closed() && signed_area.abs() > max_abs_area {
+            max_abs_area = signed_area.abs();
+            dominant_area_sign = if signed_area >= 0.0 { 1.0 } else { -1.0 };
+        }
+        raw_entries.push((contour.closed(), cubics, centroid, signed_area, radius));
+    }
+
+    let mut out = Vec::with_capacity(raw_entries.len());
+    let mut closed_cursor = 0_usize;
+
+    for (closed, cubics, centroid, signed_area, radius) in raw_entries {
+        if !closed {
+            out.push(ExtractedContour {
+                bucket: ContourBucket::Open,
+                closed: false,
+                cubics,
+                centroid,
+                signed_area,
+                radius,
+            });
+            continue;
+        }
+
+        let role = roles.as_ref().and_then(|r| r.get(closed_cursor).copied());
+        closed_cursor += 1;
+
+        let bucket = match role {
+            Some(FilledContourBoundaryRole::Paint) => ContourBucket::Paint,
+            Some(FilledContourBoundaryRole::Hole) => ContourBucket::Hole,
+            Some(FilledContourBoundaryRole::NoFillChange) => continue,
+            None => {
+                // Fallback for touching/self-intersecting glyphs: opposite winding
+                // relative to the largest outer contour is a Hole.
+                if dominant_area_sign != 0.0 && signed_area * dominant_area_sign < -EPS {
+                    ContourBucket::Hole
+                } else {
+                    ContourBucket::Paint
+                }
             }
         };
+
         out.push(ExtractedContour {
             bucket,
-            closed: contour.closed(),
+            closed: true,
             cubics,
             centroid,
             signed_area,
@@ -317,7 +392,9 @@ fn match_bucket(
         if let Some(j) = assignment.get(i).copied().flatten()
             && let Some(cb) = b.get(j)
         {
-            matched_b[j] = true;
+            if let Some(flag) = matched_b.get_mut(j) {
+                *flag = true;
+            }
             pairs.push(build_contour_pair(ca, cb));
         } else {
             let target_pt = nearest_centroid(ca.centroid, b).unwrap_or(ca.centroid);
@@ -326,7 +403,7 @@ fn match_bucket(
     }
 
     for (j, cb) in b.iter().enumerate() {
-        if !matched_b[j] {
+        if !matched_b.get(j).copied().unwrap_or(false) {
             let start_pt = nearest_centroid(cb.centroid, a).unwrap_or(cb.centroid);
             pairs.push(build_collapse_pair(cb, start_pt, false));
         }
@@ -350,22 +427,16 @@ fn build_collapse_pair(
     collapse_to_point: bool,
 ) -> MorphContourPair {
     let local = translate_cubics(&contour.cubics, -contour.centroid.x, -contour.centroid.y);
-    let zero_cubic = CubicBezier::new_unchecked(
-        Point2::new_unchecked(0.0, 0.0),
-        Point2::new_unchecked(0.0, 0.0),
-        Point2::new_unchecked(0.0, 0.0),
-        Point2::new_unchecked(0.0, 0.0),
-    );
-    let collapsed = vec![zero_cubic; local.len()];
     if collapse_to_point {
         MorphContourPair {
             closed: contour.closed,
             centroid_from: contour.centroid,
             centroid_to: point,
             rotation_rad: 0.0,
-            scale_ratio: 1.0,
-            from_local: local,
-            to_local_aligned: collapsed,
+            scale_from: 1.0,
+            scale_to: 0.0,
+            from_local: local.clone(),
+            to_local_aligned: local,
         }
     } else {
         MorphContourPair {
@@ -373,8 +444,9 @@ fn build_collapse_pair(
             centroid_from: point,
             centroid_to: contour.centroid,
             rotation_rad: 0.0,
-            scale_ratio: 1.0,
-            from_local: collapsed,
+            scale_from: 0.0,
+            scale_to: 1.0,
+            from_local: local.clone(),
             to_local_aligned: local,
         }
     }
@@ -386,21 +458,28 @@ fn build_contour_pair(a: &ExtractedContour, b: &ExtractedContour) -> MorphContou
     let mut to_norm = subdivide_to_count(&b.cubics, target_count);
 
     if !a.closed {
-        // Open contours: test forward vs reversed only (never cyclic rotation).
-        let to_rev = reverse_cubics(&to_norm);
-        let d_fwd = cubic_list_sq_dist(&from_norm, &to_norm);
-        let d_rev = cubic_list_sq_dist(&from_norm, &to_rev);
-        if d_rev < d_fwd {
-            to_norm = to_rev;
-        }
-        let from_local = translate_cubics(&from_norm, -a.centroid.x, -a.centroid.y);
-        let to_local_aligned = translate_cubics(&to_norm, -b.centroid.x, -b.centroid.y);
+        let ca = control_mean(&from_norm);
+        let cb = control_mean(&to_norm);
+        let from_local = translate_cubics(&from_norm, -ca.x, -ca.y);
+        let to_fwd = translate_cubics(&to_norm, -cb.x, -cb.y);
+        let to_rev = reverse_cubics(&to_fwd);
+
+        let (rot_f, scale_f, energy_f) = solve_procrustes_shifted(&from_local, &to_fwd, 0);
+        let (rot_r, scale_r, energy_r) = solve_procrustes_shifted(&from_local, &to_rev, 0);
+        let (rot, scale, chosen) = if energy_r < energy_f {
+            (rot_r, scale_r, to_rev)
+        } else {
+            (rot_f, scale_f, to_fwd)
+        };
+        let inv_scale = if scale > EPS { 1.0 / scale } else { 1.0 };
+        let to_local_aligned = transform_cubics_rigid(&chosen, -rot, inv_scale);
         return MorphContourPair {
             closed: false,
-            centroid_from: a.centroid,
-            centroid_to: b.centroid,
-            rotation_rad: 0.0,
-            scale_ratio: 1.0,
+            centroid_from: ca,
+            centroid_to: cb,
+            rotation_rad: rot,
+            scale_from: 1.0,
+            scale_to: scale,
             from_local,
             to_local_aligned,
         };
@@ -412,67 +491,99 @@ fn build_contour_pair(a: &ExtractedContour, b: &ExtractedContour) -> MorphContou
         to_norm = reverse_cubics(&to_norm);
     }
 
-    let from_local = translate_cubics(&from_norm, -a.centroid.x, -a.centroid.y);
-    let to_local_raw = translate_cubics(&to_norm, -b.centroid.x, -b.centroid.y);
+    let ca = control_mean(&from_norm);
+    let cb = control_mean(&to_norm);
+    let from_local = translate_cubics(&from_norm, -ca.x, -ca.y);
+    let to_local_raw = translate_cubics(&to_norm, -cb.x, -cb.y);
 
     let m = from_local.len();
     let mut best_energy = f64::INFINITY;
     let mut best_rotation = 0.0_f64;
     let mut best_scale = 1.0_f64;
-    let mut best_aligned = to_local_raw.clone();
+    let mut best_shift = 0_usize;
 
     for shift in 0..m {
-        let shifted = rotate_slice(&to_local_raw, shift);
-        let (rot, scale, energy) = solve_procrustes(&from_local, &shifted);
+        let (rot, scale, energy) = solve_procrustes_shifted(&from_local, &to_local_raw, shift);
         if energy < best_energy {
             best_energy = energy;
             best_rotation = rot;
             best_scale = scale;
-            let inv_scale = if scale > EPS { 1.0 / scale } else { 1.0 };
-            best_aligned = transform_cubics_rigid(&shifted, -rot, inv_scale);
+            best_shift = shift;
         }
     }
 
+    let inv_scale = if best_scale > EPS {
+        1.0 / best_scale
+    } else {
+        1.0
+    };
+    let shifted = rotate_slice(&to_local_raw, best_shift);
+    let best_aligned = transform_cubics_rigid(&shifted, -best_rotation, inv_scale);
+
     MorphContourPair {
         closed: true,
-        centroid_from: a.centroid,
-        centroid_to: b.centroid,
+        centroid_from: ca,
+        centroid_to: cb,
         rotation_rad: best_rotation,
-        scale_ratio: best_scale,
+        scale_from: 1.0,
+        scale_to: best_scale,
         from_local,
         to_local_aligned: best_aligned,
     }
 }
 
-fn solve_procrustes(a: &[CubicBezier], b: &[CubicBezier]) -> (f64, f64, f64) {
+/// Exact 2D Umeyama/Kabsch rigid alignment (`rot`, optimal `scale`, residual
+/// energy) between `a` and `b` shifted cyclically by `shift` without allocating.
+fn solve_procrustes_shifted(a: &[CubicBezier], b: &[CubicBezier], shift: usize) -> (f64, f64, f64) {
+    let m = a.len().min(b.len());
+    if m == 0 {
+        return (0.0, 1.0, 0.0);
+    }
+
     let mut dot = 0.0_f64;
     let mut cross = 0.0_f64;
     let mut norm_a_sq = 0.0_f64;
-    let mut norm_b_sq = 0.0_f64;
 
-    for (ca, cb) in a.iter().zip(b.iter()) {
+    for i in 0..m {
+        let Some(ca) = a.get(i) else {
+            continue;
+        };
+        let Some(cb) = b.get((i + shift) % m) else {
+            continue;
+        };
         for (pa, pb) in [(ca.p0, cb.p0), (ca.p1, cb.p1), (ca.p2, cb.p2)] {
             dot += pa.x * pb.x + pa.y * pb.y;
             cross += pa.x * pb.y - pa.y * pb.x;
             norm_a_sq += pa.x * pa.x + pa.y * pa.y;
-            norm_b_sq += pb.x * pb.x + pb.y * pb.y;
         }
     }
 
-    let rot = if math::hypot(cross, dot) > EPS {
-        math::atan2(cross, dot)
+    let mag = math::hypot(cross, dot);
+    let rot = if mag > EPS {
+        if cross.abs() <= 1.0e-12 * dot.abs() && dot < 0.0 {
+            std::f64::consts::PI
+        } else {
+            math::atan2(cross, dot)
+        }
     } else {
         0.0
     };
-    let scale = if norm_a_sq > EPS && norm_b_sq > EPS {
-        (norm_b_sq / norm_a_sq).sqrt()
+    // Umeyama optimal isotropic scale minimizing ||s R(rot) a - b||^2.
+    let scale = if norm_a_sq > EPS && mag > EPS {
+        (mag / norm_a_sq).max(1.0e-4)
     } else {
         1.0
     };
 
     let (sin_r, cos_r) = math::sin_cos(rot);
     let mut energy = 0.0_f64;
-    for (ca, cb) in a.iter().zip(b.iter()) {
+    for i in 0..m {
+        let Some(ca) = a.get(i) else {
+            continue;
+        };
+        let Some(cb) = b.get((i + shift) % m) else {
+            continue;
+        };
         for (pa, pb) in [(ca.p0, cb.p0), (ca.p1, cb.p1), (ca.p2, cb.p2)] {
             let rx = scale * (pa.x * cos_r - pa.y * sin_r);
             let ry = scale * (pa.x * sin_r + pa.y * cos_r);
@@ -489,7 +600,7 @@ fn eval_pair_cubics(pair: &MorphContourPair, t: f64) -> Vec<CubicBezier> {
     let cx = pair.centroid_from.x + (pair.centroid_to.x - pair.centroid_from.x) * t;
     let cy = pair.centroid_from.y + (pair.centroid_to.y - pair.centroid_from.y) * t;
     let angle = pair.rotation_rad * t;
-    let scale = (1.0 + (pair.scale_ratio - 1.0) * t).max(0.0);
+    let scale = (pair.scale_from + (pair.scale_to - pair.scale_from) * t).max(0.0);
     let (sin_a, cos_a) = math::sin_cos(angle);
 
     let map_pt = |a: Point2, b: Point2| -> Point2 {
@@ -564,31 +675,107 @@ fn cubics_to_path(cubics: &[CubicBezier], closed: bool) -> Result<PathGeometry, 
     }
 }
 
+#[derive(Clone, Copy)]
+struct SegEntry {
+    len: f64,
+    idx: usize,
+}
+
+impl PartialEq for SegEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.len.to_bits() == other.len.to_bits() && self.idx == other.idx
+    }
+}
+
+impl Eq for SegEntry {}
+
+impl PartialOrd for SegEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for SegEntry {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.len
+            .total_cmp(&other.len)
+            .then_with(|| other.idx.cmp(&self.idx))
+    }
+}
+
 fn subdivide_to_count(cubics: &[CubicBezier], target: usize) -> Vec<CubicBezier> {
-    let mut out = cubics.to_vec();
-    while out.len() < target {
-        let mut longest_idx = 0_usize;
-        let mut longest_len = -1.0_f64;
-        for (idx, c) in out.iter().enumerate() {
-            let len = cubic_arc_length(*c);
-            if len > longest_len {
-                longest_len = len;
-                longest_idx = idx;
-            }
-        }
-        let Some(&curve) = out.get(longest_idx) else {
+    if cubics.len() >= target || cubics.is_empty() {
+        return cubics.to_vec();
+    }
+    // Track how many pieces each original cubic splits into using a max-heap
+    // on average sub-segment length: O(M log M) arc-length evaluations instead of O(M^2).
+    let lengths: Vec<f64> = cubics.iter().copied().map(cubic_arc_length).collect();
+    let mut splits: Vec<usize> = vec![1; cubics.len()];
+    let mut heap: BinaryHeap<SegEntry> = BinaryHeap::with_capacity(cubics.len());
+    for (idx, &len) in lengths.iter().enumerate() {
+        heap.push(SegEntry { len, idx });
+    }
+
+    let mut total = cubics.len();
+    while total < target {
+        let Some(top) = heap.pop() else {
             break;
         };
-        let t_mid = if longest_len > EPS {
-            cubic_t_at_arc_length(curve, 0.5 * longest_len, longest_len)
-        } else {
-            0.5
-        };
-        let (left, right) = split_cubic_unchecked(curve, t_mid);
-        out[longest_idx] = left;
-        out.insert(longest_idx + 1, right);
+        if let Some(count) = splits.get_mut(top.idx) {
+            *count += 1;
+            let orig_len = lengths.get(top.idx).copied().unwrap_or(0.0);
+            heap.push(SegEntry {
+                len: orig_len / (*count as f64),
+                idx: top.idx,
+            });
+            total += 1;
+        }
+    }
+
+    let mut out = Vec::with_capacity(target);
+    for (idx, &curve) in cubics.iter().enumerate() {
+        let k = splits.get(idx).copied().unwrap_or(1);
+        if k <= 1 {
+            out.push(curve);
+            continue;
+        }
+        let seg_len = lengths.get(idx).copied().unwrap_or(0.0);
+        let mut remaining = curve;
+        let mut rem_len = seg_len;
+        for step in 0..(k - 1) {
+            let pieces_left = (k - step) as f64;
+            let piece_s = rem_len / pieces_left;
+            let t_split = if rem_len > EPS {
+                cubic_t_at_arc_length(remaining, piece_s, rem_len)
+            } else {
+                1.0 / pieces_left
+            };
+            let (left, right) = split_cubic_unchecked(remaining, t_split);
+            out.push(left);
+            remaining = right;
+            rem_len = (rem_len - piece_s).max(0.0);
+        }
+        out.push(remaining);
     }
     out
+}
+
+fn control_mean(cubics: &[CubicBezier]) -> Point2 {
+    if cubics.is_empty() {
+        return Point2::new_unchecked(0.0, 0.0);
+    }
+    let mut sx = 0.0_f64;
+    let mut sy = 0.0_f64;
+    let mut count = 0_usize;
+    for c in cubics {
+        for p in [c.p0, c.p1, c.p2] {
+            sx += p.x;
+            sy += p.y;
+            count += 1;
+        }
+    }
+    let inv = 1.0 / (count.max(1) as f64);
+    Point2::new_unchecked(sx * inv, sy * inv)
 }
 
 fn reverse_cubics(cubics: &[CubicBezier]) -> Vec<CubicBezier> {
@@ -605,8 +792,10 @@ fn rotate_slice(cubics: &[CubicBezier], shift: usize) -> Vec<CubicBezier> {
     }
     let s = shift % cubics.len();
     let mut out = Vec::with_capacity(cubics.len());
-    out.extend_from_slice(&cubics[s..]);
-    out.extend_from_slice(&cubics[..s]);
+    if let (Some(tail), Some(head)) = (cubics.get(s..), cubics.get(..s)) {
+        out.extend_from_slice(tail);
+        out.extend_from_slice(head);
+    }
     out
 }
 
@@ -632,23 +821,6 @@ fn transform_cubics_rigid(cubics: &[CubicBezier], angle: f64, scale: f64) -> Vec
         .collect()
 }
 
-fn cubic_list_sq_dist(a: &[CubicBezier], b: &[CubicBezier]) -> f64 {
-    let mut sum = 0.0_f64;
-    for (ca, cb) in a.iter().zip(b.iter()) {
-        for (pa, pb) in [
-            (ca.p0, cb.p0),
-            (ca.p1, cb.p1),
-            (ca.p2, cb.p2),
-            (ca.p3, cb.p3),
-        ] {
-            let dx = pa.x - pb.x;
-            let dy = pa.y - pb.y;
-            sum += dx * dx + dy * dy;
-        }
-    }
-    sum
-}
-
 fn contour_moments(cubics: &[CubicBezier], closed: bool) -> (Point2, f64, f64) {
     let samples_per_seg = 8_usize;
     let mut pts = Vec::with_capacity(cubics.len() * samples_per_seg + 1);
@@ -670,9 +842,10 @@ fn contour_moments(cubics: &[CubicBezier], closed: bool) -> (Point2, f64, f64) {
     let mut cy = 0.0_f64;
     if closed && pts.len() >= 3 {
         let mut area2 = 0.0_f64;
-        for i in 0..pts.len() {
-            let p0 = pts[i];
-            let p1 = pts[(i + 1) % pts.len()];
+        for (i, &p0) in pts.iter().enumerate() {
+            let Some(&p1) = pts.get((i + 1) % pts.len()) else {
+                continue;
+            };
             let cross = p0.x * p1.y - p1.x * p0.y;
             area2 += cross;
             cx += (p0.x + p1.x) * cross;
@@ -742,7 +915,6 @@ mod tests {
 
     #[test]
     fn rotated_180_morph_never_collapses_area_at_midpoint() {
-        // Asymmetric L-ish trapezoid rotated by 180 degrees around (100, 100).
         let pts_a = vec![
             Point2::new_unchecked(50.0, 60.0),
             Point2::new_unchecked(160.0, 60.0),
@@ -791,7 +963,6 @@ mod tests {
 
     #[test]
     fn paint_and_hole_contours_preserve_winding_and_never_cross_match() {
-        // Donut A (outer CCW + inner CW hole) -> Donut B (shifted + scaled).
         let from = CompoundPathGeometry::new(vec![
             rect_contour(0.0, 0.0, 100.0, 100.0, false),
             rect_contour(30.0, 30.0, 40.0, 40.0, true),
@@ -823,14 +994,32 @@ mod tests {
     }
 
     #[test]
-    fn hungarian_solves_minimum_cost_assignment() {
+    fn collapsed_contour_never_inverts_on_spring_overshoot() {
+        let from = CompoundPathGeometry::new(vec![
+            rect_contour(0.0, 0.0, 100.0, 100.0, false),
+            rect_contour(30.0, 30.0, 40.0, 40.0, true),
+        ]);
+        let to = CompoundPathGeometry::new(vec![rect_contour(0.0, 0.0, 100.0, 100.0, false)]);
+        let plan = plan_geometry_morph(&from, &to, CompoundFillRule::NonZero).expect("plan");
+        let overshoot = eval_morph_path(&plan, 1.15).expect("overshoot");
+        // Collapsed hole must stay at 0 area, never re-expanding inside-out.
+        let hole_cubics = path_to_cubics(&overshoot.contours()[1]).expect("hole");
+        let (_, area, _) = contour_moments(&hole_cubics, true);
+        assert!(area.abs() < 1e-6, "collapsed hole re-expanded: area={area}");
+    }
+
+    #[test]
+    fn hungarian_handles_nan_and_solves_minimum_cost() {
         let cost = vec![
             vec![9.0, 2.0, 7.0],
             vec![6.0, 4.0, 3.0],
             vec![5.0, 8.0, 1.0],
         ];
-        let assign = hungarian_min_cost(&cost);
-        // Optimal: row0->col1 (2), row1->col0 (6), row2->col2 (1) => total 9.
-        assert_eq!(assign, vec![Some(1), Some(0), Some(2)]);
+        assert_eq!(hungarian_min_cost(&cost), vec![Some(1), Some(0), Some(2)]);
+
+        // Must terminate cleanly without infinite loop when NaN/inf are present.
+        let bad = vec![vec![f64::NAN, 1.0], vec![f64::INFINITY, 2.0]];
+        let res = hungarian_min_cost(&bad);
+        assert_eq!(res.len(), 2);
     }
 }

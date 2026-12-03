@@ -1,10 +1,12 @@
 //! Hierarchical text and equation morph planner:
-//! 1. Myers LCS on visual Unicode grapheme clusters / glyph text.
-//! 2. Exact rigid translation (`Transform`) for matched identical glyphs.
+//! 1. Myers (1986) linear-space divide-and-conquer LCS (`O(N+M)` memory) on
+//!    visual Unicode grapheme clusters / glyph text.
+//! 2. Exact rigid translation + scale (`Transform`) when `font_id` and
+//!    `glyph_id` match.
 //! 3. Gap pairing via Hungarian assignment (`N <= 24`) or deterministic greedy
-//!    nearest-neighbor for large gaps, feeding into `zenith_geometry::plan_geometry_morph`
-//!    (Hungarian contour matching within each glyph).
+//!    nearest-neighbor for large gaps, feeding into `zenith_geometry::plan_geometry_morph`.
 //! 4. Graceful `CrossFade` fallback for non-outline glyphs (color emoji).
+//! 5. Zero unchecked indexing in library code.
 
 use zenith_geometry::{CompoundFillRule, MorphPlan, hungarian_min_cost, math, plan_geometry_morph};
 
@@ -15,12 +17,13 @@ const HUNGARIAN_GAP_LIMIT: usize = 24;
 /// One operation in a compiled hierarchical text/equation morph plan.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TextMorphOp {
-    /// Identical glyph translated from `from_index` to `to_index`.
+    /// Identical font+glyph translated and uniformly scaled from `from_index` to `to_index`.
     Transform {
         from_index: usize,
         to_index: usize,
         dx: f64,
         dy: f64,
+        scale: f64,
     },
     /// Distinct outlined glyphs morphed via topology-preserving Procrustes plan.
     GeometryMorph {
@@ -56,12 +59,13 @@ pub fn plan_text_morph(from: &[OutlinedSceneGlyph], to: &[OutlinedSceneGlyph]) -
     for (mi, mj) in matches {
         emit_gap(from, to, prev_a..mi, prev_b..mj, &mut ops);
         if let (Some(ga), Some(gb)) = (from.get(mi), to.get(mj)) {
-            if ga.glyph_id == gb.glyph_id {
+            if ga.glyph_id == gb.glyph_id && ga.font_id == gb.font_id && ga.font_size > 0.0 {
                 ops.push(TextMorphOp::Transform {
                     from_index: mi,
                     to_index: mj,
                     dx: gb.origin.x - ga.origin.x,
                     dy: gb.origin.y - ga.origin.y,
+                    scale: f64::from(gb.font_size) / f64::from(ga.font_size),
                 });
             } else {
                 ops.push(pair_two_glyphs(mi, ga, mj, gb));
@@ -122,32 +126,54 @@ fn emit_gap(
                 && let Some(&j) = b_indices.get(col)
                 && let (Some(ga), Some(gb)) = (from.get(i), to.get(j))
             {
-                matched_b[col] = true;
+                if let Some(flag) = matched_b.get_mut(col) {
+                    *flag = true;
+                }
                 ops.push(pair_two_glyphs(i, ga, j, gb));
             } else {
                 ops.push(TextMorphOp::FadeOut { from_index: i });
             }
         }
         for (col, &j) in b_indices.iter().enumerate() {
-            if !matched_b[col] {
+            if !matched_b.get(col).copied().unwrap_or(false) {
                 ops.push(TextMorphOp::FadeIn { to_index: j });
             }
         }
     } else {
-        // Linear-time deterministic positional pairing for very large edit gaps.
-        let paired = a_len.min(b_len);
-        for k in 0..paired {
-            let i = a_indices[k];
-            let j = b_indices[k];
-            if let (Some(ga), Some(gb)) = (from.get(i), to.get(j)) {
+        // Deterministic greedy nearest-neighbor pairing (tie-broken by index).
+        let mut matched_b = vec![false; b_indices.len()];
+        for &i in &a_indices {
+            let Some(ga) = from.get(i) else {
+                continue;
+            };
+            let mut best: Option<(f64, usize, usize)> = None;
+            for (col, &j) in b_indices.iter().enumerate() {
+                if matched_b.get(col).copied().unwrap_or(true) {
+                    continue;
+                }
+                let Some(gb) = to.get(j) else {
+                    continue;
+                };
+                let d = math::hypot(gb.origin.x - ga.origin.x, gb.origin.y - ga.origin.y);
+                if best.is_none_or(|(bd, _, _)| d < bd) {
+                    best = Some((d, col, j));
+                }
+            }
+            if let Some((_, col, j)) = best
+                && let Some(gb) = to.get(j)
+            {
+                if let Some(flag) = matched_b.get_mut(col) {
+                    *flag = true;
+                }
                 ops.push(pair_two_glyphs(i, ga, j, gb));
+            } else {
+                ops.push(TextMorphOp::FadeOut { from_index: i });
             }
         }
-        for &i in &a_indices[paired..] {
-            ops.push(TextMorphOp::FadeOut { from_index: i });
-        }
-        for &j in &b_indices[paired..] {
-            ops.push(TextMorphOp::FadeIn { to_index: j });
+        for (col, &j) in b_indices.iter().enumerate() {
+            if !matched_b.get(col).copied().unwrap_or(false) {
+                ops.push(TextMorphOp::FadeIn { to_index: j });
+            }
         }
     }
 }
@@ -174,86 +200,181 @@ fn pair_two_glyphs(
     }
 }
 
-/// Myers $O((N+M)D)$ shortest-edit-script LCS returning matched `(i, j)` pairs
-/// in ascending order.
+/// Myers (1986) linear-space divide-and-conquer LCS (`O((N+M)D)` time, `O(N+M)`
+/// memory), returning matched `(i, j)` pairs in ascending order.
 #[must_use]
 pub fn myers_lcs_pairs(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
-    let n = a.len();
-    let m = b.len();
-    if n == 0 || m == 0 {
-        return Vec::new();
+    let mut pairs = Vec::new();
+    let max_buf = a.len() + b.len() + 2;
+    let mut vf = vec![0_isize; 2 * max_buf + 1];
+    let mut vb = vec![0_isize; 2 * max_buf + 1];
+    myers_lcs_rec(a, 0, b, 0, &mut vf, &mut vb, &mut pairs);
+    pairs
+}
+
+fn myers_lcs_rec(
+    a: &[&str],
+    a_off: usize,
+    b: &[&str],
+    b_off: usize,
+    vf: &mut [isize],
+    vb: &mut [isize],
+    out: &mut Vec<(usize, usize)>,
+) {
+    // Strip common prefix and suffix in O(1) extra space.
+    let mut prefix = 0_usize;
+    let min_len = a.len().min(b.len());
+    while prefix < min_len && a.get(prefix) == b.get(prefix) {
+        out.push((a_off + prefix, b_off + prefix));
+        prefix += 1;
     }
 
-    let max_d = n + m;
-    let offset = max_d as isize;
-    let mut v = vec![0_isize; 2 * max_d + 1];
-    let mut trace: Vec<Vec<isize>> = Vec::new();
+    let a_rem = a.get(prefix..).unwrap_or(&[]);
+    let b_rem = b.get(prefix..).unwrap_or(&[]);
+    let mut suffix = 0_usize;
+    let rem_min = a_rem.len().min(b_rem.len());
+    while suffix < rem_min
+        && a_rem.get(a_rem.len() - 1 - suffix) == b_rem.get(b_rem.len() - 1 - suffix)
+    {
+        suffix += 1;
+    }
 
-    'outer: for d in 0..=max_d {
-        let d_i = d as isize;
-        let mut k = -d_i;
-        while k <= d_i {
+    let a_mid = a_rem.get(..a_rem.len() - suffix).unwrap_or(&[]);
+    let b_mid = b_rem.get(..b_rem.len() - suffix).unwrap_or(&[]);
+
+    if !a_mid.is_empty()
+        && !b_mid.is_empty()
+        && let Some((x, y, u, v)) = find_middle_snake(a_mid, b_mid, vf, vb)
+    {
+        myers_lcs_rec(
+            a_mid.get(..x).unwrap_or(&[]),
+            a_off + prefix,
+            b_mid.get(..y).unwrap_or(&[]),
+            b_off + prefix,
+            vf,
+            vb,
+            out,
+        );
+        let snake_len = u.saturating_sub(x).min(v.saturating_sub(y));
+        for s in 0..snake_len {
+            out.push((a_off + prefix + x + s, b_off + prefix + y + s));
+        }
+        myers_lcs_rec(
+            a_mid.get(u..).unwrap_or(&[]),
+            a_off + prefix + u,
+            b_mid.get(v..).unwrap_or(&[]),
+            b_off + prefix + v,
+            vf,
+            vb,
+            out,
+        );
+    }
+
+    let a_suf_start = a_off + prefix + a_rem.len() - suffix;
+    let b_suf_start = b_off + prefix + b_rem.len() - suffix;
+    for s in 0..suffix {
+        out.push((a_suf_start + s, b_suf_start + s));
+    }
+}
+
+/// Find the middle snake `(x, y, u, v)` of the shortest edit script in `O(N+M)` space.
+fn find_middle_snake(
+    a: &[&str],
+    b: &[&str],
+    vf: &mut [isize],
+    vb: &mut [isize],
+) -> Option<(usize, usize, usize, usize)> {
+    let n = a.len() as isize;
+    let m = b.len() as isize;
+    let delta = n - m;
+    let odd = (delta & 1) != 0;
+    let max_d = (n + m + 1) / 2;
+    let offset = (vf.len() / 2) as isize;
+
+    if let Some(slot) = vf.get_mut((offset + 1) as usize) {
+        *slot = 0;
+    }
+    if let Some(slot) = vb.get_mut((offset + 1) as usize) {
+        *slot = 0;
+    }
+
+    for d in 0..=max_d {
+        // Forward step.
+        let mut k = -d;
+        while k <= d {
             let idx = (k + offset) as usize;
-            let mut x = if k == -d_i || (k != d_i && v[idx - 1] < v[idx + 1]) {
-                v[idx + 1]
+            let down = k == -d
+                || (k != d
+                    && vf.get(idx.saturating_sub(1)).copied().unwrap_or(0)
+                        < vf.get(idx + 1).copied().unwrap_or(0));
+            let x_start = if down {
+                vf.get(idx + 1).copied().unwrap_or(0)
             } else {
-                v[idx - 1] + 1
+                vf.get(idx.saturating_sub(1)).copied().unwrap_or(0) + 1
             };
-            let mut y = x - k;
-            while (x as usize) < n && (y as usize) < m && a[x as usize] == b[y as usize] {
+            let y_start = x_start - k;
+            let mut x = x_start;
+            let mut y = y_start;
+            while x < n && y < m && a.get(x as usize) == b.get(y as usize) {
                 x += 1;
                 y += 1;
             }
-            v[idx] = x;
-            if (x as usize) >= n && (y as usize) >= m {
-                trace.push(v.clone());
-                break 'outer;
+            if let Some(slot) = vf.get_mut(idx) {
+                *slot = x;
+            }
+            if odd && k >= delta - (d - 1) && k <= delta + (d - 1) {
+                let rev_k = delta - k;
+                let rev_x = vb.get((rev_k + offset) as usize).copied().unwrap_or(0);
+                if x + rev_x >= n {
+                    return Some((
+                        x_start.max(0) as usize,
+                        y_start.max(0) as usize,
+                        x.max(0) as usize,
+                        y.max(0) as usize,
+                    ));
+                }
             }
             k += 2;
         }
-        trace.push(v.clone());
-    }
 
-    let mut pairs = Vec::new();
-    let mut x = n as isize;
-    let mut y = m as isize;
-
-    for (d_idx, snap) in trace.iter().enumerate().rev() {
-        let d = d_idx as isize;
-        let k = x - y;
-        let prev_k = if d == 0 {
-            0
-        } else {
+        // Backward step.
+        let mut k = -d;
+        while k <= d {
             let idx = (k + offset) as usize;
-            let prev = trace.get(d_idx - 1).unwrap_or(snap);
-            if k == -d || (k != d && prev[idx - 1] < prev[idx + 1]) {
-                k + 1
+            let up = k == -d
+                || (k != d
+                    && vb.get(idx.saturating_sub(1)).copied().unwrap_or(0)
+                        < vb.get(idx + 1).copied().unwrap_or(0));
+            let x_start = if up {
+                vb.get(idx + 1).copied().unwrap_or(0)
             } else {
-                k - 1
+                vb.get(idx.saturating_sub(1)).copied().unwrap_or(0) + 1
+            };
+            let y_start = x_start - k;
+            let mut x = x_start;
+            let mut y = y_start;
+            while x < n && y < m && a.get((n - 1 - x) as usize) == b.get((m - 1 - y) as usize) {
+                x += 1;
+                y += 1;
             }
-        };
-        let prev_x = if d == 0 {
-            0
-        } else {
-            trace
-                .get(d_idx - 1)
-                .map_or(0, |p| p[(prev_k + offset) as usize])
-        };
-        let prev_y = prev_x - prev_k;
-
-        while x > prev_x && y > prev_y {
-            x -= 1;
-            y -= 1;
-            pairs.push((x as usize, y as usize));
-        }
-        if d > 0 {
-            x = prev_x;
-            y = prev_y;
+            if let Some(slot) = vb.get_mut(idx) {
+                *slot = x;
+            }
+            if !odd && k >= delta - d && k <= delta + d {
+                let fwd_k = delta - k;
+                let fwd_x = vf.get((fwd_k + offset) as usize).copied().unwrap_or(0);
+                if fwd_x + x >= n {
+                    let u = (n - x_start).max(0) as usize;
+                    let v = (m - y_start).max(0) as usize;
+                    let sx = (n - x).max(0) as usize;
+                    let sy = (m - y).max(0) as usize;
+                    return Some((sx, sy, u, v));
+                }
+            }
+            k += 2;
         }
     }
-
-    pairs.reverse();
-    pairs
+    None
 }
 
 #[cfg(test)]
@@ -285,6 +406,8 @@ mod tests {
             source_node_id: Some("eq".to_owned()),
             run_index: 0,
             glyph_index: idx,
+            font_id: "Noto Sans".to_owned(),
+            font_size: 24.0,
             glyph_id: ch.bytes().next().map_or(0, u16::from),
             text: ch.to_owned(),
             origin: Point2::new_unchecked(x, 0.0),
@@ -298,7 +421,6 @@ mod tests {
 
     #[test]
     fn equation_morph_reuses_common_glyphs_via_transform_and_morphs_diffs() {
-        // "E=mc²" -> "E²=(mc²)²"
         let from: Vec<_> = ["E", "=", "m", "c", "2"]
             .iter()
             .enumerate()

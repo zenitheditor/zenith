@@ -27,6 +27,8 @@ pub struct OutlinedSceneGlyph {
     pub source_node_id: Option<String>,
     pub run_index: usize,
     pub glyph_index: usize,
+    pub font_id: String,
+    pub font_size: f32,
     pub glyph_id: u16,
     pub text: String,
     pub origin: Point2,
@@ -86,7 +88,8 @@ pub fn outline_glyphs_for_node(
         }
 
         for (glyph_index, g) in glyphs.iter().enumerate() {
-            let g_origin = Point2::new_unchecked(*x + f64::from(g.dx), *y + f64::from(g.dy));
+            let g_origin = Point2::new(*x + f64::from(g.dx), *y + f64::from(g.dy))
+                .map_err(|_| LayoutError::new("glyph outline requires finite glyph origin"))?;
             let geometry = by_index.remove(&glyph_index);
             let arc_length = geometry
                 .as_ref()
@@ -96,6 +99,8 @@ pub fn outline_glyphs_for_node(
                 source_node_id: cmd_source.clone(),
                 run_index: cur_run_index,
                 glyph_index,
+                font_id: font_id.clone(),
+                font_size: *font_size,
                 glyph_id: g.glyph_id,
                 text: g.text.clone(),
                 origin: g_origin,
