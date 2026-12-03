@@ -60,6 +60,7 @@ export class CommandPalette {
       ["View", "Design view", "layout", "⌘1", () => app.layout.setView("design")],
       ["View", "Split view", "columns", "⌘2", () => app.layout.setView("split")],
       ["View", "Code view", "code", "⌘3", () => app.layout.setView("code")],
+      ["View", "Present deck", "play", "⌘⏎", () => app.presentDlg?.open()],
       ["View", "Toggle left panel", "panelLeft", "⌘\\", () => app.layout.toggle("left")],
       ["View", "Toggle inspector", "panelRight", "⇧⌘\\", () => app.layout.toggle("right")],
       ["View", "Toggle rulers", "sliders", "⇧R", () => app.toggleRulers?.()],

@@ -186,6 +186,8 @@
         </div>
       </div>
 
+      <button type="button" class="button ghost" id="present-btn" title="Present deck (Ctrl+Enter)"><i data-icon="play"></i><span>Present</span></button>
+
       <details class="export-tools" id="export-tools" hidden>
         <summary class="button primary" id="export-menu-toggle"><i data-icon="download"></i><span>Export</span></summary>
         <div class="export-menu">
@@ -376,6 +378,7 @@
       <button type="button" class="fmt-pill" data-exp-fmt="webp" aria-pressed="false">WebP</button>
       <button type="button" class="fmt-pill" data-exp-fmt="svg" aria-pressed="false">SVG</button>
       <button type="button" class="fmt-pill" data-exp-fmt="pdf" aria-pressed="false">PDF</button>
+      <button type="button" class="fmt-pill" data-exp-fmt="html" aria-pressed="false">HTML Deck</button>
       <button type="button" class="fmt-pill" data-exp-fmt="zen" aria-pressed="false">.zen</button>
       <button type="button" class="fmt-pill" data-exp-fmt="zip" aria-pressed="false">.zip Bundle</button>
     </div>
@@ -413,6 +416,7 @@
           <option value="current">Current page only</option>
         </select>
       </div>
+      <label class="flag-check"><input type="checkbox" id="exp-pdf-expand-steps"><span>Expand build steps (handout PDF)</span></label>
     </div>
 
     <div class="exp-section" id="exp-zip-opts" hidden>
@@ -424,6 +428,11 @@
       <button type="button" class="button primary" id="exp-run">Export PNG (2×)</button>
     </div>
   </div>
+</dialog>
+
+<dialog class="present-dlg" id="present-dlg" aria-label="Present deck">
+  <iframe id="present-frame" title="Zenith interactive deck"></iframe>
+  <button type="button" class="button present-close" id="present-close" title="Exit Present Mode (Esc)">Exit</button>
 </dialog>
 
 <dialog class="modal settings-dlg" id="settings-dlg" aria-labelledby="settings-title">

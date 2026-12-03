@@ -36,6 +36,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
     let resolved = resolve_tokens(&display.doc.tokens).resolved;
     let plan = compile_page_motion(page, &resolved);
     let ir = build_slide_export_ir(&plan, Vec::new());
+    let morph_keys: std::collections::BTreeMap<&str, &str> = page
+        .motion
+        .nodes
+        .iter()
+        .filter_map(|(id, nm)| nm.morph_key.as_deref().map(|k| (id.as_str(), k)))
+        .collect();
 
     Ok(json!({
         "page": index + 1,
@@ -45,6 +51,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_, '_>, raw: Value) -> Result<Value, EditorErro
         "max_step": ir.max_step,
         "transition": ir.transition,
         "cues": ir.cues,
+        "morph_keys": morph_keys,
         "stale": display.stale,
     }))
 }

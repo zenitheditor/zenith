@@ -43,6 +43,7 @@ export class ExportDialog {
     this.quality = 0.9;
     this.pdfPreset = "srgb";
     this.pdfScope = "all";
+    this.pdfExpandSteps = false;
     this.zipIncludePdf = true;
     this.busy = false;
     this.bind();
@@ -76,6 +77,10 @@ export class ExportDialog {
     });
     byId("exp-pdf-scope")?.addEventListener("change", (e) => {
       this.pdfScope = e.target.value;
+    });
+    byId("exp-pdf-expand-steps")?.addEventListener("change", (e) => {
+      this.pdfExpandSteps = e.target.checked;
+      this.render();
     });
     byId("exp-zip-pdf")?.addEventListener("change", (e) => {
       this.zipIncludePdf = e.target.checked;
@@ -134,7 +139,8 @@ export class ExportDialog {
         jpeg: `Export JPEG (${this.scale}×)`,
         webp: `Export WebP (${this.scale}×)`,
         svg: "Export Vector SVG",
-        pdf: "Export PDF",
+        pdf: this.pdfExpandSteps ? "Export PDF Handout" : "Export PDF",
+        html: "Export HTML Deck",
         zen: "Download .zen",
         zip: "Download .zip Bundle",
       }[this.format];
@@ -178,7 +184,7 @@ export class ExportDialog {
           this.app.notices.toast(`Exported ${stem}.svg.`);
         } else if (this.format === "pdf") {
           const params = {
-            format: "pdf",
+            format: this.pdfExpandSteps ? "pdf_steps" : "pdf",
             print: this.pdfPreset === "cmyk",
             colorspace: this.pdfPreset === "cmyk" ? "cmyk" : "srgb",
           };
@@ -186,8 +192,15 @@ export class ExportDialog {
           const env = await this.app.engine.run("doc.export", params);
           if (!env.ok) throw new Error(env.error?.message || "PDF export failed.");
           const blob = new Blob([base64ToBytes(env.result.base64)], { type: "application/pdf" });
-          downloadBlob(`${stem}.pdf`, blob);
-          this.app.notices.toast(`Exported ${stem}.pdf.`);
+          const outName = this.pdfExpandSteps ? `${stem}-handout.pdf` : `${stem}.pdf`;
+          downloadBlob(outName, blob);
+          this.app.notices.toast(`Exported ${outName}.`);
+        } else if (this.format === "html") {
+          const env = await this.app.engine.run("doc.export", { format: "html" });
+          if (!env.ok) throw new Error(env.error?.message || "HTML export failed.");
+          const blob = new Blob([base64ToBytes(env.result.base64)], { type: "text/html;charset=utf-8" });
+          downloadBlob(`${stem}.html`, blob);
+          this.app.notices.toast(`Exported ${stem}.html.`);
         } else if (this.format === "zip") {
           const enc = new TextEncoder();
           const entries = [{ name: this.app.name, data: enc.encode(this.app.code.text()) }];

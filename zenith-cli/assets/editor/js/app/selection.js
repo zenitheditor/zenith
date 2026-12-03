@@ -275,6 +275,7 @@ export class SelectionController {
     app.page = env.result.page;
     app.layers.setPage(app.page);
     app.renderer.request({ fit: true });
+    void app.refreshMotion?.();
     if (refresh) await this.refresh("page");
   }
 

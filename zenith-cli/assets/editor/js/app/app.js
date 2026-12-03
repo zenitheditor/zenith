@@ -21,6 +21,7 @@ import { HistoryUI } from "../ui/history.js";
 import { icon } from "../ui/icons.js";
 import { Layout } from "../ui/layout.js";
 import { Notices } from "../ui/notify.js";
+import { PresentDialog } from "../ui/present.js";
 import { SettingsDialog } from "../ui/settings.js";
 import { TabBar } from "../ui/tabs.js";
 import { byId, clear, h } from "../util/dom.js";
@@ -196,6 +197,39 @@ export class App {
           done: `Created boolean ${operation}.`,
         }));
       },
+      selectNode: (id) => this.selection.selectIds([id], "inspector"),
+      setPageTransition: (page, patch) =>
+        this.actions.run("tx.apply", () => ({
+          params: {
+            label: "Update slide transition",
+            ops: [{ op: "set_page_transition", page, ...patch }],
+          },
+          done: "Updated slide transition.",
+        })),
+      setPageNotes: (page, notes) =>
+        this.actions.run("tx.apply", () => ({
+          params: {
+            label: "Update speaker notes",
+            ops: [{ op: "set_page_notes", page, notes }],
+          },
+          done: "Updated speaker notes.",
+        })),
+      setNodeMotion: (node, patch) =>
+        this.actions.run("tx.apply", () => ({
+          params: {
+            label: `Update motion on ${node}`,
+            ops: [{ op: "set_node_motion", node, ...patch }],
+          },
+          done: `Updated motion on ${node}.`,
+        })),
+      clearNodeMotion: (node) =>
+        this.actions.run("tx.apply", () => ({
+          params: {
+            label: `Clear motion on ${node}`,
+            ops: [{ op: "clear_node_motion", node }],
+          },
+          done: `Cleared motion on ${node}.`,
+        })),
     });
     this.layers = new Layers(byId("pages"), byId("layers"), {
       page: (n) => this.selection.goToPage(n),
@@ -305,6 +339,7 @@ export class App {
     this.historyUI = new HistoryUI(this);
     this.cmdk = new CommandPalette(this);
     this.exportDlg = new ExportDialog(this);
+    this.presentDlg = new PresentDialog(this);
     this.settingsDlg = new SettingsDialog(this);
     this.assetsPanel = new AssetsPanel(byId("assets"), {
       files: () => this.host?.worker?.files ?? {},
@@ -423,6 +458,7 @@ export class App {
 
   bindControls() {
     byId("save")?.addEventListener("click", () => this.save());
+    byId("present-btn")?.addEventListener("click", () => this.presentDlg.open());
     byId("zoom-in")?.addEventListener("click", () => {
       this.layout.closePopovers();
       this.view.zoomTo(this.view.zoom * 1.25);
@@ -489,6 +525,7 @@ export class App {
       const field = e.target instanceof Element && e.target.closest("input, textarea, select");
       if (mod && !e.altKey) {
         if (key === "s") this.save();
+        else if (e.key === "Enter" && !e.shiftKey) this.presentDlg.open();
         else if (e.key === "," && !e.shiftKey) this.settingsDlg.open();
         else if (key === "e" && e.shiftKey) this.exportDlg.open();
         else if (key === "1") this.layout.setView("design");
@@ -887,7 +924,14 @@ export class App {
       handles: env("node.handles"),
       inspect: env("node.inspect"),
     });
+    void this.refreshMotion();
     await shown;
+  }
+
+  async refreshMotion() {
+    const env = await this.engine.run("motion.inspect", { page: this.page });
+    if (env.ok) this.inspector.setMotionInfo(env.result);
+    else this.inspector.setMotionInfo(null);
   }
 
   /** Outline, render, tokens, and selection after a text change. */
@@ -908,6 +952,7 @@ export class App {
     }
     this.assetsPanel?.refresh();
     this.tabs?.syncActiveMeta();
+    await this.refreshMotion();
     await this.selection.refresh("document");
   }
 

@@ -6,6 +6,7 @@ import { cssColor } from "../util/color.js";
 import { clear, h, num, plural } from "../util/dom.js";
 import { icon, kindIcon } from "../ui/icons.js";
 import { editForm, textField } from "./editform.js";
+import { renderNodeMotionSection, renderPageMotionSection } from "./motion.js";
 
 export class Inspector {
   /** `hooks.set(id, params)`: send `node.set`; resolves `true` on success. */
@@ -14,6 +15,7 @@ export class Inspector {
     this.hooks = hooks;
     this.tokens = [];
     this.outline = null;
+    this.motionInfo = null;
     this.page = 1;
     this.shownId = null;
     this.lastInfo = null;
@@ -30,6 +32,12 @@ export class Inspector {
     this.outline = outline;
     this.page = page || 1;
     if (!this.shownId) this.showEmpty();
+  }
+
+  setMotionInfo(info) {
+    this.motionInfo = info ?? null;
+    if (!this.shownId) this.showEmpty();
+    else if (this.lastInfo) this.show(this.lastInfo);
   }
 
   showEmpty(text = "Select something on the canvas to edit it, or press ⌘K.") {
@@ -138,6 +146,7 @@ export class Inspector {
         ),
       ),
       h("section", { class: "insp-sec" }, h("h3", { text: "Size" }), ...sizeBody),
+      renderPageMotionSection(this.motionInfo, pg.id, this.hooks),
       h(
         "section",
         { class: "insp-sec" },
@@ -412,6 +421,8 @@ export class Inspector {
         ),
       );
     }
+    const motionSec = renderNodeMotionSection(this.motionInfo, info.id, this.hooks);
+    if (motionSec) details.append(motionSec);
     if (info.box) this.box(info.box, details);
     this.attributes(info.attributes ?? [], details);
     if (info.style) this.style(info.style, details);

@@ -21,6 +21,7 @@ const PATHS = {
   theme: '<circle cx="8" cy="8" r="5.25"/><path d="M8 2.75v10.5a5.25 5.25 0 0 0 0-10.5z" fill="currentColor" stroke="none"/>',
   folder: '<path d="M1.75 12.5v-8a1 1 0 0 1 1-1h3l1.5 1.75h5.5a1 1 0 0 1 1 1v6.25a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/>',
   download: '<path d="M8 2.25v8M4.75 7.25 8 10.5l3.25-3.25M2.75 13.5h10.5"/>',
+  play: '<path d="M4.5 3.25 12.75 8 4.5 12.75z"/>',
   close: '<path d="M4 4l8 8M12 4l-8 8"/>',
   chevron: '<path d="M6 4l4 4-4 4"/>',
   page: '<path d="M4 1.75h5.5l2.75 2.75v9.75H4z"/><path d="M9.25 1.75V4.75h3"/>',
