@@ -57,6 +57,9 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         return CliError::usage("error: --fps requires --frames <DIR> or --pipe-ffmpeg <OUT>")
             .emit(json);
     }
+    if args.crf.is_some() && args.pipe_ffmpeg.is_none() {
+        return CliError::usage("error: --crf requires --pipe-ffmpeg <OUT>").emit(json);
+    }
     if args.colorspace.is_some() && args.pdf.is_none() {
         return CliError::usage("error: --colorspace requires --pdf <OUT>").emit(json);
     }
@@ -419,9 +422,12 @@ impl RenderRun<'_> {
                 dir,
                 args.page,
                 render_opts,
-                fps,
-                args.frames.as_deref(),
-                args.pipe_ffmpeg.as_deref(),
+                super::frames::FrameSinks {
+                    fps,
+                    frames_dir: args.frames.as_deref(),
+                    pipe_ffmpeg: args.pipe_ffmpeg.as_deref(),
+                    crf: args.crf.unwrap_or(super::frames::DEFAULT_CRF),
+                },
             )?;
             gate(&summary.diagnostics, &summary.import_files)?;
             self.diagnostics.extend(summary.diagnostics);

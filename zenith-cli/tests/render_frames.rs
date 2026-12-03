@@ -138,3 +138,17 @@ fn fps_flag_overrides_the_page_fps() {
     assert_eq!(report["frames"]["fps"], 20, "{report}");
     assert_eq!(report["frames"]["count"], 36, "{report}");
 }
+
+#[test]
+fn crf_requires_pipe_ffmpeg() {
+    let env = Env::with_doc(DECK);
+    let out = env.zenith(&["render", "t.zen", "--frames", "frames", "--crf", "18"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("--crf requires --pipe-ffmpeg"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = env.zenith(&["render", "t.zen", "--pipe-ffmpeg", "o.mp4", "--crf", "52"]);
+    assert!(!out.status.success(), "crf 52 is out of range");
+}

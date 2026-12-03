@@ -10,6 +10,24 @@ use zenith_pipeline::{FramesOptions, FramesSummary, PipelineError, RenderOptions
 
 const STDERR_CAP: usize = 8192;
 
+/// `--crf` default: visually lossless H.264.
+pub(super) const DEFAULT_CRF: u8 = 16;
+
+/// Deband the 8-bit gradients before encoding: `gradfun` smooths and dithers
+/// only low-contrast areas, so text and edges stay sharp.
+const VIDEO_FILTER: &str = "pad=ceil(iw/2)*2:ceil(ih/2)*2,gradfun=1.2:16";
+
+/// Where a frame stream goes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct FrameSinks<'a> {
+    /// `--fps`; `None` uses the document's first page `fps`.
+    pub fps: Option<u32>,
+    pub frames_dir: Option<&'a Path>,
+    pub pipe_ffmpeg: Option<&'a Path>,
+    /// H.264 CRF for `pipe_ffmpeg`.
+    pub crf: u8,
+}
+
 /// Drop guard ensuring a spawned `ffmpeg` child is always terminated and reaped
 /// even if an early error occurs.
 struct FfmpegProcess {
@@ -19,7 +37,7 @@ struct FfmpegProcess {
 }
 
 impl FfmpegProcess {
-    fn spawn(mp4_out: &Path, fps: u32) -> Result<Self, PipelineError> {
+    fn spawn(mp4_out: &Path, fps: u32, crf: u8) -> Result<Self, PipelineError> {
         let mut child = Command::new("ffmpeg")
             .args([
                 "-y",
@@ -32,11 +50,19 @@ impl FfmpegProcess {
                 "-i",
                 "-",
                 "-vf",
-                "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                VIDEO_FILTER,
                 "-c:v",
                 "libx264",
+                "-preset",
+                "slow",
+                "-tune",
+                "animation",
+                "-crf",
+                &crf.to_string(),
                 "-pix_fmt",
                 "yuv420p",
+                "-movflags",
+                "+faststart",
             ])
             .arg(mp4_out)
             .stdin(Stdio::piped())
@@ -135,10 +161,14 @@ pub(super) fn stream_frames_output(
     project_dir: Option<&Path>,
     page: Option<usize>,
     opts: RenderOptions<'_>,
-    fps: Option<u32>,
-    frames_dir: Option<&Path>,
-    pipe_ffmpeg: Option<&Path>,
+    sinks: FrameSinks<'_>,
 ) -> Result<FramesSummary, PipelineError> {
+    let FrameSinks {
+        fps,
+        frames_dir,
+        pipe_ffmpeg,
+        crf,
+    } = sinks;
     let mut created_dir = false;
     let mut ffmpeg: Option<FfmpegProcess> = None;
     let mut io_error: Option<PipelineError> = None;
@@ -179,7 +209,7 @@ pub(super) fn stream_frames_output(
             }
             if let Some(mp4_out) = pipe_ffmpeg {
                 if ffmpeg.is_none() {
-                    match FfmpegProcess::spawn(mp4_out, frame.fps) {
+                    match FfmpegProcess::spawn(mp4_out, frame.fps, crf) {
                         Ok(proc) => ffmpeg = Some(proc),
                         Err(err) => {
                             io_error = Some(err);

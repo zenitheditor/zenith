@@ -271,8 +271,13 @@ pub struct RenderArgs {
     pub fps: Option<u32>,
 
     /// Stream deterministic PNG frames directly into user-installed `ffmpeg` to encode an MP4 video.
+    /// Encodes H.264 (`-preset slow -tune animation`) with a deband filter against gradient banding.
     #[arg(long, value_name = "OUT")]
     pub pipe_ffmpeg: Option<PathBuf>,
+
+    /// H.264 quality for `--pipe-ffmpeg`: 0 (lossless) to 51 (worst). Default 16, visually lossless.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(0..=51))]
+    pub crf: Option<u8>,
 
     /// Write a vector PDF (with print boxes + DeviceRGB/DeviceCMYK) to this path.
     #[arg(long, value_name = "OUT")]

@@ -30,6 +30,7 @@ Zenith exports deterministic PNG, SVG, and PDF artifacts from editable `.zen` so
 | `--html PATH` | Writes one offline HTML presenter deck with all motion. Read `motion.md`. |
 | `--frames DIR` | Streams `frame_NNNNNN.png` and `manifest.json` for every build step and transition. Read `motion.md`. |
 | `--pipe-ffmpeg PATH` | Encodes the same frames to MP4 through `ffmpeg` on `PATH`. |
+| `--crf N` | H.264 quality for `--pipe-ffmpeg`, 0–51. Default 16. Lower is better and larger. |
 | `--fps N` | Frame rate for `--frames` and `--pipe-ffmpeg`. Default: first page `fps`, else 30. |
 | `--expand-steps` | With `--pdf`: one page per build step. |
 | `--json` | Reports diagnostics, committed output paths, and rasterized regions. |
