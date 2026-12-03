@@ -7,7 +7,9 @@
 mod camera;
 mod eval;
 mod export_ir;
+mod extras;
 mod morph;
+mod paths;
 mod pose;
 mod timeline;
 
@@ -18,7 +20,9 @@ pub use export_ir::{
     ExportSpring, ExportTransition, SlideMotionExportIr, build_slide_export_ir,
     encode_camera_keyframe,
 };
+pub use extras::{CueExtras, FollowState, evaluate_extras, parse_line_set};
 pub use morph::{BoxBounds, TransformMorphDelta, plan_transform_morph};
+pub use paths::{collect_page_paths, page_path_geometry};
 pub use timeline::{
     CompiledCameraKeyframe, CompiledCue, CompiledTransition, CueTrigger, MotionPlan,
     ResolvedEasing, compile_page_motion,

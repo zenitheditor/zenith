@@ -29,6 +29,9 @@ pub struct NodeMotionState {
     pub opacity: f64,
     /// Normalized path draw/write progress in `[0.0, 1.0]`.
     pub trim_end: f64,
+    /// `true` when `trim_end` comes from a `write` cue: text without a
+    /// stroke reveals glyph by glyph instead of trimming strokes.
+    pub write: bool,
     pub visible: bool,
 }
 
@@ -41,6 +44,7 @@ impl Default for NodeMotionState {
             rotate_deg: 0.0,
             opacity: 1.0,
             trim_end: 1.0,
+            write: false,
             visible: true,
         }
     }
@@ -68,6 +72,7 @@ pub fn evaluate_plan(plan: &MotionPlan, query: MotionQuery) -> BTreeMap<String, 
                         rotate_deg: cue.from.rotate_deg,
                         opacity: cue.from.opacity.clamp(0.0, 1.0),
                         trim_end: if is_stroke_reveal { 0.0 } else { 1.0 },
+                        write: cue.write,
                         visible: !is_stroke_reveal && cue.from.opacity > 0.0,
                     });
             }
@@ -124,6 +129,11 @@ fn apply_settled_cue(cue: &CompiledCue, states: &mut BTreeMap<String, NodeMotion
             rotate_deg,
             opacity,
             trim_end: if is_stroke_reveal { 1.0 } else { prev.trim_end },
+            write: if is_stroke_reveal {
+                cue.write
+            } else {
+                prev.write
+            },
             visible: !(cue.is_exit && opacity <= 0.0),
         },
     );
@@ -165,6 +175,7 @@ fn apply_interpolated_cue(
                 rotate_deg: prev.rotate_deg,
                 opacity: prev.opacity,
                 trim_end,
+                write: cue.write,
                 visible: trim_end > 1e-4,
             },
         );
@@ -210,6 +221,7 @@ fn apply_interpolated_cue(
             rotate_deg: lerp(from_rot, to_rot),
             opacity,
             trim_end: prev.trim_end,
+            write: prev.write,
             visible,
         },
     );

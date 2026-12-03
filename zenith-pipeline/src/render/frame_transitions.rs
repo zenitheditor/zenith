@@ -22,10 +22,11 @@ use zenith_scene::ir::PathSegment as ScenePathSegment;
 use zenith_scene::{CompileOptions, CompiledBox, PageCompiler, Scene, SceneCommand};
 
 use super::compile::compile_local_for_render_with_options;
-use super::html_motion::{GeometryBoxes, collect_page_paths, page_path_geometry};
+use super::html_motion::GeometryBoxes;
 use super::options::RenderOptions;
 use crate::error::PipelineError;
 use crate::prepare::govern_compile_diagnostics;
+use zenith_motion::{collect_page_paths, page_path_geometry};
 
 /// Precomputed per-transition state shared across all frames of one page
 /// boundary (`prev_page` -> `curr_page`).

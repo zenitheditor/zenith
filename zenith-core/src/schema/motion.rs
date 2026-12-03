@@ -194,9 +194,8 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ),
             (
                 "--frames DIR / --pipe-ffmpeg OUT.mp4 [--crf N]",
-                "fade/move/scale/rotate/opacity presets, custom tx/ty/scale/rotate/opacity cues, \
-                 all four transitions, morph. NOT rendered yet: camera, draw/write stroke reveal \
-                 (the node appears whole), follow, lines, series. `--frames` writes `manifest.json` with a `timeline` of every step start. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
+                "every preset, pose cues, all four transitions, morph, camera, draw/write, follow, \
+                 lines. NOT rendered yet: series (the chart appears whole). `--frames` writes `manifest.json` with a `timeline` of every step start. Gradients dither against banding. MP4 is H.264, CRF 16 by default",
             ),
             (
                 "--pdf OUT --expand-steps",

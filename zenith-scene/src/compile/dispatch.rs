@@ -52,7 +52,18 @@ pub(in crate::compile) fn compile_node(
     let node_id = node.id().filter(|id| !id.is_empty());
     let motion_state = node_id
         .and_then(|id| cx.motion_states.and_then(|frame| frame.states.get(id)))
-        .copied();
+        .copied()
+        .map(|mut state| {
+            // A `follow` cue places the node on its path.
+            if let Some(&(dx, dy, angle)) =
+                node_id.and_then(|id| cx.motion_states.and_then(|frame| frame.follow.get(id)))
+            {
+                state.tx = dx;
+                state.ty = dy;
+                state.rotate_deg = angle;
+            }
+            state
+        });
     if let Some(state) = motion_state
         && !state.visible
     {
@@ -120,6 +131,16 @@ pub(in crate::compile) fn compile_node(
         connector_strokes,
         effective_ctx,
     );
+    if let Some(state) = motion_state
+        && state.trim_end < 1.0
+    {
+        super::motion_reveal::reveal(commands, start, state.trim_end, state.write);
+    }
+    if let Some(spec) =
+        node_id.and_then(|id| cx.motion_states.and_then(|frame| frame.lines.get(id)))
+    {
+        super::motion_reveal::dim_code_lines(commands, start, spec);
+    }
     if pushed_motion_xform {
         commands.push(SceneCommand::PopTransform);
     }

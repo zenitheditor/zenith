@@ -91,4 +91,9 @@ pub(in crate::compile) struct MotionFrame<'a> {
     /// Each node's static box by id, in page px. Motion scale and rotation
     /// pivot on its center, shifted by the motion translation.
     pub(in crate::compile) boxes: &'a BTreeMap<String, zenith_motion::BoxBounds>,
+    /// Focused `lines` spec by code node id.
+    pub(in crate::compile) lines: BTreeMap<String, String>,
+    /// `follow` offset `(dx, dy, angle_deg)` from each node's static center to
+    /// its point on the path, by node id.
+    pub(in crate::compile) follow: BTreeMap<String, (f64, f64, f64)>,
 }

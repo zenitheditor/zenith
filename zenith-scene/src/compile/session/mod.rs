@@ -9,6 +9,7 @@ mod compile;
 mod fonts;
 mod label_ink;
 mod layout;
+mod motion_frame;
 mod page;
 mod prep;
 

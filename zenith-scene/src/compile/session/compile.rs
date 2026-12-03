@@ -290,9 +290,13 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
                 None
             } else {
                 let plan = zenith_motion::compile_page_motion(page, resolved);
+                let boxes = self.motion_boxes(page_index);
+                let extras = zenith_motion::evaluate_extras(&plan, query);
                 Some(MotionFrame {
                     states: zenith_motion::evaluate_plan(&plan, query),
-                    boxes: self.motion_boxes(page_index),
+                    boxes,
+                    lines: extras.lines,
+                    follow: super::motion_frame::follow_offsets(page, &extras.follow, boxes),
                 })
             }
         });
