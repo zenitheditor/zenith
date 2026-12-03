@@ -11,8 +11,8 @@ use zenith_geometry::{
     morph_plan_to_buffers, plan_geometry_morph, sample_motion_path,
 };
 use zenith_motion::{
-    BoxBounds, ExportCameraKeyframe, ExportGeometryMorph, ExportMorphContour, MotionPlan,
-    SlideMotionExportIr, encode_camera_keyframe,
+    BoxBounds, ExportCameraKeyframe, ExportGeometryMorph, ExportMorphContour, ExportSpring,
+    MotionPlan, ResolvedEasing, SlideMotionExportIr, encode_camera_keyframe,
 };
 
 const FOLLOW_SAMPLE_COUNT: usize = 32;
@@ -80,6 +80,20 @@ pub(super) fn plan_page_geometry_morphs(
         .transition
         .as_ref()
         .map_or(450.0, |tr| tr.duration_ms);
+    let spring = curr_plan
+        .transition
+        .as_ref()
+        .and_then(|tr| match tr.easing {
+            ResolvedEasing::Spring(p) => Some(ExportSpring {
+                stiffness: p.stiffness,
+                damping: p.damping,
+                mass: p.mass,
+                velocity: p.velocity,
+            }),
+            ResolvedEasing::Linear
+            | ResolvedEasing::CubicBezier(_)
+            | ResolvedEasing::Steps { .. } => None,
+        });
 
     let mut out = Vec::new();
     for (to_id, to_node) in &to_paths {
@@ -109,6 +123,7 @@ pub(super) fn plan_page_geometry_morphs(
                 from_node_id: from_id.to_owned(),
                 to_node_id: (*to_id).to_owned(),
                 duration_ms,
+                spring,
                 contours,
             });
         }
@@ -117,10 +132,12 @@ pub(super) fn plan_page_geometry_morphs(
 }
 
 /// Populate `follow_samples` on any cue in `ir` that references a `follow` path
-/// on `page`.
+/// on `page`, expressed as deltas relative to the animated node's compiled box
+/// center so `<g data-zen-id>` never double-offsets or orbits `(0, 0)`.
 pub(super) fn populate_follow_samples(
     page: &Page,
     plan: &MotionPlan,
+    boxes: Option<&BTreeMap<String, BoxBounds>>,
     ir: &mut SlideMotionExportIr,
 ) {
     let paths = collect_page_paths(&page.children);
@@ -158,13 +175,20 @@ pub(super) fn populate_follow_samples(
         let Some(first_contour) = compound.contours().first() else {
             continue;
         };
+        let (origin_x, origin_y) = boxes
+            .and_then(|map| map.get(&export_cue.node_id))
+            .map_or((0.0, 0.0), |b| (b.x + 0.5 * b.w, b.y + 0.5 * b.h));
 
         let mut samples = Vec::with_capacity(FOLLOW_SAMPLE_COUNT + 1);
         for i in 0..=FOLLOW_SAMPLE_COUNT {
             let s = (i as f64) / (FOLLOW_SAMPLE_COUNT as f64);
             if let Ok(Some(sample)) = sample_motion_path(first_contour, s) {
                 let angle = if auto_orient { sample.angle_deg } else { 0.0 };
-                samples.push([sample.point.x as f32, sample.point.y as f32, angle as f32]);
+                samples.push([
+                    (sample.point.x - origin_x) as f32,
+                    (sample.point.y - origin_y) as f32,
+                    angle as f32,
+                ]);
             }
         }
         export_cue.follow_samples = samples;

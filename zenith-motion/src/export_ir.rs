@@ -128,6 +128,8 @@ pub struct ExportGeometryMorph {
     pub from_node_id: String,
     pub to_node_id: String,
     pub duration_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spring: Option<ExportSpring>,
     pub contours: Vec<ExportMorphContour>,
 }
 

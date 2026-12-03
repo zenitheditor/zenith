@@ -149,7 +149,11 @@ pub fn render_html(
             .as_ref()
             .is_some_and(|tr| tr.kind == "morph");
         let has_camera_focus = plan.cameras.iter().any(|c| c.focus.is_some());
-        if (is_morph && slot > 0) || has_camera_focus {
+        let has_follow = plan
+            .steps
+            .values()
+            .any(|cues| cues.iter().any(|c| c.follow.is_some()));
+        if (is_morph && slot > 0) || has_camera_focus || has_follow {
             if is_morph
                 && slot > 0
                 && let Some(&prev_idx) = indices.get(slot - 1)
@@ -263,9 +267,17 @@ pub fn render_html(
                     .with_geometry_morphs(geometry_morphs)
                     .with_cameras(cameras);
                 if let Some(curr_page) = page_ref {
-                    populate_follow_samples(curr_page, plan, &mut ir);
+                    populate_follow_samples(curr_page, plan, page_boxes.get(&index), &mut ir);
                 }
-                serde_json::to_string(&ir).ok()
+                let encoded = serde_json::to_string(&ir).map_err(|e| {
+                    PipelineError::new(
+                        "render.html_failed",
+                        format!("HTML motion serialization failed on page {page_num}: {e}"),
+                        2,
+                    )
+                    .with_import_files(import_files.clone())
+                })?;
+                Some(encoded)
             } else {
                 None
             }

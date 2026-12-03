@@ -1,9 +1,10 @@
 //! Embedded CSS and vanilla JS presenter runtime for single-file HTML decks.
 //!
 //! Supports deterministic forward/reverse click-step builds, Rust-baked CSS
-//! `linear(...)` spring easing with Safari < 17.2 fallback, ~350-byte JS
-//! analytical spring interruption on rapid clicks, and `CompiledBox` SVG
-//! viewBox FLIP `TransformMorph` transitions.
+//! `linear(...)` spring easing with Safari < 17.2 fallback, exact analytical
+//! spring interruption (underdamped, critical, and overdamped), viewBox-space
+//! camera transforms, delta `Follow` paths, `<defs>`-synced `GeometryMorph`,
+//! and iframe `Escape` handoff for Present Mode.
 
 /// Base stylesheet for aspect-fit slide presentation, overview grid, HUD, and reduced motion.
 pub(super) const PRESENTER_CSS: &str = r#"*,*::before,*::after{box-sizing:border-box}
@@ -11,7 +12,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#0b0d12;color:#e5
 #zen-stage{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center}
 .zen-slide{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:0}
 .zen-slide.is-active{display:flex}
-.zen-slide svg{max-width:100vw;max-height:100vh;width:auto;height:auto;display:block;box-shadow:0 12px 48px rgba(0,0,0,.45)}
+.zen-slide svg{max-width:100vw;max-height:100vh;width:auto;height:auto;display:block;overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.45)}
+.zen-slide g[data-zen-id]{transform-box:fill-box;transform-origin:center}
 #zen-hud{position:fixed;right:16px;bottom:14px;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;background:rgba(15,18,26,.78);backdrop-filter:blur(8px);font-size:12px;letter-spacing:.02em;opacity:.75;transition:opacity .2s ease;z-index:20}
 #zen-hud:hover{opacity:1}
 #zen-hud button{appearance:none;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#f3f4f6;border-radius:5px;padding:3px 8px;font-size:12px;cursor:pointer}
@@ -24,8 +26,7 @@ body.is-grid .zen-slide svg{max-width:100%;max-height:220px;box-shadow:none}
 body.show-notes #zen-notes-drawer{display:block}
 @media (prefers-reduced-motion:reduce){*{animation-duration:0.001ms!important;transition-duration:0.001ms!important}}"#;
 
-/// Zero-dependency vanilla JS presenter controller with deterministic reverse-step,
-/// baked CSS `linear(...)` springs, mid-flight JS spring interruption, and viewBox FLIP Morph.
+/// Zero-dependency vanilla JS presenter controller.
 pub(super) const PRESENTER_JS: &str = r#"(function(){
   const slides = Array.from(document.querySelectorAll('.zen-slide'));
   const total = slides.length;
@@ -64,39 +65,76 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     return null;
   }
 
+  function ensureCameraGroup(slideEl) {
+    const svg = slideEl.querySelector('svg');
+    if (!svg) return null;
+    let camG = svg.querySelector('g[data-zen-camera]');
+    if (!camG) {
+      camG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      camG.setAttribute('data-zen-camera', '1');
+      const kids = Array.from(svg.childNodes);
+      kids.forEach(function(ch) {
+        if (ch.nodeType === 1 && ch.tagName.toLowerCase() === 'defs') return;
+        camG.appendChild(ch);
+      });
+      svg.appendChild(camG);
+    }
+    return { svg: svg, g: camG };
+  }
+
+  // Analytical damped harmonic oscillator (underdamped, critical, and overdamped).
+  function evalSpringPair(sp, tSec, y0, v0) {
+    const k = sp.stiffness, c = sp.damping, m = sp.mass;
+    const w0 = Math.sqrt(k / m), z = c / (2 * Math.sqrt(k * m));
+    const b = v0 + z * w0 * y0;
+    const dv = z * w0 * v0 + w0 * w0 * y0;
+    if (z < 1 - 1e-4) {
+      const wd = w0 * Math.sqrt((1 - z) * (1 + z)), d = Math.exp(-z * w0 * tSec);
+      const co = Math.cos(wd * tSec), si = Math.sin(wd * tSec) / wd;
+      return { y: d * (y0 * co + b * si), dy: d * (v0 * co - dv * si), w0: w0 };
+    } else if (z > 1 + 1e-4) {
+      const s = Math.sqrt((z - 1) * (z + 1)), wh = w0 * s;
+      const r1 = -w0 * (z + s), r2 = -w0 / (z + s);
+      const e1 = Math.exp(r1 * tSec), e2 = Math.exp(r2 * tSec);
+      const ch = 0.5 * (e1 + e2), sh = 0.5 * (e2 - e1) / wh;
+      return { y: y0 * ch + b * sh, dy: v0 * ch - dv * sh, w0: w0 };
+    } else {
+      const d = Math.exp(-w0 * tSec);
+      return { y: d * (y0 + b * tSec), dy: d * (v0 - dv * tSec), w0: w0 };
+    }
+  }
+
   function cancelNodeAnim(el) {
     const prev = activeAnims.get(el);
     if (prev) {
       if (prev.raf) cancelAnimationFrame(prev.raf);
-      if (prev.waapi) prev.waapi.cancel();
+      if (prev.waapi) {
+        if (prev.spring && typeof prev.waapi.currentTime === 'number') {
+          const tSec = Math.max(0, prev.waapi.currentTime / 1000);
+          const st = evalSpringPair(prev.spring, tSec, -1, prev.spring.velocity || 0);
+          prev.prog = 1 + st.y;
+          prev.vel = st.dy;
+        }
+        prev.waapi.cancel();
+      }
+      if (Array.isArray(prev.waapis)) {
+        prev.waapis.forEach(function(w){ try { w.cancel(); } catch(_){} });
+      }
       activeAnims.delete(el);
       return prev;
     }
     return null;
   }
 
-  // Analytical damped spring evaluator for mid-flight click interruption (inherits x, v).
   function runSpringInterrupt(el, sp, fromPose, toPose, initProg, initVel) {
-    const k = sp.stiffness, c = sp.damping, m = sp.mass;
-    const w0 = Math.sqrt(k / m), z = c / (2 * Math.sqrt(k * m));
     const y0 = initProg - 1, v0 = initVel;
     const t0 = performance.now();
-    const rec = { raf: 0, prog: initProg, vel: initVel, from: fromPose, to: toPose };
+    const rec = { raf: 0, prog: initProg, vel: initVel, from: fromPose, to: toPose, spring: sp };
     function tick(now) {
       const t = Math.max(0, (now - t0) / 1000);
-      let y, dy;
-      if (z < 1) {
-        const wd = w0 * Math.sqrt(1 - z * z), d = Math.exp(-z * w0 * t);
-        const co = Math.cos(wd * t), si = Math.sin(wd * t) / wd;
-        y = d * (y0 * co + (v0 + z * w0 * y0) * si);
-        dy = d * (v0 * co - (z * w0 * v0 + w0 * w0 * y0) * si);
-      } else {
-        const d = Math.exp(-w0 * t);
-        y = d * (y0 + (v0 + w0 * y0) * t);
-        dy = d * (v0 - (w0 * v0 + w0 * w0 * y0) * t);
-      }
-      const p = 1 + y;
-      rec.prog = p; rec.vel = dy;
+      const st = evalSpringPair(sp, t, y0, v0);
+      const p = 1 + st.y;
+      rec.prog = p; rec.vel = st.dy;
       const lerp = function(a, b){ return a + (b - a) * p; };
       const cur = {
         tx: lerp(fromPose.tx, toPose.tx),
@@ -107,7 +145,7 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
       };
       el.style.transform = poseTransform(cur);
       el.style.opacity = String(cur.opacity);
-      if (Math.abs(y) < 1e-3 && Math.abs(dy) / w0 < 1e-3) {
+      if (Math.abs(st.y) < 1e-3 && Math.abs(st.dy) / st.w0 < 1e-3) {
         el.style.transform = poseTransform(toPose);
         el.style.opacity = String(Math.max(0, Math.min(1, toPose.opacity)));
         activeAnims.delete(el);
@@ -133,12 +171,45 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   }
 
   function applyDrawState(el, revealed, animate, cue) {
-    const shapes = el.querySelectorAll('path,line,polyline,polygon,rect,ellipse,circle');
+    cancelNodeAnim(el);
+    const shapes = Array.from(el.querySelectorAll('path,line,polyline,polygon,rect,ellipse,circle'));
     if (!shapes.length) {
       el.style.visibility = revealed ? 'visible' : 'hidden';
       return;
     }
+    const hasStroke = shapes.some(function(sh) {
+      const st = sh.getAttribute('stroke');
+      return st && st !== 'none';
+    });
+    // Outlined text glyphs are fill-only <path>s: use sequential glyph reveal
+    // instead of no-op strokeDashoffset.
+    if (!hasStroke && cue.write) {
+      el.style.visibility = revealed || animate ? 'visible' : 'hidden';
+      const waapis = [];
+      const dur = Math.max(1, cue.duration_ms || 320);
+      const per = dur / Math.max(1, shapes.length);
+      shapes.forEach(function(sh, idx) {
+        if (!revealed && !animate) {
+          sh.style.opacity = '0';
+          sh.style.visibility = 'hidden';
+        } else if (animate && !reducedMotion && typeof sh.animate === 'function') {
+          sh.style.opacity = '1';
+          sh.style.visibility = 'visible';
+          waapis.push(sh.animate(
+            [{ opacity: 0, visibility: 'visible' }, { opacity: 1, visibility: 'visible' }],
+            { duration: Math.max(40, per * 2), delay: Math.max(0, cue.delay_ms) + idx * per * 0.7, easing: pickEasing(cue), fill: 'both' }
+          ));
+        } else {
+          sh.style.opacity = '1';
+          sh.style.visibility = 'visible';
+        }
+      });
+      if (waapis.length) activeAnims.set(el, { waapis: waapis });
+      return;
+    }
+
     el.style.visibility = revealed || animate ? 'visible' : 'hidden';
+    const waapis = [];
     shapes.forEach(function(sh) {
       let len = 0;
       try { len = typeof sh.getTotalLength === 'function' ? sh.getTotalLength() : 0; } catch(_) { len = 0; }
@@ -151,66 +222,99 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
         sh.style.strokeDasharray = String(len);
         sh.style.strokeDashoffset = '0';
         sh.style.visibility = 'visible';
-        sh.animate(
+        waapis.push(sh.animate(
           [{ strokeDashoffset: len, visibility: 'visible' }, { strokeDashoffset: 0, visibility: 'visible' }],
           { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' }
-        );
+        ));
       } else {
         sh.style.strokeDasharray = '';
         sh.style.strokeDashoffset = '';
         sh.style.visibility = 'visible';
       }
     });
+    if (waapis.length) activeAnims.set(el, { waapis: waapis });
   }
 
   function applyCodeLines(el, linesSpec) {
-    const rows = Array.from(el.querySelectorAll('text'));
-    if (!rows.length) return;
-    if (!linesSpec) {
-      rows.forEach(function(r){ r.style.opacity = ''; });
+    const explicit = Array.from(el.querySelectorAll('[data-zen-line]'));
+    if (explicit.length) {
+      const keep = parseLineSet(linesSpec);
+      explicit.forEach(function(row) {
+        const n = parseInt(row.getAttribute('data-zen-line'), 10);
+        row.style.opacity = !linesSpec || keep.has(n) ? '1' : '0.28';
+      });
       return;
     }
+    // Outlined SVG fallback: cluster glyph <path>s by vertical baseline bands.
+    const paths = Array.from(el.querySelectorAll('path')).filter(function(p) {
+      try { const b = p.getBBox(); return b.width > 0 && b.height > 0 && b.height < 48; } catch(_) { return false; }
+    });
+    if (!paths.length) return;
+    if (!linesSpec) {
+      paths.forEach(function(p){ p.style.opacity = ''; });
+      return;
+    }
+    const items = paths.map(function(p){ const b = p.getBBox(); return { p: p, cy: b.y + 0.5 * b.height }; });
+    items.sort(function(a, b){ return a.cy - b.cy; });
+    const bands = [];
+    items.forEach(function(it) {
+      if (!bands.length || Math.abs(it.cy - bands[bands.length - 1].cy) > 10) {
+        bands.push({ cy: it.cy, els: [it.p] });
+      } else {
+        bands[bands.length - 1].els.push(it.p);
+      }
+    });
     const keep = parseLineSet(linesSpec);
-    rows.forEach(function(r, idx) {
-      r.style.opacity = keep.has(idx + 1) ? '1' : '0.28';
+    bands.forEach(function(band, idx) {
+      const op = keep.has(idx + 1) ? '1' : '0.28';
+      band.els.forEach(function(p){ p.style.opacity = op; });
     });
   }
 
   function applyChartSeries(el, seriesSpec, revealed) {
     if (!seriesSpec) return;
-    const kids = Array.from(el.children);
-    kids.forEach(function(ch, idx) {
-      if (seriesSpec === 'all' || String(idx) === String(seriesSpec)) {
+    const explicit = Array.from(el.querySelectorAll('[data-zen-series]'));
+    const targets = explicit.length ? explicit : Array.from(el.children);
+    targets.forEach(function(ch, idx) {
+      const key = ch.getAttribute('data-zen-series') || String(idx);
+      if (seriesSpec === 'all' || key === String(seriesSpec)) {
         ch.style.opacity = revealed ? '1' : '0';
       }
     });
   }
 
   function applyCamera(slideEl, m, targetStep, animateStep) {
-    const svg = slideEl.querySelector('svg');
-    if (!svg) return;
     const cams = m && Array.isArray(m.cameras) ? m.cameras : [];
+    const cam = ensureCameraGroup(slideEl);
+    if (!cam) return;
+    cancelNodeAnim(cam.g);
     if (!cams.length) {
-      svg.style.transform = '';
-      svg.style.transformOrigin = '';
+      cam.g.style.transform = '';
+      cam.g.style.transformOrigin = '';
       return;
     }
+    const vb = cam.svg.viewBox && cam.svg.viewBox.baseVal;
+    const vw = vb && vb.width ? vb.width : 1280;
+    const vh = vb && vb.height ? vb.height : 720;
+    cam.g.style.transformOrigin = (0.5 * vw) + 'px ' + (0.5 * vh) + 'px';
+
     let activeCam = null;
     cams.forEach(function(c) { if (c.step <= targetStep) activeCam = c; });
     const targetT = activeCam
       ? ('scale(' + activeCam.zoom + ') translate(' + activeCam.tx + 'px,' + activeCam.ty + 'px)')
       : 'none';
-    svg.style.transformOrigin = '50% 50%';
-    if (animateStep > 0 && activeCam && activeCam.step === animateStep && !reducedMotion && typeof svg.animate === 'function') {
-      const prevT = svg.style.transform || 'none';
-      svg.style.transform = targetT;
-      svg.animate([{ transform: prevT }, { transform: targetT }], {
+    if (animateStep > 0 && activeCam && activeCam.step === animateStep && !reducedMotion && typeof cam.g.animate === 'function') {
+      const prevT = cam.g.style.transform || 'none';
+      cam.g.style.transform = targetT;
+      const wa = cam.g.animate([{ transform: prevT }, { transform: targetT }], {
         duration: Math.max(1, activeCam.duration_ms || 450),
         easing: pickEasing(activeCam),
         fill: 'none'
       });
+      wa.onfinish = function(){ activeAnims.delete(cam.g); };
+      activeAnims.set(cam.g, { waapi: wa });
     } else {
-      svg.style.transform = targetT === 'none' ? '' : targetT;
+      cam.g.style.transform = targetT === 'none' ? '' : targetT;
     }
   }
 
@@ -243,27 +347,60 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     return d;
   }
 
+  function collectLinkedDefPaths(slideEl, paths) {
+    const linked = [];
+    const svg = slideEl.querySelector('svg');
+    if (!svg) return linked;
+    paths.forEach(function(p) {
+      ['clip-path', 'mask'].forEach(function(attr) {
+        const ref = p.getAttribute(attr) || '';
+        const m = /url\(#([^)]+)\)/.exec(ref);
+        if (!m) return;
+        const defEl = svg.querySelector('#' + CSS.escape(m[1]));
+        if (!defEl) return;
+        defEl.querySelectorAll('path').forEach(function(dp){ linked.push(dp); });
+      });
+    });
+    return linked;
+  }
+
   function runGeometryMorph(slideEl, gm) {
     const el = findNode(slideEl, gm.to_node_id);
     if (!el || !Array.isArray(gm.contours) || !gm.contours.length) return;
+    cancelNodeAnim(el);
     const paths = Array.from(el.querySelectorAll('path'));
     if (!paths.length) return;
+    const allPaths = paths.concat(collectLinkedDefPaths(slideEl, paths));
     const dur = Math.max(1, gm.duration_ms || 450);
     const t0 = performance.now();
+    const rec = { raf: 0 };
     function tick(now) {
+      const elapsedSec = Math.max(0, (now - t0) / 1000);
       const raw = Math.min(1, Math.max(0, (now - t0) / dur));
-      const eased = 1 - Math.pow(1 - raw, 3);
-      const d = evalMorphPathD(gm.contours, eased);
-      paths.forEach(function(p){ p.setAttribute('d', d); });
-      if (raw < 1) requestAnimationFrame(tick);
+      const eased = gm.spring
+        ? (1 + evalSpringPair(gm.spring, elapsedSec, -1, gm.spring.velocity || 0).y)
+        : (1 - Math.pow(1 - raw, 3));
+      const d = evalMorphPathD(gm.contours, raw >= 1 ? 1 : eased);
+      allPaths.forEach(function(p){ p.setAttribute('d', d); });
+      if (raw < 1) {
+        rec.raf = requestAnimationFrame(tick);
+      } else {
+        activeAnims.delete(el);
+      }
     }
-    requestAnimationFrame(tick);
+    activeAnims.set(el, rec);
+    rec.raf = requestAnimationFrame(tick);
   }
 
   function applyStepState(slideEl, m, targetStep, animateStep) {
     applyCamera(slideEl, m, targetStep, animateStep);
     if (!m || !Array.isArray(m.cues) || !m.cues.length) return;
+    const animatingIds = new Set();
+    if (animateStep > 0 && !reducedMotion) {
+      m.cues.forEach(function(c){ if (c.step === animateStep) animatingIds.add(c.node_id); });
+    }
     const settled = new Map();
+    const settledFollow = new Map();
     m.cues.forEach(function(cue) {
       if (cue.draw || cue.write) {
         const el = findNode(slideEl, cue.node_id);
@@ -284,13 +421,20 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     m.cues.forEach(function(cue) {
       if (!cue.draw && !cue.write && cue.step <= targetStep && cue.step !== animateStep) {
         settled.set(cue.node_id, cue.to);
+        if (Array.isArray(cue.follow_samples) && cue.follow_samples.length) {
+          settledFollow.set(cue.node_id, cue.follow_samples[cue.follow_samples.length - 1]);
+        }
       }
     });
     settled.forEach(function(pose, nodeId) {
+      if (animatingIds.has(nodeId)) return;
       const el = findNode(slideEl, nodeId);
       if (!el) return;
       cancelNodeAnim(el);
-      el.style.transform = poseTransform(pose);
+      const fp = settledFollow.get(nodeId);
+      el.style.transform = fp
+        ? ('translate(' + fp[0] + 'px,' + fp[1] + 'px) rotate(' + fp[2] + 'deg)')
+        : poseTransform(pose);
       el.style.opacity = String(Math.max(0, Math.min(1, pose.opacity)));
     });
     if (animateStep > 0 && !reducedMotion) {
@@ -303,12 +447,16 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
           return;
         }
         if (Array.isArray(cue.follow_samples) && cue.follow_samples.length >= 2 && typeof el.animate === 'function') {
+          cancelNodeAnim(el);
           const frames = cue.follow_samples.map(function(pt) {
-            return { transform: 'translate(' + pt[0] + 'px,' + pt[1] + 'px) rotate(' + pt[2] + 'deg)' };
+            return { transform: 'translate(' + pt[0] + 'px,' + pt[1] + 'px) rotate(' + pt[2] + 'deg)', opacity: 1 };
           });
           const last = frames[frames.length - 1];
           el.style.transform = last.transform;
-          el.animate(frames, { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' });
+          el.style.opacity = '1';
+          const wa = el.animate(frames, { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' });
+          wa.onfinish = function(){ activeAnims.delete(el); };
+          activeAnims.set(el, { waapi: wa });
           return;
         }
         const prev = cancelNodeAnim(el);
@@ -326,7 +474,7 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
             ],
             { duration: Math.max(1, cue.duration_ms), delay: Math.max(0, cue.delay_ms), easing: pickEasing(cue), fill: 'both' }
           );
-          const rec = { waapi: wa, prog: 0.5, vel: 0 };
+          const rec = { waapi: wa, spring: cue.spring || null, prog: 0, vel: 0 };
           wa.onfinish = function(){ activeAnims.delete(el); };
           activeAnims.set(el, rec);
         }
@@ -334,12 +482,14 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     }
   }
 
-  function runSlideTransition(slideEl, m, dir) {
+  function runSlideTransition(slideEl, m, dir, prevIndex) {
     if (reducedMotion || !m || !m.transition) return;
     const tr = m.transition;
     const dur = Math.max(1, tr.duration_ms || 320);
     const easing = pickEasing(tr);
     if (tr.kind === 'morph') {
+      const isForwardAdjacent = dir > 0 && prevIndex === index - 1;
+      if (!isForwardAdjacent) return;
       if (Array.isArray(m.geometry_morphs) && m.geometry_morphs.length) {
         m.geometry_morphs.forEach(function(gm) { runGeometryMorph(slideEl, gm); });
       }
@@ -350,7 +500,7 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
           const el = findNode(slideEl, mp.to_id);
           if (!el || typeof el.animate !== 'function') return;
           const fromT = 'translate(' + mp.cx + 'px,' + mp.cy + 'px) translate(' + mp.dx + 'px,' + mp.dy + 'px) scale(' + mp.sx + ',' + mp.sy + ') translate(' + (-mp.cx) + 'px,' + (-mp.cy) + 'px)';
-          el.animate([{ transform: fromT }, { transform: 'none' }], { duration: dur, easing: easing, fill: 'none' });
+          el.animate([{ transform: fromT, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], { duration: dur, easing: easing, fill: 'none' });
         });
       }
     } else if (tr.kind === 'fade' && typeof slideEl.animate === 'function') {
@@ -387,7 +537,7 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     }
   }
 
-  function render(broadcast, animateStep, slideChanged, dir) {
+  function render(broadcast, animateStep, slideChanged, dir, prevIndex) {
     slides.forEach(function(el, i) {
       el.classList.toggle('is-active', i === index);
       el.setAttribute('aria-hidden', i === index ? 'false' : 'true');
@@ -397,7 +547,7 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
     if (counter) counter.textContent = ms > 0 ? ((index + 1) + ' / ' + total + ' · ' + step + '/' + ms) : ((index + 1) + ' / ' + total);
     updateNotes();
     applyStepState(slides[index], m, step, animateStep);
-    if (slideChanged) runSlideTransition(slides[index], m, dir);
+    if (slideChanged) runSlideTransition(slides[index], m, dir, prevIndex);
     const nextHash = ms > 0 ? ('#p' + (index + 1) + '/s' + step) : ('#p' + (index + 1));
     if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
     if (broadcast && channel) channel.postMessage({ type: 'goto', index: index, step: step });
@@ -407,12 +557,13 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   function gotoState(nextIndex, nextStep, broadcast, animateStep) {
     const targetI = clampSlide(nextIndex);
     const targetS = Math.max(0, Math.min(maxStep(targetI), nextStep));
+    const prevIndex = index;
     const slideChanged = targetI !== index;
     const dir = targetI >= index ? 1 : -1;
     if (!slideChanged && targetS === step && slides[index].classList.contains('is-active')) return;
     index = targetI;
     step = targetS;
-    render(broadcast, animateStep, slideChanged, dir);
+    render(broadcast, animateStep, slideChanged, dir, prevIndex);
   }
 
   function nextAction(broadcast) {
@@ -426,80 +577,77 @@ pub(super) const PRESENTER_JS: &str = r#"(function(){
   function prevAction(broadcast) {
     if (step > 0) {
       gotoState(index, step - 1, broadcast, 0);
-    } else {
+    } else if (index > 0 || meta.loop) {
       const prevI = clampSlide(index - 1);
       gotoState(prevI, maxStep(prevI), broadcast, 0);
     }
   }
 
-  function toggleGrid() { document.body.classList.toggle('is-grid'); scheduleAutoAdvance(); }
-  function toggleNotes() { document.body.classList.toggle('show-notes'); updateNotes(); }
-  function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-    } else {
-      document.exitFullscreen && document.exitFullscreen();
-    }
-  }
-
-  document.addEventListener('keydown', function(e) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    switch (e.key) {
-      case 'ArrowRight': case ' ': case 'PageDown': e.preventDefault(); nextAction(true); break;
-      case 'ArrowLeft': case 'Backspace': case 'PageUp': e.preventDefault(); prevAction(true); break;
-      case 'Home': e.preventDefault(); gotoState(0, 0, true, 0); break;
-      case 'End': e.preventDefault(); gotoState(total - 1, maxStep(total - 1), true, 0); break;
-      case 'g': case 'G': e.preventDefault(); toggleGrid(); break;
-      case 'n': case 'N': e.preventDefault(); toggleNotes(); break;
-      case 'f': case 'F': e.preventDefault(); toggleFullscreen(); break;
-      case 'Escape': document.body.classList.remove('is-grid'); break;
-    }
+  document.getElementById('zen-prev')?.addEventListener('click', function(){ prevAction(true); });
+  document.getElementById('zen-next')?.addEventListener('click', function(){ nextAction(true); });
+  document.getElementById('zen-grid')?.addEventListener('click', function(){
+    document.body.classList.toggle('is-grid');
+    scheduleAutoAdvance();
   });
-
+  document.getElementById('zen-notes-btn')?.addEventListener('click', function(){
+    document.body.classList.toggle('show-notes');
+  });
+  document.getElementById('zen-fs')?.addEventListener('click', function(){
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
   slides.forEach(function(el, i) {
     el.addEventListener('click', function() {
       if (document.body.classList.contains('is-grid')) {
         document.body.classList.remove('is-grid');
         gotoState(i, 0, true, 0);
-      } else {
-        nextAction(true);
       }
     });
   });
 
-  let touchStartX = null;
-  document.addEventListener('touchstart', function(e) {
-    if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
-  }, { passive: true });
-  document.addEventListener('touchend', function(e) {
-    if (touchStartX === null || !e.changedTouches.length) return;
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    touchStartX = null;
-    if (Math.abs(dx) > 40) { if (dx < 0) nextAction(true); else prevAction(true); }
+  window.addEventListener('keydown', function(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'Enter') { e.preventDefault(); nextAction(true); }
+    else if (k === 'ArrowLeft' || k === 'Backspace' || k === 'PageUp') { e.preventDefault(); prevAction(true); }
+    else if (k === 'Home') { e.preventDefault(); gotoState(0, 0, true, 0); }
+    else if (k === 'End') { e.preventDefault(); gotoState(total - 1, maxStep(total - 1), true, 0); }
+    else if (k === 'g' || k === 'G') { e.preventDefault(); document.body.classList.toggle('is-grid'); scheduleAutoAdvance(); }
+    else if (k === 's' || k === 'S') { e.preventDefault(); document.body.classList.toggle('show-notes'); }
+    else if (k === 'f' || k === 'F') { e.preventDefault(); if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
+    else if (k === 'Escape') {
+      if (document.body.classList.contains('is-grid')) {
+        document.body.classList.remove('is-grid');
+        scheduleAutoAdvance();
+      } else if (!document.fullscreenElement && window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'zenith-present-exit' }, '*');
+      }
+    }
+  });
+
+  let touchX = null;
+  window.addEventListener('touchstart', function(e){ if (e.touches.length === 1) touchX = e.touches[0].clientX; }, { passive: true });
+  window.addEventListener('touchend', function(e){
+    if (touchX === null || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 48) { if (dx < 0) nextAction(true); else prevAction(true); }
   }, { passive: true });
 
-  window.addEventListener('hashchange', function() { const st = parseHash(); gotoState(st.i, st.s, false, 0); });
+  window.addEventListener('hashchange', function(){
+    const h = parseHash();
+    gotoState(h.i, h.s, false, 0);
+  });
   if (channel) {
     channel.onmessage = function(ev) {
       if (ev.data && ev.data.type === 'goto' && typeof ev.data.index === 'number') {
-        gotoState(ev.data.index, ev.data.step || 0, false, 0);
+        gotoState(ev.data.index, typeof ev.data.step === 'number' ? ev.data.step : 0, false, 0);
       }
     };
   }
 
-  const prevBtn = document.getElementById('zen-prev');
-  const nextBtn = document.getElementById('zen-next');
-  const gridBtn = document.getElementById('zen-grid');
-  const notesBtn = document.getElementById('zen-notes');
-  const fsBtn = document.getElementById('zen-fs');
-  if (prevBtn) prevBtn.addEventListener('click', function(e){ e.stopPropagation(); prevAction(true); });
-  if (nextBtn) nextBtn.addEventListener('click', function(e){ e.stopPropagation(); nextAction(true); });
-  if (gridBtn) gridBtn.addEventListener('click', function(e){ e.stopPropagation(); toggleGrid(); });
-  if (notesBtn) notesBtn.addEventListener('click', function(e){ e.stopPropagation(); toggleNotes(); });
-  if (fsBtn) fsBtn.addEventListener('click', function(e){ e.stopPropagation(); toggleFullscreen(); });
-
   const init = parseHash();
   index = init.i;
   step = init.s;
-  render(false, 0, false, 1);
+  render(false, 0, false, 1, -1);
 })();"#;
