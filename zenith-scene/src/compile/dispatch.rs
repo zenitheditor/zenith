@@ -136,17 +136,15 @@ pub(in crate::compile) fn compile_node(
     {
         super::motion_reveal::reveal(commands, start, state.trim_end, state.write);
     }
-    if let Some(spec) =
+    if let Some(focus) =
         node_id.and_then(|id| cx.motion_states.and_then(|frame| frame.lines.get(id)))
     {
-        super::motion_reveal::dim_code_lines(commands, start, spec);
+        super::motion_reveal::dim_code_lines(commands, start, focus);
     }
     if let Some(id) = node_id
-        && let Some(specs) = cx
-            .motion_states
-            .and_then(|frame| frame.series_hidden.get(id))
+        && let Some(reveals) = cx.motion_states.and_then(|frame| frame.series.get(id))
     {
-        super::motion_reveal::hide_series(commands, start, id, specs);
+        super::motion_reveal::fade_series(commands, start, id, reveals);
     }
     if pushed_motion_xform {
         commands.push(SceneCommand::PopTransform);

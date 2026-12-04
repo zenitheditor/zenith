@@ -129,6 +129,33 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         })
     }
 
+    /// The page's `camera` keyframes resolved to poses, with the same page
+    /// size and node boxes the render uses. Empty for a page with no camera
+    /// or no valid size.
+    #[must_use]
+    pub fn camera_targets(&self, page_index: usize) -> Vec<zenith_motion::CameraTarget> {
+        let Some(page) = self.lowered.body.pages.get(page_index) else {
+            return Vec::new();
+        };
+        if page.motion.camera.is_empty() {
+            return Vec::new();
+        }
+        let mut ignored = Vec::new();
+        let (Some(page_w), Some(page_h)) = (
+            page_dimension_px(page, "width", &mut ignored),
+            page_dimension_px(page, "height", &mut ignored),
+        ) else {
+            return Vec::new();
+        };
+        let plan = zenith_motion::compile_page_motion(page, &self.prep.resolved);
+        zenith_motion::resolve_camera_targets(
+            &plan,
+            page_w,
+            page_h,
+            Some(self.motion_boxes(page_index)),
+        )
+    }
+
     /// The boxes of [`PageCompiler::compile_page_with_boxes`] without lint,
     /// the scene dropped.
     #[must_use]
@@ -196,16 +223,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         let camera = options
             .motion_query
             .filter(|_| !page.motion.camera.is_empty())
-            .map(|query| {
-                let plan = zenith_motion::compile_page_motion(page, &prep.resolved);
-                let targets = zenith_motion::resolve_camera_targets(
-                    &plan,
-                    page_w,
-                    page_h,
-                    Some(self.motion_boxes(page_index)),
-                );
-                zenith_motion::evaluate_camera(&targets, query)
-            })
+            .map(|query| zenith_motion::evaluate_camera(&self.camera_targets(page_index), query))
             .filter(|pose| !pose.is_identity());
         if let Some(pose) = camera {
             let [a, b, c, d, e, f] = pose.matrix(page_w, page_h, (bleed, bleed));
@@ -297,7 +315,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
                     boxes,
                     lines: extras.lines,
                     follow: super::motion_frame::follow_offsets(page, &extras.follow, boxes),
-                    series_hidden: extras.series_hidden,
+                    series: extras.series,
                 })
             }
         });

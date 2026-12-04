@@ -14,7 +14,7 @@ use zenith_geometry::math;
 use crate::ir::{PathSegment, SceneCommand};
 
 /// Flattening steps per cubic for arc length.
-const CUBIC_STEPS: usize = 16;
+pub(super) const CUBIC_STEPS: usize = 16;
 /// Bezier circle constant for ellipses and rounded corners.
 const KAPPA: f64 = 0.552_284_749_830_793_6;
 
@@ -47,7 +47,7 @@ pub(in crate::compile) fn reveal(
 /// The stroke `cmd` cut to `progress` of its length, as an open `StrokePath`.
 /// `None` for commands that are not strokes.
 fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
-    let (segments, color, stroke_width, linecap) = match cmd {
+    let (segments, color, stroke_width, linecap, dash) = match cmd {
         SceneCommand::StrokePath { segments, .. } => {
             // Keep joins, caps, and miter limit; an open trim has no inside.
             let mut out = cmd.clone();
@@ -72,6 +72,8 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
             color,
             stroke_width,
             stroke_linecap,
+            stroke_dash,
+            stroke_gap,
             ..
         } => (
             vec![
@@ -81,6 +83,7 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
             *color,
             *stroke_width,
             *stroke_linecap,
+            super::stroke_dash::dash_pattern(*stroke_dash, *stroke_gap),
         ),
         SceneCommand::StrokePolyline {
             points,
@@ -93,6 +96,7 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
             *color,
             *stroke_width,
             None,
+            None,
         ),
         SceneCommand::StrokeRect {
             x,
@@ -102,12 +106,15 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
             color,
             stroke_width,
             stroke_linecap,
+            stroke_dash,
+            stroke_gap,
             ..
         } => (
             rounded_rect_segments(*x, *y, *w, *h, [0.0; 4]),
             *color,
             *stroke_width,
             *stroke_linecap,
+            super::stroke_dash::dash_pattern(*stroke_dash, *stroke_gap),
         ),
         SceneCommand::StrokeRoundedRect {
             x,
@@ -119,12 +126,15 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
             color,
             stroke_width,
             stroke_linecap,
+            stroke_dash,
+            stroke_gap,
             ..
         } => (
             rounded_rect_segments(*x, *y, *w, *h, radii.unwrap_or([*radius; 4])),
             *color,
             *stroke_width,
             *stroke_linecap,
+            super::stroke_dash::dash_pattern(*stroke_dash, *stroke_gap),
         ),
         SceneCommand::StrokeEllipse {
             x,
@@ -136,12 +146,15 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
             color,
             stroke_width,
             stroke_linecap,
+            stroke_dash,
+            stroke_gap,
             ..
         } => (
             ellipse_segments(*x, *y, rx.unwrap_or(*w / 2.0), ry.unwrap_or(*h / 2.0)),
             *color,
             *stroke_width,
             *stroke_linecap,
+            super::stroke_dash::dash_pattern(*stroke_dash, *stroke_gap),
         ),
         SceneCommand::FillRect { .. }
         | SceneCommand::FillRoundedRect { .. }
@@ -171,8 +184,12 @@ fn trimmed_stroke(cmd: &SceneCommand, progress: f64) -> Option<SceneCommand> {
         | SceneCommand::BeginNode { .. }
         | SceneCommand::EndNode => return None,
     };
+    let trimmed = trim_segments(&segments, progress);
     Some(SceneCommand::StrokePath {
-        segments: trim_segments(&segments, progress),
+        segments: match dash {
+            Some((on, off)) => super::stroke_dash::dash_segments(&trimmed, on, off),
+            None => trimmed,
+        },
         color,
         stroke_width,
         closed: false,
@@ -466,11 +483,11 @@ fn push_piece(subpaths: &mut Vec<((f64, f64), Vec<Piece>)>, pen: (f64, f64), pie
     }
 }
 
-fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
+pub(super) fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
     math::hypot(b.0 - a.0, b.1 - a.1)
 }
 
-fn cubic_at(p: [(f64, f64); 4], t: f64) -> (f64, f64) {
+pub(super) fn cubic_at(p: [(f64, f64); 4], t: f64) -> (f64, f64) {
     let u = 1.0 - t;
     let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
     (
@@ -575,27 +592,33 @@ fn write_glyphs(commands: &mut Vec<SceneCommand>, start: usize, progress: f64) {
     commands.extend(out);
 }
 
-/// Remove every series tag span of chart `chart_id` in `commands[start..]`
-/// that matches one of the hidden `specs`.
-pub(in crate::compile) fn hide_series(
+/// Apply `reveals` to the series tag spans of chart `chart_id` in
+/// `commands[start..]`. A span at alpha 0 is removed. A span between 0 and 1
+/// draws inside a compositing layer at that opacity, so overlapping passes of
+/// one series (area, line, markers) fade as one.
+pub(in crate::compile) fn fade_series(
     commands: &mut Vec<SceneCommand>,
     start: usize,
     chart_id: &str,
-    specs: &[String],
+    reveals: &[zenith_motion::SeriesReveal],
 ) {
     let prefix = super::chart::series_prefix(chart_id);
     let Some(span) = commands.get(start..) else {
         return;
     };
-    let mut kept = Vec::with_capacity(span.len());
-    let mut skip_depth = 0usize;
-    let hidden = |id: &str| {
-        id.strip_prefix(&prefix).is_some_and(|rest| {
-            specs
-                .iter()
-                .any(|spec| super::chart::series_matches(rest, spec))
-        })
+    // The product of every matching reveal, or `None` when the span is fully shown.
+    let alpha_of = |id: &str| -> Option<f64> {
+        let rest = id.strip_prefix(&prefix)?;
+        let alpha = reveals
+            .iter()
+            .filter(|r| super::chart::series_matches(rest, &r.spec))
+            .map(|r| r.alpha.clamp(0.0, 1.0))
+            .product::<f64>();
+        (alpha < 1.0).then_some(alpha)
     };
+    let mut kept = Vec::with_capacity(span.len() + 2);
+    let mut skip_depth = 0usize;
+    let mut layer_depth = 0usize;
     for cmd in span {
         if skip_depth > 0 {
             if let SceneCommand::BeginNode { .. } = cmd {
@@ -605,10 +628,31 @@ pub(in crate::compile) fn hide_series(
             }
             continue;
         }
+        if layer_depth > 0 {
+            kept.push(cmd.clone());
+            if let SceneCommand::BeginNode { .. } = cmd {
+                layer_depth += 1;
+            } else if let SceneCommand::EndNode = cmd {
+                layer_depth -= 1;
+                if layer_depth == 0 {
+                    kept.push(SceneCommand::PopLayer);
+                }
+            }
+            continue;
+        }
         if let SceneCommand::BeginNode { id, .. } = cmd
-            && hidden(id)
+            && let Some(alpha) = alpha_of(id)
         {
-            skip_depth = 1;
+            if alpha <= 0.0 {
+                skip_depth = 1;
+            } else {
+                kept.push(SceneCommand::PushLayer {
+                    opacity: alpha,
+                    blend_mode: None,
+                });
+                kept.push(cmd.clone());
+                layer_depth = 1;
+            }
             continue;
         }
         kept.push(cmd.clone());
@@ -620,11 +664,30 @@ pub(in crate::compile) fn hide_series(
 /// Opacity of an unfocused code line under `lines`, as the HTML presenter.
 const DIMMED_LINE_ALPHA: u8 = 71; // 0.28 * 255
 
-/// Dim every code line in `commands[start..]` outside the `lines` spec. A
-/// line is a distinct glyph baseline, numbered from 1 top to bottom, gutter
-/// numbers included.
-pub(in crate::compile) fn dim_code_lines(commands: &mut [SceneCommand], start: usize, spec: &str) {
-    let keep = zenith_motion::parse_line_set(spec);
+/// Dim every code line in `commands[start..]` outside the `lines` focus,
+/// cross-faded from the previous focus by the focus progress. A line is a
+/// distinct glyph baseline, numbered from 1 top to bottom, gutter numbers
+/// included.
+pub(in crate::compile) fn dim_code_lines(
+    commands: &mut [SceneCommand],
+    start: usize,
+    focus: &zenith_motion::LineFocus,
+) {
+    let keep = zenith_motion::parse_line_set(&focus.spec);
+    let kept_before = focus.from.as_deref().map(zenith_motion::parse_line_set);
+    let progress = focus.progress.clamp(0.0, 1.0);
+    let strength = |line: u32| -> u8 {
+        let full = |lit: bool| {
+            if lit {
+                255.0
+            } else {
+                f64::from(DIMMED_LINE_ALPHA)
+            }
+        };
+        let to = full(keep.contains(&line));
+        let from = full(kept_before.as_ref().is_none_or(|set| set.contains(&line)));
+        (from + (to - from) * progress).round() as u8
+    };
     let Some(span) = commands.get_mut(start..) else {
         return;
     };
@@ -652,10 +715,11 @@ pub(in crate::compile) fn dim_code_lines(commands: &mut [SceneCommand], start: u
                 .iter()
                 .position(|b| (b - *y).abs() < 0.5)
                 .map_or(0, |i| i as u32 + 1);
-            if !keep.contains(&line) {
-                color.a = scale_alpha(color.a, DIMMED_LINE_ALPHA);
+            let by = strength(line);
+            if by < 255 {
+                color.a = scale_alpha(color.a, by);
                 if let Some(sc) = stroke_color.as_mut() {
-                    sc.a = scale_alpha(sc.a, DIMMED_LINE_ALPHA);
+                    sc.a = scale_alpha(sc.a, by);
                 }
             }
         }
@@ -778,5 +842,90 @@ mod tests {
         let visible: usize = shown.iter().map(|(n, _)| n).sum();
         assert_eq!(visible, 5, "{shown:?}");
         assert!(shown.iter().skip(1).all(|&(_, a)| a < 255), "{shown:?}");
+    }
+
+    fn series_node(index: usize, label: &str) -> Vec<SceneCommand> {
+        vec![
+            SceneCommand::BeginNode {
+                id: format!("ch#series/{index}/{label}"),
+                motion_key: None,
+            },
+            SceneCommand::StrokeLine {
+                x1: 0.0,
+                y1: 0.0,
+                x2: 10.0,
+                y2: 0.0,
+                color: Color::srgb(0, 0, 0, 255),
+                stroke_width: 1.0,
+                stroke_dash: None,
+                stroke_gap: None,
+                stroke_linecap: None,
+            },
+            SceneCommand::EndNode,
+        ]
+    }
+
+    #[test]
+    fn series_fade_in_a_layer_and_hide_at_zero() {
+        let mut cmds = series_node(0, "a");
+        cmds.extend(series_node(1, "b"));
+        cmds.extend(series_node(2, "c"));
+        let reveals = [
+            zenith_motion::SeriesReveal {
+                spec: "a".to_owned(),
+                alpha: 0.0,
+            },
+            zenith_motion::SeriesReveal {
+                spec: "1".to_owned(),
+                alpha: 0.5,
+            },
+        ];
+        fade_series(&mut cmds, 0, "ch", &reveals);
+        // Series a is gone, b draws in a half-opacity layer, c is untouched.
+        assert_eq!(cmds.len(), 8, "{cmds:?}");
+        assert!(matches!(
+            cmds[0],
+            SceneCommand::PushLayer { opacity, blend_mode: None } if (opacity - 0.5).abs() < 1e-12
+        ));
+        assert!(matches!(&cmds[1], SceneCommand::BeginNode { id, .. } if id == "ch#series/1/b"));
+        assert!(matches!(cmds[3], SceneCommand::EndNode));
+        assert!(matches!(cmds[4], SceneCommand::PopLayer));
+        assert!(matches!(&cmds[5], SceneCommand::BeginNode { id, .. } if id == "ch#series/2/c"));
+    }
+
+    #[test]
+    fn a_drawing_dashed_line_keeps_its_dashes() {
+        let mut cmds = vec![SceneCommand::StrokeLine {
+            x1: 0.0,
+            y1: 0.0,
+            x2: 100.0,
+            y2: 0.0,
+            color: Color::srgb(0, 0, 0, 255),
+            stroke_width: 2.0,
+            stroke_dash: Some(10.0),
+            stroke_gap: Some(5.0),
+            stroke_linecap: None,
+        }];
+        reveal(&mut cmds, 0, 0.5, false);
+        let SceneCommand::StrokePath { segments, .. } = &cmds[0] else {
+            panic!("expected a path: {cmds:?}");
+        };
+        // 50 px of a 10-on 5-off pattern: dashes 0-10, 15-25, 30-40, 45-50.
+        let starts: Vec<f64> = segments
+            .iter()
+            .filter_map(|s| match *s {
+                PathSegment::MoveTo { x, .. } => Some(x),
+                _ => None,
+            })
+            .collect();
+        let ends: Vec<f64> = segments
+            .iter()
+            .filter_map(|s| match *s {
+                PathSegment::LineTo { x, .. } => Some(x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(starts, vec![0.0, 15.0, 30.0, 45.0]);
+        assert_eq!(ends, vec![10.0, 25.0, 40.0, 50.0]);
     }
 }

@@ -20,7 +20,9 @@ pub use export_ir::{
     ExportSpring, ExportTransition, SlideMotionExportIr, build_slide_export_ir,
     encode_camera_keyframe,
 };
-pub use extras::{CueExtras, FollowState, evaluate_extras, parse_line_set};
+pub use extras::{
+    CueExtras, FollowState, LineFocus, SeriesReveal, evaluate_extras, parse_line_set,
+};
 pub use morph::{BoxBounds, TransformMorphDelta, plan_transform_morph};
 pub use paths::{collect_page_paths, page_path_geometry};
 pub use timeline::{

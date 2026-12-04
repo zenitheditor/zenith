@@ -1,15 +1,18 @@
-//! Cue state that is not a pose: `lines` code focus and `follow` path travel,
-//! evaluated at a motion query.
+//! Cue state that is not a pose: `lines` code focus, `series` chart reveal,
+//! and `follow` path travel, evaluated at a motion query.
 //!
 //! Matches the HTML presenter: the latest `lines` cue at or before the active
-//! step sets a code node's focused lines; a `follow` cue moves its node along
-//! the path over the cue's eased duration and stays at the path end.
+//! step sets a code node's focused lines, cross-fading from the previous focus
+//! over the cue's eased duration. A `series` cue fades its series in over its
+//! eased duration; before its step the series is hidden. A `follow` cue moves
+//! its node along the path over the cue's eased duration and stays at the
+//! path end.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use crate::eval::MotionQuery;
-use crate::timeline::MotionPlan;
+use crate::timeline::{CompiledCue, MotionPlan};
 
 /// One node's travel along a `follow` path.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,19 +23,39 @@ pub struct FollowState {
     pub progress: f64,
 }
 
+/// A code node's `lines` focus, moving from the previous focus to `spec`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineFocus {
+    /// Focused line spec (`"2-4,7"`).
+    pub spec: String,
+    /// The focus before this cue. `None` means every line at full strength.
+    pub from: Option<String>,
+    /// Eased progress from `from` to `spec`, `0..=1`.
+    pub progress: f64,
+}
+
+/// One `series` spec of a chart that is not fully shown yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeriesReveal {
+    /// `"all"`, a series index, or a series label.
+    pub spec: String,
+    /// Series opacity, `0..1`. `0` before the cue's step.
+    pub alpha: f64,
+}
+
 /// Non-pose cue state at one query.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CueExtras {
-    /// Focused line spec (`"2-4,7"`) by code node id.
-    pub lines: BTreeMap<String, String>,
+    /// `lines` focus by code node id.
+    pub lines: BTreeMap<String, LineFocus>,
     /// Path travel by node id.
     pub follow: BTreeMap<String, FollowState>,
-    /// `series` specs not yet revealed, by chart node id. A series cue reveals
-    /// its series at its step; before then the series is hidden.
-    pub series_hidden: BTreeMap<String, Vec<String>>,
+    /// `series` specs not fully shown, by chart node id. A series absent here
+    /// is fully shown.
+    pub series: BTreeMap<String, Vec<SeriesReveal>>,
 }
 
-/// Evaluate `lines` and `follow` cues of `plan` at `query`.
+/// Evaluate `lines`, `series`, and `follow` cues of `plan` at `query`.
 #[must_use]
 pub fn evaluate_extras(plan: &MotionPlan, query: MotionQuery) -> CueExtras {
     let (active, t_ms) = match query {
@@ -45,32 +68,42 @@ pub fn evaluate_extras(plan: &MotionPlan, query: MotionQuery) -> CueExtras {
         if step > active {
             for cue in cues {
                 if let Some(spec) = &cue.series {
-                    out.series_hidden
+                    out.series
                         .entry(cue.node_id.clone())
                         .or_default()
-                        .push(spec.clone());
+                        .push(SeriesReveal {
+                            spec: spec.clone(),
+                            alpha: 0.0,
+                        });
                 }
             }
             continue;
         }
         for cue in cues {
+            let progress = cue_progress(cue, step == active, t_ms);
             if let Some(spec) = &cue.lines {
-                out.lines.insert(cue.node_id.clone(), spec.clone());
+                let from = out.lines.get(&cue.node_id).map(|f| f.spec.clone());
+                out.lines.insert(
+                    cue.node_id.clone(),
+                    LineFocus {
+                        spec: spec.clone(),
+                        from,
+                        progress,
+                    },
+                );
+            }
+            if let Some(spec) = &cue.series
+                && progress < 1.0
+            {
+                out.series
+                    .entry(cue.node_id.clone())
+                    .or_default()
+                    .push(SeriesReveal {
+                        spec: spec.clone(),
+                        alpha: progress,
+                    });
             }
             if let Some(path_id) = &cue.follow {
-                let progress = match t_ms {
-                    Some(t) if step == active => {
-                        let local = t - cue.delay_ms;
-                        if local <= 0.0 {
-                            0.0
-                        } else if cue.duration_ms <= 0.0 || local >= cue.duration_ms {
-                            1.0
-                        } else {
-                            cue.easing.eval(local / cue.duration_ms, cue.duration_ms)
-                        }
-                    }
-                    Some(_) | None => 1.0,
-                };
                 out.follow.insert(
                     cue.node_id.clone(),
                     FollowState {
@@ -83,6 +116,24 @@ pub fn evaluate_extras(plan: &MotionPlan, query: MotionQuery) -> CueExtras {
         }
     }
     out
+}
+
+/// Eased progress of `cue`, clamped to `0..=1`. A cue of an earlier step, or
+/// of the active step under a settled `Step` query, has finished.
+fn cue_progress(cue: &CompiledCue, in_active_step: bool, t_ms: Option<f64>) -> f64 {
+    let Some(t) = t_ms.filter(|_| in_active_step) else {
+        return 1.0;
+    };
+    let local = t - cue.delay_ms;
+    if local <= 0.0 {
+        0.0
+    } else if cue.duration_ms <= 0.0 || local >= cue.duration_ms {
+        1.0
+    } else {
+        cue.easing
+            .eval(local / cue.duration_ms, cue.duration_ms)
+            .clamp(0.0, 1.0)
+    }
 }
 
 /// The 1-based line numbers of a `lines` spec such as `"2-4,7"`. Parts that
@@ -145,7 +196,7 @@ mod tests {
         let page = doc.body.pages.first().expect("page");
         let plan = compile_page_motion(page, &resolve_tokens(&doc.tokens).resolved);
         let s1 = evaluate_extras(&plan, MotionQuery::Step(1));
-        assert_eq!(s1.lines.get("c").map(String::as_str), Some("1"));
+        assert_eq!(s1.lines.get("c").map(|f| f.spec.as_str()), Some("1"));
         assert!(s1.follow.is_empty());
         let mid = evaluate_extras(
             &plan,
@@ -154,14 +205,17 @@ mod tests {
                 t_ms: 100.0,
             },
         );
-        assert_eq!(mid.lines.get("c").map(String::as_str), Some("2-3"));
+        let focus = mid.lines.get("c").expect("lines");
+        assert_eq!(focus.spec, "2-3");
+        assert_eq!(focus.from.as_deref(), Some("1"));
+        assert!(focus.progress > 0.0 && focus.progress < 1.0);
         let f = mid.follow.get("dot").expect("follow");
         assert!((f.progress - 0.25).abs() < 1e-9 && f.path_id == "track");
-        assert!(mid.series_hidden.is_empty());
+        assert!(mid.series.is_empty());
     }
 
     #[test]
-    fn series_stay_hidden_until_their_step() {
+    fn series_stay_hidden_until_their_step_then_fade_in() {
         let src = r##"zenith version=1 {
   tokens format="zenith-token-v1" {}
   styles {}
@@ -171,7 +225,7 @@ mod tests {
         series label="a" 1.0 2.0
         motion {
           cue step=1 series="0"
-          cue step=2 series="all"
+          cue step=2 series="all" duration=(ms)400 easing="linear"
         }
       }
     }
@@ -181,12 +235,30 @@ mod tests {
         let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
         let page = doc.body.pages.first().expect("page");
         let plan = compile_page_motion(page, &resolve_tokens(&doc.tokens).resolved);
+        let specs = |x: &CueExtras| -> Vec<(String, f64)> {
+            x.series
+                .get("ch")
+                .map(|v| v.iter().map(|r| (r.spec.clone(), r.alpha)).collect())
+                .unwrap_or_default()
+        };
         let s0 = evaluate_extras(&plan, MotionQuery::Step(0));
         assert_eq!(
-            s0.series_hidden.get("ch"),
-            Some(&vec!["0".to_owned(), "all".to_owned()])
+            specs(&s0),
+            vec![("0".to_owned(), 0.0), ("all".to_owned(), 0.0)]
         );
         let s1 = evaluate_extras(&plan, MotionQuery::Step(1));
-        assert_eq!(s1.series_hidden.get("ch"), Some(&vec!["all".to_owned()]));
+        assert_eq!(specs(&s1), vec![("all".to_owned(), 0.0)]);
+        let mid = evaluate_extras(
+            &plan,
+            MotionQuery::StepProgress {
+                step: 2,
+                t_ms: 100.0,
+            },
+        );
+        let fading = specs(&mid);
+        assert_eq!(fading.len(), 1);
+        assert!((fading[0].1 - 0.25).abs() < 1e-9);
+        let s2 = evaluate_extras(&plan, MotionQuery::Step(2));
+        assert!(s2.series.is_empty());
     }
 }

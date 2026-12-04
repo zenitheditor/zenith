@@ -44,6 +44,7 @@ mod paint;
 mod pattern;
 mod pipeline;
 mod session;
+mod stroke_dash;
 mod table;
 mod table_flow;
 mod text;
