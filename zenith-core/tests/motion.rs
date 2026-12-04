@@ -243,3 +243,43 @@ fn step_holds_round_trip_and_need_a_duration() {
     assert_eq!(invalid.len(), 1, "{:?}", report.diagnostics);
     assert_eq!(invalid[0].severity, Severity::Error);
 }
+
+#[test]
+fn two_cues_on_one_line_are_rejected() {
+    let src = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {}
+  styles {}
+  document id="d" {
+    page id="p" w=(px)400 h=(px)400 {
+      rect id="r" x=(px)0 y=(px)0 w=(px)100 h=(px)100 {
+        motion { cue step=1 series="0" cue step=2 wobble=1 }
+      }
+      rect id="ok" x=(px)200 y=(px)0 w=(px)100 h=(px)100 {
+        motion { cue step=1 preset="fade" }
+      }
+    }
+  }
+}
+"##;
+    let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+    let report = validate(&doc);
+    let hits: Vec<_> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "motion.invalid_cue_entry")
+        .collect();
+    assert_eq!(hits.len(), 1, "{:?}", report.diagnostics);
+    let hit = hits.first().expect("one hit");
+    assert_eq!(hit.severity, Severity::Error);
+    assert!(hit.message.contains("extra value `cue`"), "{}", hit.message);
+    assert!(
+        hit.message.contains("repeated property `step`"),
+        "{}",
+        hit.message
+    );
+    assert!(
+        hit.message.contains("unknown property `wobble`"),
+        "{}",
+        hit.message
+    );
+}

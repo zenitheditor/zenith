@@ -274,6 +274,7 @@ mod tests {
             auto_orient: None,
             lines: None,
             series: None,
+            stray_entries: Vec::new(),
             source_span: None,
         };
         assert_eq!(effective_preset(&cue, Some("pop")), "pop");

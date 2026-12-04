@@ -181,6 +181,17 @@ pub(super) fn check_motion(
                 );
             }
             for cue in &node_motion.cues {
+                if !cue.stray_entries.is_empty() {
+                    diagnostics.push(Diagnostic::error(
+                        "motion.invalid_cue_entry",
+                        format!(
+                            "node '{node_id}' has a cue with {}. Put each cue on its own line and use only cue properties.",
+                            cue.stray_entries.join(", ")
+                        ),
+                        cue.source_span,
+                        Some(node_id.clone()),
+                    ));
+                }
                 if cue.step == 0 {
                     diagnostics.push(Diagnostic::error(
                         "motion.invalid_step_order",

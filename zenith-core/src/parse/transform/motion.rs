@@ -1,7 +1,7 @@
 //! KDL transform helpers for motion tokens, page motion metadata, and inline
 //! per-node `motion { cue ... }` blocks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kdl::{KdlEntry, KdlNode, KdlValue};
 
@@ -278,6 +278,7 @@ pub(super) fn transform_node_motion(node: &KdlNode) -> NodeMotion {
                 let auto_orient = optional_bool_prop(child, "auto-orient");
                 let lines = optional_string_prop(child, "lines").map(str::to_owned);
                 let series = optional_string_prop(child, "series").map(str::to_owned);
+                let stray_entries = cue_stray_entries(child);
                 cues.push(MotionCue {
                     step,
                     trigger,
@@ -294,6 +295,7 @@ pub(super) fn transform_node_motion(node: &KdlNode) -> NodeMotion {
                     auto_orient,
                     lines,
                     series,
+                    stray_entries,
                     source_span: node_span(child),
                 });
             }
@@ -305,6 +307,46 @@ pub(super) fn transform_node_motion(node: &KdlNode) -> NodeMotion {
         cues,
         source_span: node_span(node),
     }
+}
+
+/// Property names a `cue` takes.
+const CUE_PROPS: &[&str] = &[
+    "step",
+    "trigger",
+    "preset",
+    "delay",
+    "duration",
+    "easing",
+    "tx",
+    "ty",
+    "scale",
+    "rotate",
+    "opacity",
+    "follow",
+    "auto-orient",
+    "lines",
+    "series",
+];
+
+/// Describe each entry of a `cue` node that a cue does not take: positional
+/// values, unknown property names, and repeats of a property.
+fn cue_stray_entries(node: &KdlNode) -> Vec<String> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    for entry in node.entries() {
+        match entry.name() {
+            None => out.push(format!("extra value `{}`", entry.value())),
+            Some(name) => {
+                let key = name.value();
+                if !CUE_PROPS.contains(&key) {
+                    out.push(format!("unknown property `{key}`"));
+                } else if !seen.insert(key) {
+                    out.push(format!("repeated property `{key}`"));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Recursively scan a renderable KDL node subtree and extract any inline

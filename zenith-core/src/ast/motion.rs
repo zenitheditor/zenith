@@ -286,6 +286,10 @@ pub struct MotionCue {
     pub lines: Option<String>,
     /// Optional `chart` series/bar reveal selector (e.g. `"0"`, `"all"`, or series name).
     pub series: Option<String>,
+    /// Entries a cue does not take, in source order: extra positional values,
+    /// unknown property names, and repeated properties. Validation rejects a
+    /// cue with any. Two cues written on one line parse as one cue with these.
+    pub stray_entries: Vec<String>,
     pub source_span: Option<Span>,
 }
 

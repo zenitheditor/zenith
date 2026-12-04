@@ -175,6 +175,7 @@ pub(super) fn apply_set_node_motion(
                 auto_orient: None,
                 lines: None,
                 series: None,
+                stray_entries: Vec::new(),
                 source_span: None,
             };
             patch_cue(&mut cue);

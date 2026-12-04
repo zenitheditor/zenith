@@ -686,6 +686,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "A page `camera` keyframe specifies a non-positive or non-finite `zoom`.",
     ),
     info(
+        "motion.invalid_cue_entry",
+        Severity::Error,
+        "A motion cue has an extra value, an unknown property, or a repeated property.",
+    ),
+    info(
         "motion.invalid_hold",
         Severity::Error,
         "A page `hold` has no parseable `duration`.",
