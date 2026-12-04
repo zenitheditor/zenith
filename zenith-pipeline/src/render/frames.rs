@@ -159,7 +159,7 @@ struct FramesManifest<'a> {
     height: u32,
     cancelled: bool,
     timeline: Vec<TimelineSegment>,
-    events: Vec<super::frame_events::CueEvent>,
+    events: Vec<super::frame_events::MotionEvent>,
 }
 
 /// One contiguous run of frames: a page transition or one build step,
@@ -179,6 +179,23 @@ struct TimelineSegment {
 }
 
 /// Group `schedule` into transition and step segments, in frame order.
+/// The export frame rate: `requested` (`--fps`), else the first page `fps`,
+/// else [`DEFAULT_FPS`]. Zero is an error, so frame export and a single-frame
+/// preview always agree on the timeline.
+fn resolve_fps(doc: &Document, requested: Option<u32>) -> Result<u32, PipelineError> {
+    let fps = requested
+        .or_else(|| doc.body.pages.first().and_then(|p| p.motion.fps))
+        .unwrap_or(DEFAULT_FPS);
+    if fps == 0 {
+        return Err(PipelineError::new(
+            "render.invalid_fps",
+            "fps must be a positive integer (e.g. 30 or 60); fix --fps or the first page `fps`",
+            2,
+        ));
+    }
+    Ok(fps)
+}
+
 fn timeline_segments(schedule: &[FrameSpec], doc: &Document, fps: u32) -> Vec<TimelineSegment> {
     let mut out: Vec<TimelineSegment> = Vec::new();
     for spec in schedule {
@@ -236,18 +253,10 @@ pub fn render_frames(
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
 
-    let fps = frames_opts
-        .fps
-        .or_else(|| doc.body.pages.first().and_then(|p| p.motion.fps))
-        .unwrap_or(DEFAULT_FPS);
-    if fps == 0 {
-        return Err(PipelineError::new(
-            "render.invalid_fps",
-            "fps must be a positive integer (e.g. 30 or 60); fix --fps or the first page `fps`",
-            2,
-        )
-        .with_import_files(import_files));
-    }
+    let fps = match resolve_fps(&doc, frames_opts.fps) {
+        Ok(fps) => fps,
+        Err(e) => return Err(e.with_import_files(import_files)),
+    };
 
     let indices: Vec<usize> = match page {
         Some(p) => vec![
@@ -302,7 +311,16 @@ pub fn render_frames(
     let mut schedule: Vec<FrameSpec> = Vec::new();
     let mut transitions: Vec<PreparedTransition> = Vec::new();
     let mut prev_page_state: Option<(usize, MotionPlan)> = None;
-    let mut events: Vec<super::frame_events::CueEvent> = Vec::new();
+    let mut events: Vec<super::frame_events::MotionEvent> = Vec::new();
+    // Ideal clip time in seconds. Each segment ends at the frame nearest its
+    // ideal end, so rounding never accumulates and the clip length barely
+    // depends on the frame rate.
+    let mut clip_sec = 0.0_f64;
+    let frames_until = |end_sec: f64, emitted: usize| -> usize {
+        ((end_sec * fps_f).round() as usize)
+            .saturating_sub(emitted)
+            .max(1)
+    };
 
     let trans_ctx = TransitionRenderCtx {
         doc: &doc,
@@ -338,7 +356,15 @@ pub fn render_frames(
             let transition_idx = transitions.len();
             transitions.push(prepared);
 
-            let trans_frames = ((tr.duration_ms / 1000.0) * fps_f).round().max(1.0) as usize;
+            clip_sec += tr.duration_ms / 1000.0;
+            let trans_frames = frames_until(clip_sec, schedule.len());
+            events.push(super::frame_events::transition_event(
+                page_index,
+                &pg.id,
+                tr,
+                schedule.len() as f64 / fps_f,
+                (schedule.len() + trans_frames) as f64 / fps_f,
+            ));
             for local_idx in 0..trans_frames {
                 let frame_index = schedule.len();
                 let u = ((local_idx as f64) + 0.5) / (trans_frames as f64);
@@ -364,7 +390,8 @@ pub fn render_frames(
             let hold_ms = step_hold_ms(&doc, page_index, step);
             let step_total_sec =
                 step_dwell_ms(active_ms, hold_ms, auto_advance_ms, frame_ms) / 1000.0;
-            let count = ((step_total_sec * fps_f).round() as usize).max(1);
+            clip_sec += step_total_sec;
+            let count = frames_until(clip_sec, schedule.len());
             for local_idx in 0..count {
                 let frame_index = schedule.len();
                 let local_t_ms = (local_idx as f64) * 1000.0 / fps_f;
@@ -390,13 +417,17 @@ pub fn render_frames(
             }
         }
 
-        if !plan.steps.is_empty() {
+        if !plan.steps.is_empty() || !plan.cameras.is_empty() {
+            let cameras = compiler.camera_targets(page_index);
             events.extend(super::frame_events::page_events(
-                page_index,
-                &pg.id,
-                &plan,
-                &step_starts,
-                &compiler.compiled_boxes(page_index),
+                super::frame_events::PageEvents {
+                    page_index,
+                    page_id: &pg.id,
+                    plan: &plan,
+                    step_starts: &step_starts,
+                    boxes: &compiler.compiled_boxes(page_index),
+                    cameras: &cameras,
+                },
             ));
         }
         prev_page_state = Some((page_index, plan));
@@ -599,13 +630,7 @@ pub fn render_frame_at(
         .get(page_index)
         .map(|pg| compile_page_motion(pg, &resolved));
     let max_step = plan.as_ref().map_or(0, |p| p.max_step);
-    let fps = doc
-        .body
-        .pages
-        .first()
-        .and_then(|pg| pg.motion.fps)
-        .filter(|f| *f > 0)
-        .unwrap_or(DEFAULT_FPS);
+    let fps = resolve_fps(&doc, None)?;
 
     let (chosen_step, query) = if let Some(s) = step {
         let clamped = s.min(max_step);

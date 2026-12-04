@@ -95,7 +95,9 @@ pub fn motion_descriptor() -> MotionDescriptor {
             at step 0. Each cue names a `step` >= 1; all cues with the same step play together. \
             The HTML presenter advances one step per click or arrow key. Frame and MP4 export play \
             every step in order: each step lasts the page `auto-advance` (inherited from the first \
-            page), else its longest cue plus 0.6 s. The next page then enters through its \
+            page), else its longest cue plus 0.6 s. A step whose cues or camera move run longer \
+            than `auto-advance` lasts that motion plus 1/60 s. Clip length is the same at any \
+            `fps` to within one frame. The next page then enters through its \
             `transition`. A cue without `duration` uses `motion-defaults duration`, else the spring \
             settle time, else 320 ms. A cue without `easing` uses `motion-defaults easing`, else \
             `ease-out`. Pose fields are end values relative to the authored place; a field a cue \
@@ -107,8 +109,9 @@ pub fn motion_descriptor() -> MotionDescriptor {
         page_attributes: &[
             (
                 "auto-advance",
-                "duration — time from the start of each step to the next step or page. Pages \
-                 without it inherit the first page value. Drives HTML autoplay and frame/MP4 pacing. \
+                "duration — time from the start of each step to the next step or page, at least \
+                 the step's longest motion plus 1/60 s. Pages without it inherit the first \
+                 page value. Drives HTML autoplay and frame/MP4 pacing. \
                  A `hold` child overrides it per step",
             ),
             (
@@ -140,7 +143,7 @@ pub fn motion_descriptor() -> MotionDescriptor {
                 "camera",
                 "`camera step=2 focus=\"node.id\" zoom=1.4 pan-x=0 pan-y=0 duration=(ms)600 \
                  easing=\"gentle\"` — page pan and zoom at a step. `focus` centers a node on this \
-                 page. Repeat for more keyframes",
+                 page as far as the view stays inside the page. Repeat for more keyframes",
             ),
             (
                 "hold",
@@ -184,11 +187,13 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ("auto-orient", "bool — rotate along the `follow` path"),
             (
                 "lines",
-                "`\"2-4,7\"` — on a `code` node, highlight these lines and dim the rest",
+                "`\"2-4,7\"` — on a `code` node, highlight these lines and dim the rest. The focus \
+                 cross-fades from the previous focus over the cue's `duration` and `easing`",
             ),
             (
                 "series",
-                "`\"0\"`, `\"all\"`, or a series label — on a `chart` node, the series stays hidden until this cue's step",
+                "`\"0\"`, `\"all\"`, or a series label — on a `chart` node, the series stays hidden \
+                 until this cue's step, then fades in over the cue's `duration` and `easing`",
             ),
         ],
         presets: PRESETS,
@@ -203,7 +208,9 @@ pub fn motion_descriptor() -> MotionDescriptor {
             ),
             (
                 "--frames DIR / --video OUT.mp4|.mkv [--codec h264|av1|hevc] [--cq N]",
-                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start and `events`: each cue's node, start and end seconds, page box, and from/to pose. Gradients dither against banding. Video encodes in-process: H.264 (default, quality 18) or AV1 on the CPU, or NVENC in an `nvenc` build. No ffmpeg",
+                "every feature the HTML presenter has except notes, autoplay, and loop. `--frames` writes `manifest.json` with a `timeline` of every step start and `events`: every cue, camera move, and page transition, with its `kind`, node, start, \
+                 arrive, and end seconds, page box, and from/to pose. `arrive_sec` is when the motion \
+                 first comes within 2% of its target: a spring arrives well before it ends. Gradients dither against banding. Video encodes in-process: H.264 (default, quality 18) or AV1 on the CPU, or NVENC in an `nvenc` build. No ffmpeg",
             ),
             (
                 "--pdf OUT --expand-steps",

@@ -20,10 +20,12 @@ it.
 - **Native video export (`zenith-cli`):** `zenith render --video OUT.mp4|.mkv` encodes in-process through vidr: H.264 (default) or AV1 on the CPU, H.264/HEVC/AV1 on NVENC with the `nvenc` feature. `--codec`, `--encoder`, and `--cq` set codec, backend, and quality.
 - **Raster motion parity (`zenith-motion`, `zenith-scene`):** frames and video render camera moves, `draw`/`write`, `follow`, code `lines`, and chart `series` as the HTML presenter does.
 - **Video pacing (`zenith-core`, `zenith-pipeline`):** frame export follows page `auto-advance` and `fps`; page `hold step=N duration=…` sets one step's settled hold.
-- **Frames manifest (`zenith-pipeline`):** `manifest.json` lists a step `timeline` and per-cue `events` (node, start, end, page box, from/to pose). `--json` reports the frame count, fps, and duration.
+- **Frames manifest (`zenith-pipeline`):** `manifest.json` lists a step `timeline` and `events` for every cue, camera move, and page transition (`kind`, node, start, arrive, and end seconds, page box, from/to pose). `arrive_sec` is when the motion first comes within 2% of its target, where a hit sound lands. `--json` reports the frame count, fps, and duration.
 - **`zenith schema motion` (`zenith-cli`):** the motion grammar, every preset, trigger, transition, and easing, and which export renders each feature.
-- **Diagnostics (`zenith-core`):** `motion.unknown_keyword`, `motion.unknown_target`, `motion.invalid_hold`, `code.unknown_language`, `text.collapsed_indent`.
+- **Diagnostics (`zenith-core`):** `motion.unknown_keyword`, `motion.unknown_target`, `motion.invalid_hold`, `motion.invalid_cue_entry`, `code.unknown_language`, `text.collapsed_indent`. `motion.invalid_cue_entry` rejects a cue with an extra value, an unknown property, or a repeated property, as two cues written on one line produce.
+- **Font asset family warning (`zenith-pipeline`):** render warns when a `font` asset registers a family that no `fontFamily` token names, and prints that family.
 - **KDL highlighting (`zenith-core`):** `code language="kdl"` (or `zen`).
+- **Fading focus and reveal (`zenith-motion`, `zenith-scene`, `zenith-render`):** a `lines` cue cross-fades the code focus, and a `series` cue fades its series in, over the cue's `duration` and `easing`. Before, both switched in one frame.
 
 ### Changed
 
@@ -37,6 +39,11 @@ it.
 ### Fixed
 
 - Shape morphs and `follow` paths inside frames or groups use page coordinates.
+- **Camera focus (`zenith-motion`):** a zoomed `focus` near a page edge no longer shows the area outside the page. The pan stops where the view meets the page edge.
+- **Clip length (`zenith-pipeline`):** each step ends at the frame nearest its running clip time, so clip length no longer changes with `fps`.
+- **Dashed strokes while drawing (`zenith-scene`):** a dashed line, rect, or ellipse keeps its dashes during a `draw` cue in frames and video. Before, it drew solid and turned dashed at the end.
+- **Failed video encode (`zenith-cli`):** `--video` writes to `.<name>.partial` and renames it on success. A failed encode leaves no partial file and keeps any earlier file at the output path.
+- **Preview frame rate (`zenith-pipeline`):** a single-frame preview rejects `fps=0` as frame export does, instead of falling back to 30.
 
 ## [0.3.0] — 2026-12-03
 

@@ -120,15 +120,26 @@ fn frames_follow_auto_advance_and_page_fps_and_report_in_json() {
         ]
     );
     let events = manifest["events"].as_array().expect("events array");
-    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events.len(), 2, "{events:?}");
     let e = &events[0];
+    assert_eq!(e["kind"], "cue");
     assert_eq!(e["node"], "card");
     assert_eq!(e["preset"], "fade");
     assert_eq!(e["start_sec"], 0.5);
     assert_eq!(e["end_sec"], 0.7);
+    let arrive = e["arrive_sec"].as_f64().expect("arrive_sec");
+    assert!(arrive > 0.5 && arrive < 0.7, "{e}");
     assert_eq!(e["box"], serde_json::json!([8.0, 8.0, 24.0, 16.0]));
     assert_eq!(e["from"][4], 0.0);
     assert_eq!(e["to"][4], 1.0);
+    // The fade into page 2 runs over frames 11-13: 1.0 s to 1.3 s.
+    let t = &events[1];
+    assert_eq!(t["kind"], "transition");
+    assert_eq!(t["page"], 2);
+    assert_eq!(t["preset"], "fade");
+    assert_eq!(t["start_sec"], 1.0);
+    assert_eq!(t["end_sec"], 1.3);
+    assert!(t.get("node").is_none() && t.get("from").is_none(), "{t}");
     assert!(env.path("frames/frame_000018.png").exists());
     assert!(!env.path("frames/frame_000019.png").exists());
 }
@@ -191,6 +202,8 @@ fn video_writes_every_frame_to_mp4_and_mkv() {
             vidr::media::read_stream_facts(&input).unwrap_or_else(|e| panic!("facts {name}: {e}"));
         assert_eq!(facts.frames.len(), 18, "{name}");
         assert_eq!(facts.geometry.coded.width(), 64, "{name}");
+        // The encode writes `.<name>.partial` and renames it when it finishes.
+        assert!(!env.path(&format!(".{name}.partial")).exists(), "{name}");
     }
 }
 
@@ -210,4 +223,104 @@ fn step_hold_overrides_auto_advance_for_its_step() {
     );
     // Step 1: 200 ms fade + 1 s hold = 12 frames instead of 5; total 18 + 7.
     assert_eq!(json(&out)["frames"]["count"], 25);
+}
+
+/// One page at 10 fps: a code `lines` cue at step 1, then a camera that
+/// zooms onto a box near the right edge at step 2.
+const CAMERA_DOC: &str = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.fg" type="color" value="#f8fafc"
+  }
+  styles {}
+  document id="d" {
+    page id="p1" w=(px)400 h=(px)200 auto-advance=(ms)500 fps=10 {
+      camera step=2 focus="box" zoom=2 duration=(ms)400
+      code id="src" x=(px)10 y=(px)10 w=(px)200 h=(px)80 language="kdl" {
+        content "a\nb\nc"
+        motion {
+          cue step=1 lines="2"
+        }
+      }
+      rect id="box" x=(px)360 y=(px)85 w=(px)30 h=(px)30 fill=(token)"color.fg"
+    }
+  }
+}
+"##;
+
+#[test]
+fn manifest_events_list_lines_focus_and_camera_moves() {
+    let env = Env::with_doc(CAMERA_DOC);
+    let out = env.zenith(&["render", "t.zen", "--frames", "frames", "--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(env.path("frames/manifest.json")).expect("read manifest"),
+    )
+    .expect("manifest json");
+    let events = manifest["events"].as_array().expect("events array");
+    assert_eq!(events.len(), 2, "{events:?}");
+
+    // A `lines` cue cross-fades the focus over its duration (320 ms default).
+    let lines = &events[0];
+    assert_eq!(lines["kind"], "cue");
+    assert_eq!(lines["node"], "src");
+    assert_eq!(lines["preset"], "lines");
+    let start = lines["start_sec"].as_f64().expect("start");
+    let end = lines["end_sec"].as_f64().expect("end");
+    let arrive = lines["arrive_sec"].as_f64().expect("arrive");
+    assert!((end - start - 0.32).abs() < 1e-9, "{lines}");
+    assert!(arrive > start && arrive <= end, "{lines}");
+
+    // The camera starts at step 2 and runs 0.4 s. Its zoom is pose scale.
+    let cam = &events[1];
+    assert_eq!(cam["kind"], "camera");
+    assert_eq!(cam["node"], "box");
+    assert_eq!(cam["step"], 2);
+    let start = cam["start_sec"].as_f64().expect("start");
+    let end = cam["end_sec"].as_f64().expect("end");
+    assert!((end - start - 0.4).abs() < 1e-9, "{cam}");
+    assert_eq!(cam["from"][2], 1.0);
+    assert_eq!(cam["to"][2], 2.0);
+    // Centering the box needs a pan of -175 px. At zoom 2 the view keeps
+    // inside the page up to -100 px.
+    assert_eq!(cam["to"][0], -100.0, "{cam}");
+}
+
+/// Three steps of 1/3 s each: 1 s of clip at any frame rate.
+const THIRDS_DOC: &str = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.fg" type="color" value="#f8fafc"
+  }
+  styles {}
+  document id="d" {
+    page id="p1" w=(px)64 h=(px)36 auto-advance=(ms)333.3333 {
+      rect id="a" x=(px)8 y=(px)8 w=(px)8 h=(px)8 fill=(token)"color.fg" {
+        motion {
+          cue step=1 preset="fade" duration=(ms)100
+          cue step=2 preset="fade-out" duration=(ms)100
+        }
+      }
+    }
+  }
+}
+"##;
+
+#[test]
+fn clip_length_does_not_drift_with_the_frame_rate() {
+    for (fps, frames) in [("10", 10), ("60", 60)] {
+        let env = Env::with_doc(THIRDS_DOC);
+        let out = env.zenith(&[
+            "render", "t.zen", "--frames", "frames", "--fps", fps, "--json",
+        ]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report = json(&out);
+        assert_eq!(report["frames"]["count"], frames, "fps {fps}: {report}");
+    }
 }

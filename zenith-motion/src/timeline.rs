@@ -43,6 +43,23 @@ impl ResolvedEasing {
             }
         }
     }
+
+    /// The first time, in whole ms from the start, at which progress comes
+    /// within 2% of the target. A sound placed here lands when the motion
+    /// visibly arrives: a spring arrives well before it settles. Returns
+    /// `duration_ms` when progress never gets that close before the end.
+    #[must_use]
+    pub fn arrive_ms(self, duration_ms: f64) -> f64 {
+        let duration_ms = duration_ms.max(0.0);
+        let whole_ms = duration_ms.ceil() as u32;
+        for ms in 0..whole_ms {
+            let t = f64::from(ms);
+            if self.eval(t / duration_ms, duration_ms) >= 0.98 {
+                return t;
+            }
+        }
+        duration_ms
+    }
 }
 
 /// How a cue starts relative to the step or previous cue.
@@ -505,5 +522,14 @@ mod tests {
             };
             assert_eq!(parsed, expected, "trigger '{trigger}'");
         }
+    }
+
+    #[test]
+    fn a_bouncy_spring_arrives_well_before_it_settles() {
+        let bouncy = resolve_named_easing("bouncy");
+        let arrive = bouncy.arrive_ms(1000.0);
+        assert!(arrive > 0.0 && arrive < 300.0, "{arrive}");
+        assert!((ResolvedEasing::Linear.arrive_ms(1000.0) - 980.0).abs() < 1e-9);
+        assert!(ResolvedEasing::Linear.arrive_ms(0.0).abs() < 1e-9);
     }
 }

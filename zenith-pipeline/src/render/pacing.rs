@@ -12,6 +12,11 @@ use zenith_motion::MotionPlan;
 /// Settled hold after a step's motion ends when no `auto-advance` applies.
 pub const DEFAULT_HOLD_MS: f64 = 600.0;
 
+/// Settled time after motion that outlasts `auto-advance`: one 60 fps frame.
+/// A fixed time, not one frame at the export rate, so the clip length does
+/// not depend on `fps`.
+pub const SETTLE_MS: f64 = 1000.0 / 60.0;
+
 /// The `auto-advance` in milliseconds that applies to `page_index`: the page's
 /// own value, else the document's first page value. `None` when neither is a
 /// positive finite duration.
@@ -71,8 +76,8 @@ pub fn step_hold_ms(doc: &Document, page_index: usize, step: u32) -> Option<f64>
 
 /// Total time in milliseconds one step occupies on the timeline: its motion
 /// plus the settled hold. A step `hold` wins. Else, with `auto-advance`, the
-/// step lasts the larger of the `auto-advance` value and its motion plus one
-/// frame, so motion never cuts.
+/// step lasts the larger of the `auto-advance` value and its motion plus
+/// [`SETTLE_MS`], so motion never cuts.
 #[must_use]
 pub fn step_dwell_ms(
     active_ms: f64,
@@ -84,7 +89,7 @@ pub fn step_dwell_ms(
         return active_ms + hold.max(frame_ms);
     }
     match auto_advance_ms {
-        Some(auto) => auto.max(active_ms + frame_ms),
+        Some(auto) => auto.max(active_ms + SETTLE_MS),
         None => active_ms + DEFAULT_HOLD_MS.max(frame_ms),
     }
 }
@@ -127,7 +132,7 @@ mod tests {
         assert_eq!(step_dwell_ms(400.0, None, Some(2500.0), frame), 2500.0);
         assert_eq!(
             step_dwell_ms(900.0, None, Some(500.0), frame),
-            900.0 + frame
+            900.0 + SETTLE_MS
         );
         assert_eq!(step_dwell_ms(0.0, None, None, 1000.0), 1000.0);
         assert_eq!(
