@@ -1,5 +1,6 @@
 //! Page camera in raster compiles: identity before its step, then a zoom about
-//! the page center, and `focus` centering a node.
+//! the page center, and `focus` centering a node while the view stays inside
+//! the page.
 
 mod common;
 use common::parse;
@@ -65,9 +66,20 @@ fn camera_waits_for_its_step_then_zooms_about_the_center() {
 
 #[test]
 fn focus_centers_the_focused_node() {
+    let src = ZOOM
+        .replace("camera step=1 zoom=2", "camera step=1 focus=\"r\" zoom=2")
+        .replace("x=(px)0 y=(px)0 w=(px)100", "x=(px)400 y=(px)200 w=(px)100");
+    let m = camera_matrix(&src, MotionQuery::Step(1)).expect("camera");
+    // The node center (450, 250) lands on the page center.
+    assert!((m[0] * 450.0 + m[4] - 500.0).abs() < 1e-9, "{m:?}");
+    assert!((m[3] * 250.0 + m[5] - 250.0).abs() < 1e-9, "{m:?}");
+}
+
+#[test]
+fn focus_on_a_corner_node_keeps_the_view_inside_the_page() {
     let src = ZOOM.replace("camera step=1 zoom=2", "camera step=1 focus=\"r\" zoom=2");
     let m = camera_matrix(&src, MotionQuery::Step(1)).expect("camera");
-    // The node center (50, 50) lands on the page center.
-    assert!((m[0] * 50.0 + m[4] - 500.0).abs() < 1e-9, "{m:?}");
-    assert!((m[3] * 50.0 + m[5] - 250.0).abs() < 1e-9, "{m:?}");
+    // The node sits in the top-left corner. The view stops at the page
+    // corner: page (0, 0) stays at view (0, 0).
+    assert!(m[4].abs() < 1e-9 && m[5].abs() < 1e-9, "{m:?}");
 }

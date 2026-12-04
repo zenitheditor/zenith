@@ -62,8 +62,9 @@ pub struct CameraTarget {
 
 /// Resolve each keyframe of `plan` to a pose. A `focus` keyframe centers the
 /// focused node's box (from `boxes`, page px). Its zoom is the keyframe zoom
-/// when set, else 75% of the fit, clamped to `1..=4`. A focus without a box
-/// falls back to the keyframe pan.
+/// when set, else 75% of the fit, clamped to `1..=4`. Its pan is clamped so
+/// the view never leaves the page. A focus without a box falls back to the
+/// keyframe pan.
 #[must_use]
 pub fn resolve_camera_targets(
     plan: &MotionPlan,
@@ -98,9 +99,20 @@ fn keyframe_pose(
         } else {
             (0.75 * (page_w / b.w).min(page_h / b.h)).clamp(1.0, 4.0)
         };
+        // Keep the view inside the page: at zoom `z` the view edge stays on
+        // the page while `|pan| <= half * (1 - 1/z)`. Below zoom 1 the page
+        // cannot fill the view, so it stays centered.
+        let limit = |half: f64| {
+            if zoom > 1.0 {
+                half * (1.0 - 1.0 / zoom)
+            } else {
+                0.0
+            }
+        };
+        let (lim_x, lim_y) = (limit(0.5 * page_w), limit(0.5 * page_h));
         return CameraPose {
-            tx: 0.5 * page_w - (b.x + 0.5 * b.w),
-            ty: 0.5 * page_h - (b.y + 0.5 * b.h),
+            tx: (0.5 * page_w - (b.x + 0.5 * b.w)).clamp(-lim_x, lim_x),
+            ty: (0.5 * page_h - (b.y + 0.5 * b.h)).clamp(-lim_y, lim_y),
             zoom,
         };
     }
@@ -216,5 +228,36 @@ mod tests {
         }
         .matrix(100.0, 50.0, (0.0, 0.0));
         assert!((p[0] * 50.0 + p[4] - 70.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn focus_near_an_edge_keeps_the_view_inside_the_page() {
+        let cam = CompiledCameraKeyframe {
+            step: 1,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            zoom: 2.0,
+            focus: Some("edge".to_owned()),
+            duration_ms: 0.0,
+            easing: ResolvedEasing::Linear,
+        };
+        let boxes = BTreeMap::from([(
+            "edge".to_owned(),
+            BoxBounds {
+                x: 180.0,
+                y: 40.0,
+                w: 20.0,
+                h: 20.0,
+            },
+        )]);
+        let pose = keyframe_pose(&cam, 200.0, 100.0, Some(&boxes));
+        // Unclamped the pan is -90 (box center at 190). At zoom 2 the view
+        // reaches the right page edge at a pan of -50.
+        assert!((pose.tx + 50.0).abs() < 1e-9, "{pose:?}");
+        // The box is centered vertically, so the pan stays 0.
+        assert!(pose.ty.abs() < 1e-9, "{pose:?}");
+        let m = pose.matrix(200.0, 100.0, (0.0, 0.0));
+        // Page x=200 lands on the view's right edge.
+        assert!((m[0] * 200.0 + m[4] - 200.0).abs() < 1e-9);
     }
 }
