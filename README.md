@@ -276,7 +276,7 @@ A `.zen` document flows through a single deterministic pipeline. Each stage is a
   local history / undo / versions    zenith-session   (off the render path; never affects pixels)
 ```
 
-Everything that touches the render path is **deterministic and C-free**: no time, no randomness, no `HashMap`, no `unsafe`, no C dependencies. The same bytes in always produce the same bytes out, on any machine.
+Everything that touches the render path is **deterministic**: no time, no randomness, no `HashMap`, no `unsafe` in Zenith's own code. The same bytes in always produce the same bytes out, on any machine. Every dependency is pure Rust except one: `--video` links the OpenH264 C++ library through vidr.
 
 </details>
 

@@ -49,12 +49,12 @@ sha2 = "0.10"
 csv = "1"
 tempfile = "3"
 # Parallel page compile and raster for multi-page renders. Pure Rust and
-# already in the lock via `jpeg-decoder`, so the C-free invariant holds.
+# already in the lock via `jpeg-decoder`.
 rayon = "1.12"
 # Ctrl-C and SIGTERM for `zenith edit`. Pure-Rust bindings: `nix` (over `libc`)
 # on Unix, `windows-sys` on Windows, `dispatch2` on Apple. No C is compiled,
-# and the `unsafe` stays inside the crate, so the C-free invariant and
-# `unsafe_code = "forbid"` hold. `termination` adds SIGTERM and SIGHUP.
+# and the `unsafe` stays inside the crate, so `unsafe_code = "forbid"` holds.
+# `termination` adds SIGTERM and SIGHUP.
 ctrlc = { version = "3.5", features = ["termination"] }
 # Native video for `--video`: OpenH264 (C++) and rav1r encoders, numr colour
 # conversion, and the containr MP4/Matroska mux. No external program runs.
@@ -74,7 +74,7 @@ nvenc = ["vidr/nvenc", "numr/cuda"]
 tiny-skia = "0.11"
 # Used only by the icon render-equivalence test to rasterize the SOURCE SVG the
 # same way the render backend does (resvg re-exports usvg). Already in the lock
-# via zenith-render; pure-Rust, so the C-free invariant holds.
+# via zenith-render; pure Rust.
 resvg = "0.36"
 
 [lints]

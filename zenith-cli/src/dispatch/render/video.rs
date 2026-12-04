@@ -53,6 +53,16 @@ fn video_error(code: &str, message: String) -> PipelineError {
     PipelineError::new(code, message, 2)
 }
 
+/// The sibling file an encode writes before it succeeds: `.<name>.partial`.
+/// A finished encode renames it over `path`, so a failed one never replaces
+/// an existing file.
+fn partial_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map_or_else(|| "video".into(), |n| n.to_string_lossy().into_owned());
+    path.with_file_name(format!(".{name}.partial"))
+}
+
 /// A running encode on numr runtime `R`.
 struct Stream<R: Runtime<DType = DType>> {
     request: VideoRequest,
@@ -117,6 +127,7 @@ where
 
     fn start(&self, record: Vec<u8>) -> Result<OutputMux<File>, PipelineError> {
         let path = &self.request.path;
+        let partial = partial_path(path);
         let kind = OutputKind::from_path(path).map_err(|e| {
             video_error(
                 "render.video_container",
@@ -131,11 +142,11 @@ where
             .write(true)
             .create(true)
             .truncate(true)
-            .open(path)
+            .open(&partial)
             .map_err(|e| {
                 video_error(
                     "render.video_write_failed",
-                    format!("could not create '{}': {e}", path.display()),
+                    format!("could not create '{}': {e}", partial.display()),
                 )
             })?;
         let mut video = VideoOutput::new(
@@ -169,6 +180,13 @@ where
             video_error(
                 "render.video_mux_failed",
                 format!("could not finish '{}': {e}", self.request.path.display()),
+            )
+        })?;
+        let path = &self.request.path;
+        std::fs::rename(partial_path(path), path).map_err(|e| {
+            video_error(
+                "render.video_write_failed",
+                format!("could not write '{}': {e}", path.display()),
             )
         })
     }
@@ -236,6 +254,17 @@ fn config(request: &VideoRequest, width: usize, height: usize, fps: u32) -> Enco
 pub(super) struct VideoSink {
     request: VideoRequest,
     stream: Option<AnyStream>,
+    /// Set once the finished file replaced the request path.
+    done: bool,
+}
+
+impl Drop for VideoSink {
+    /// A failed or abandoned encode removes its partial file.
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = std::fs::remove_file(partial_path(&self.request.path));
+        }
+    }
 }
 
 enum AnyStream {
@@ -249,11 +278,8 @@ impl VideoSink {
         Self {
             request,
             stream: None,
+            done: false,
         }
-    }
-
-    pub(super) fn path(&self) -> &Path {
-        &self.request.path
     }
 
     /// Encode one frame, opening the encoder on the first.
@@ -269,9 +295,9 @@ impl VideoSink {
         }
     }
 
-    /// Flush the encoder and finish the file.
-    pub(super) fn finish(self) -> Result<(), PipelineError> {
-        match self.stream {
+    /// Flush the encoder, finish the file, and move it to the request path.
+    pub(super) fn finish(mut self) -> Result<(), PipelineError> {
+        let result = match self.stream.take() {
             Some(AnyStream::Cpu(s)) => s.finish(),
             #[cfg(feature = "nvenc")]
             Some(AnyStream::Cuda(s)) => s.finish(),
@@ -279,7 +305,9 @@ impl VideoSink {
                 "render.video_encode_failed",
                 "no frame was rendered".to_owned(),
             )),
-        }
+        };
+        self.done = result.is_ok();
+        result
     }
 
     fn open(&self, frame: &FrameOutput) -> Result<AnyStream, PipelineError> {

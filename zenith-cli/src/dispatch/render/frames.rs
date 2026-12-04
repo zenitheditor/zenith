@@ -84,10 +84,7 @@ pub(super) fn stream_frames_output(
         return Err(err);
     }
     if let Some(sink) = video {
-        let path = sink.path().to_path_buf();
-        sink.finish().inspect_err(|_| {
-            let _ = std::fs::remove_file(&path);
-        })?;
+        sink.finish()?;
     }
 
     if let Some(dir) = frames_dir {
