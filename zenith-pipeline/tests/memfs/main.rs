@@ -4,6 +4,7 @@
 
 #[path = "../common/mod.rs"]
 mod disk;
+mod font_family;
 mod multi_file;
 mod parity;
 mod policy;

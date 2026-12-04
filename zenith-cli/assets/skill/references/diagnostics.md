@@ -93,7 +93,8 @@ Sources, last wins:
 ## Fonts and CI
 
 - A non-bundled `fontFamily` emits `font.local`. That render is not deterministic across machines.
-- Use a Bundled family (`zenith fonts`), or declare the font as a project `font` asset.
+- Use a Bundled family (`zenith fonts`), or declare the font as a project `font` asset: `asset id="asset.display" kind="font" src="fonts/Display-Bold.ttf"` inside `assets { }`, one per weight file.
+- A `fontFamily` token's `value` must equal the family name inside the font file. Render warns when an asset registers a family no token names, and prints that family. Some static files cut from variable fonts carry a wrong family, such as "Space Grotesk Light" on a Bold file. Use the upstream static files instead.
 - `font.local` is raised at render time. Gate it with `render --deny font.local`, not `validate`.
 
 ## Export diagnostics

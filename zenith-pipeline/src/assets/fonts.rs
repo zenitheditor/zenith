@@ -195,6 +195,9 @@ fn register_project_fonts(
         let arc: Arc<[u8]> = Arc::from(bytes.as_slice());
         match zenith_layout::face_metadata(&arc, 0) {
             Ok(m) => {
+                if family_prefix.is_none() {
+                    warn_unnamed_family(host, doc, &decl.id, &m.family, m.weight);
+                }
                 let family = match family_prefix {
                     Some(prefix) => format!("{prefix}/{}", m.family),
                     None => m.family.clone(),
@@ -222,6 +225,25 @@ fn register_project_fonts(
     Ok(())
 }
 
+/// Warn when a font asset registers a family that no `fontFamily` token
+/// names. A file's family name can differ from its file name: a static
+/// instance cut from a variable font can carry a family such as
+/// "Space Grotesk Light" on its Bold face. Text that asks for the intended
+/// family then falls back with `font.unresolved`.
+fn warn_unnamed_family(host: Host<'_>, doc: &Document, asset_id: &str, family: &str, weight: u16) {
+    let named = token_families(doc);
+    if named.is_empty() || named.iter().any(|n| n.eq_ignore_ascii_case(family)) {
+        return;
+    }
+    let list: Vec<String> = named.iter().map(|n| format!("'{n}'")).collect();
+    host.warnings.warn(&format!(
+        "font asset '{asset_id}' registers family '{family}' (weight {weight}), which no \
+         fontFamily token names. Tokens name {}. Set a token value to '{family}', or use a \
+         font file whose family is the one the tokens name.",
+        list.join(", ")
+    ));
+}
+
 /// Register machine-local fonts as a last-resort source.
 ///
 /// Asks `host.local_fonts` for the faces whose family the document names and
@@ -241,26 +263,7 @@ fn register_local_fonts(host: Host<'_>, provider: &mut BytesFontProvider, doc: &
     // needs a family that bundled/project fonts cannot supply. In a valid
     // document every `font-family` resolves through a `fontFamily` token, so
     // those token values are every family the document can request.
-    let wanted: BTreeSet<String> = doc
-        .tokens
-        .tokens
-        .iter()
-        .filter(|t| t.token_type == TokenType::FontFamily)
-        .filter_map(|t| match &t.value {
-            TokenValue::Literal(TokenLiteral::String(s)) => Some(s.clone()),
-            TokenValue::Literal(
-                TokenLiteral::Dimension(_)
-                | TokenLiteral::Number(_)
-                | TokenLiteral::Gradient(_)
-                | TokenLiteral::Shadow(_)
-                | TokenLiteral::Filter(_)
-                | TokenLiteral::Mask(_)
-                | TokenLiteral::Duration(_)
-                | TokenLiteral::Easing(_),
-            )
-            | TokenValue::Reference { .. } => None,
-        })
-        .collect();
+    let wanted = token_families(doc);
     let needs_scan = wanted.iter().any(|fam| {
         provider
             .resolve(std::slice::from_ref(fam), 400, FontStyle::Normal)
@@ -311,4 +314,29 @@ fn register_local_fonts(host: Host<'_>, provider: &mut BytesFontProvider, doc: &
         );
         taken.insert(slot);
     }
+}
+
+/// The family names the document's `fontFamily` tokens name. In a valid
+/// document every `font-family` resolves through such a token, so these are
+/// every family the document can request.
+fn token_families(doc: &Document) -> BTreeSet<String> {
+    doc.tokens
+        .tokens
+        .iter()
+        .filter(|t| t.token_type == TokenType::FontFamily)
+        .filter_map(|t| match &t.value {
+            TokenValue::Literal(TokenLiteral::String(s)) => Some(s.clone()),
+            TokenValue::Literal(
+                TokenLiteral::Dimension(_)
+                | TokenLiteral::Number(_)
+                | TokenLiteral::Gradient(_)
+                | TokenLiteral::Shadow(_)
+                | TokenLiteral::Filter(_)
+                | TokenLiteral::Mask(_)
+                | TokenLiteral::Duration(_)
+                | TokenLiteral::Easing(_),
+            )
+            | TokenValue::Reference { .. } => None,
+        })
+        .collect()
 }
