@@ -58,8 +58,8 @@ rayon = "1.12"
 ctrlc = { version = "3.5", features = ["termination"] }
 # Native video for `--video`: OpenH264 (C++) and rav1r encoders, numr colour
 # conversion, and the containr MP4/Matroska mux. No external program runs.
-vidr = { version = "0.1", features = ["mp4", "mkv", "frame", "openh264", "cpu-av1"] }
-numr = "0.15.1"
+vidr = { version = "0.1.2", features = ["mp4", "mkv", "frame", "openh264", "cpu-av1"] }
+numr = "1.0"
 
 [features]
 default = []

@@ -311,7 +311,9 @@ dependencies = [
 
 [[package]]
 name = "containr"
-version = "0.1.1"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "834126aacfefb9a6acb64cfe38551c9043ef21f3b352b1b37b0d6c27e9ac0b88"
 dependencies = [
  "miniz_oxide 0.9.1",
  "mp4-atom",
@@ -1113,9 +1115,9 @@ dependencies = [
 
 [[package]]
 name = "mp4-atom"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "718b5227fa90c52ed2e72d4d553560130d9e128acb6217d9fe0ea57312ee7063"
+checksum = "327faeb7d11fc3735194fdaeaa82af72167801bf39dd3d6b2684c8fc5cd7fc19"
 dependencies = [
  "derive_more",
  "num",
@@ -1269,7 +1271,9 @@ dependencies = [
 
 [[package]]
 name = "numr"
-version = "0.15.2"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ce8defa094577469ef3fd9765f5b85ed4a6bb2da9d15d59412dc14b74873c0d"
 dependencies = [
  "bytemuck",
  "cudarc",
@@ -1552,6 +1556,8 @@ dependencies = [
 [[package]]
 name = "rav1r"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28b9d22e661e4bfd1c174379628573f9704252a7147195b334277bc478651400"
 dependencies = [
  "arrayvec",
  "bitstream-io",
@@ -2421,7 +2427,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vidr"
-version = "0.1.1"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0cfeb5f075ad4455d4d1a44c8b26e73344e7303f89d3edbceecb0667a4c682a2"
 dependencies = [
  "containr",
  "cudarc",
