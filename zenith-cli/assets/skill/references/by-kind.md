@@ -48,7 +48,16 @@ Each recipe: scaffold → structure → primitives. Syntax comes from `zenith sc
 - Shared chrome (running head, page number, brand bar) goes on a master.
 - Master ops in one tx file: `create_master`, `add_node` with the master as `parent`, `set_page_master` per page.
 - Master children project under each page as `page.N/<id>`.
-- One idea per page: heading + bullets, or heading + one diagram.
+- One idea per page: a heading plus one visual that carries it.
+- Plan the visual for every page before the first render. Pick one per page:
+  - Things: Lucide icons, one per distinct thing (`references/icons.md`).
+  - Steps or relations: `shape` + `connector` diagram.
+  - Numbers: `chart` or `table`.
+  - Place or layout: a map or plan drawn from `shape`, `ellipse`, `polygon`, and `path`.
+  - Photo or screenshot: `zenith asset import` + `image`.
+- A page of text in plain boxes fails. Bullets support a visual and never replace it.
+- `--starter deck` is text only. Use it for page structure and master chrome, then add the planned visuals.
+- Write the copy by `references/copy.md`. Detail the audience did not ask for goes in speaker notes.
 - A title slide on 64 px `size.h1` can need a larger `size.display` token.
 - Page numbers and footers: `color.base.content` plus `opacity`.
 - Check every page in one image with `--contact-sheet`.
@@ -157,6 +166,8 @@ Details: `references/variants.md`.
 | `rect` + centered `text` button | `shape id="cta.button" style="ui.button"` |
 | Font/fill/radius on every node of a themed doc | theme defaults and `ui.*` styles |
 | Fixed `h` on text inside a layout frame | omitted `h` |
+| Deck pages of text in plain boxes | one icon, diagram, chart, drawing, or image per page |
+| Coined labels, jargon, detail nobody asked for | plain words and speaker notes (`references/copy.md`) |
 | Hand-drawn bar chart | `chart` |
 | `line` arrows | `connector` |
 | Generic boxes for servers, databases, clouds | Lucide icons |
