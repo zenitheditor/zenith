@@ -16,9 +16,10 @@ Zenith agents author editable `.zen` documents and render deterministic outputs 
 
 A new design:
 
-1. For a flyer, letterhead, handout, deck, poster, menu, card, or report, run `zenith new <path> --starter <kind>`. Add `--theme` and a size flag as needed. The output lists every text slot and one `tx --ops` command that fills them.
-2. For any other design, run `zenith schema write` once. It holds a working document, the layout rules, the common attributes, and the common `tx` ops.
-3. Run `zenith validate`, then `zenith render --png`, and look at the PNG. Export the requested format beside the `.zen` source.
+1. Plan each page first: its one point, its copy, and its visual. A visual is a Lucide icon, diagram, chart, drawing, or image. Starters are text only. Find icons with `zenith library search <term>` at this step. Write copy by `references/copy.md`.
+2. For a flyer, letterhead, handout, deck, poster, menu, card, or report, run `zenith new <path> --starter <kind>`. Add `--theme` and a size flag as needed. The output lists every text slot and one `tx --ops` command that fills them.
+3. For any other design, run `zenith schema write` once. It holds a working document, the layout rules, the common attributes, and the common `tx` ops.
+4. Run `zenith validate`, then `zenith render --png`, and look at the PNG. Critique it with `references/design-critique.md` before showing it. Export the requested format beside the `.zen` source.
 
 To revise a document:
 
@@ -42,6 +43,7 @@ Read a reference only when a step fails or the task is not covered above:
 | Themes, styles, defaults | `references/themes.md` |
 | Diagnostics, contrast, fonts | `references/diagnostics.md` |
 | Visual critique | `references/design-critique.md` |
+| Wording on a page, cold read | `references/copy.md` |
 | Brand kit | `references/brand.md` |
 | Icons | `references/icons.md` |
 | Candidates, history, MCP | `references/agentic-workflow.md` |
