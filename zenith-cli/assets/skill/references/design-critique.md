@@ -22,6 +22,9 @@
 3. **Consistency** — same-role elements share treatment across pages.
 4. **Noise** — every mark earns its place.
 5. **Semantic accuracy** — every visual is a claim. An arrow asserts direction or cause.
+6. **Copy** — run the cold read in `references/copy.md`. Plain words, no coined terms, nothing the audience did not ask for.
+
+Show the work only after every step passes. Fix each weakness the critique finds before delivery, not after the user asks.
 
 Reversing the order polishes things you later move or delete.
 
@@ -34,6 +37,7 @@ Reversing the order polishes things you later move or delete.
 - **Consistency** — does one element break the system?
 - **Noise** — what can be deleted?
 - **Legibility** — does text read on its actual backdrop?
+- **Visual** — does the page carry an icon, diagram, chart, drawing, or image? A page of text in plain boxes fails.
 
 "Valid but flat, hollow, cramped, half-empty, or misaligned" fails. Re-render until it passes.
 

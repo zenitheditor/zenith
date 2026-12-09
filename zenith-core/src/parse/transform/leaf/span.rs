@@ -31,6 +31,21 @@ pub(in crate::parse::transform) fn transform_span(node: &KdlNode) -> Result<Text
             )
         })?;
 
+    // A span takes exactly one positional value. A second one is almost always
+    // a sibling node written on the same line without a `;` separator: KDL then
+    // reads `span "A" span "B"` as ONE span with the arguments "A", "span", "B",
+    // and the second span's text would vanish without a diagnostic.
+    let positional = node.entries().iter().filter(|e| e.name().is_none()).count();
+    if positional > 1 {
+        return Err(ParseError::at(
+            node_span(node),
+            ParseErrorCode::InvalidPropertyValue,
+            format!(
+                "`span \"{text}\"` has {positional} positional values but takes one. To put two nodes on one line, separate them with `;` (for example `span \"A\"; span \"B\"`)"
+            ),
+        ));
+    }
+
     let fill = node
         .entry("fill")
         .and_then(|e| entry_to_property_value(e).ok());
