@@ -66,3 +66,17 @@ fn merged_sibling_rects_are_an_error_and_a_semicolon_fixes_them() {
         .expect("`;` separates siblings");
     assert_eq!(doc.body.pages[0].children.len(), 4);
 }
+
+#[test]
+fn merged_sibling_spans_are_an_error_and_a_semicolon_fixes_them() {
+    let msg = message(
+        "      text id=\"t\" w=(px)90 h=(px)20 { span \"A\" span \"B\" }\n",
+    );
+    assert!(msg.contains("has 3 positional values but takes one"), "{msg}");
+    assert!(msg.contains("`;`"), "{msg}");
+
+    let fixed = format!(
+        "{HEAD}      text id=\"t\" w=(px)90 h=(px)20 {{ span \"A\"; span \"B\" }}\n    }}\n  }}\n}}\n"
+    );
+    assert!(KdlAdapter.parse(fixed.as_bytes()).is_ok());
+}
