@@ -14,6 +14,8 @@ allowed-tools:
 
 Zenith agents author editable `.zen` documents and render deterministic outputs through the CLI.
 
+Sources live in the user's project from the first write: the `.zen` file, any script that generates it, the copy, notes, and imported assets. Put them in `<deliverable>/src/`, created before the first file. A temp or scratch directory holds only previews and throwaway probes.
+
 A new design:
 
 1. Plan each page first: its one point, its copy, and its visual. A visual is a Lucide icon, diagram, chart, drawing, or image. Starters are text only. Find icons with `zenith library search <term>` at this step. Write copy by `references/copy.md`.
