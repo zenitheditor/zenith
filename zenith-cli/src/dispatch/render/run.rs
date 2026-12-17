@@ -299,6 +299,8 @@ impl RenderRun<'_> {
             bleed_px: self.bleed_px,
             expand_steps: self.args.expand_steps,
             parsed: None,
+            token_overrides: None,
+            pdf_metadata: None,
         }
     }
 

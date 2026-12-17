@@ -57,4 +57,4 @@ pub use svg::{
     render_svg_pages,
 };
 pub use view::{PageView, PngImage, ViewOptions, view_page};
-pub use zenith_render::{DeviceRect, PageRect};
+pub use zenith_render::{DeviceRect, PageRect, PdfMetadata};

@@ -27,9 +27,10 @@ pub use error::RenderError;
 pub use html::{HtmlDeckOptions, HtmlSlide, PRESENTER_SCRIPT, render_html_deck};
 pub use intrinsic::{asset_intrinsic_size, asset_intrinsic_sizes};
 pub use pdf::{
-    PdfExportOptions, PdfOptions, PdfOutput, PdfRasterizationReason, PdfRasterizedRegion,
-    render_pdf, render_pdf_multi, render_pdf_multi_report, render_pdf_multi_report_with_options,
-    render_pdf_multi_with, render_pdf_report, render_pdf_report_with_options, render_pdf_with,
+    PdfExportOptions, PdfMetadata, PdfOptions, PdfOutput, PdfRasterizationReason,
+    PdfRasterizedRegion, render_pdf, render_pdf_multi, render_pdf_multi_report,
+    render_pdf_multi_report_with_options, render_pdf_multi_with, render_pdf_report,
+    render_pdf_report_with_options, render_pdf_with,
 };
 pub use region::{
     DeviceRect, MAX_DEVICE_EXTENT, MAX_REGION_PIXELS, MAX_REGION_SIDE, PageRect, RegionError,

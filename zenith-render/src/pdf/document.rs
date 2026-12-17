@@ -101,7 +101,19 @@ pub fn render_pdf_multi_with(
     assets: &dyn AssetProvider,
     options: PdfOptions,
 ) -> Vec<u8> {
-    assemble(scenes, fonts, assets, options, None, 1.0, None).unwrap_or_default()
+    assemble(
+        scenes,
+        fonts,
+        assets,
+        AssembleOptions {
+            pdf: options,
+            plans: None,
+            raster_scale: 1.0,
+            icc_profile: None,
+            metadata: None,
+        },
+    )
+    .unwrap_or_default()
 }
 
 /// Validate that `bytes` carries a standard ISO 15076-1 CMYK ICC profile header
@@ -125,15 +137,27 @@ fn validate_cmyk_icc(bytes: &[u8]) -> Result<(), crate::RenderError> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct AssembleOptions<'a> {
+    pub(super) pdf: PdfOptions,
+    pub(super) plans: Option<&'a [Vec<super::report::PlannedRegion>]>,
+    pub(super) raster_scale: f64,
+    pub(super) icc_profile: Option<&'a [u8]>,
+    pub(super) metadata: Option<&'a super::report::PdfMetadata>,
+}
+
 pub(super) fn assemble(
     scenes: &[Scene],
     fonts: &dyn FontProvider,
     assets: &dyn AssetProvider,
-    options: PdfOptions,
-    plans: Option<&[Vec<super::report::PlannedRegion>]>,
-    raster_scale: f64,
-    icc_profile: Option<&[u8]>,
+    opts: AssembleOptions<'_>,
 ) -> Result<Vec<u8>, crate::RenderError> {
+    let options = opts.pdf;
+    let plans = opts.plans;
+    let raster_scale = opts.raster_scale;
+    let icc_profile = opts.icc_profile;
+    let metadata = opts.metadata;
+
     if options.cmyk
         && let Some(raw_icc) = icc_profile
     {
@@ -187,6 +211,12 @@ pub(super) fn assemble(
         None
     };
 
+    let info_id = if metadata.is_some_and(|m| !m.is_empty()) {
+        Some(alloc())
+    } else {
+        None
+    };
+
     // ── Catalog + page tree ──────────────────────────────────────────────
     let mut catalog = pdf.catalog(catalog_id);
     catalog.pages(page_tree_id);
@@ -226,6 +256,24 @@ pub(super) fn assemble(
     if let (Some(id), Some(raw_icc)) = (icc_id, icc_profile) {
         let flate = miniz_oxide::deflate::compress_to_vec_zlib(raw_icc, 6);
         pdf.icc_profile(id, &flate).n(4).filter(Filter::FlateDecode);
+    }
+
+    // ── Optional deterministic /Info dictionary (no timestamps) ──────────
+    if let (Some(id), Some(meta)) = (info_id, metadata) {
+        let mut info = pdf.document_info(id);
+        if let Some(title) = &meta.title {
+            info.title(TextStr(title));
+        }
+        if let Some(author) = &meta.author {
+            info.author(TextStr(author));
+        }
+        if let Some(subject) = &meta.subject {
+            info.subject(TextStr(subject));
+        }
+        if let Some(creator) = &meta.creator {
+            info.creator(TextStr(creator));
+        }
+        info.finish();
     }
 
     Ok(pdf.finish())

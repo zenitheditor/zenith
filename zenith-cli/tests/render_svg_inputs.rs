@@ -20,6 +20,8 @@ fn options(flags: &PolicyFlags) -> RenderOptions<'_> {
         bleed_px: None,
         expand_steps: false,
         parsed: None,
+        token_overrides: None,
+        pdf_metadata: None,
     }
 }
 

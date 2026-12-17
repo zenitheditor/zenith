@@ -201,6 +201,7 @@ fn render_pages(
                 .cmyk
                 .unwrap_or_else(|| doc.colorspace.as_deref() == Some("cmyk")),
             icc_profile: opts.icc_profile.map(<[u8]>::to_vec),
+            metadata: opts.pdf_metadata.cloned(),
         },
     )
     .map_err(|e| {
@@ -397,5 +398,36 @@ mod tests {
             page2_text.contains("/Count 1"),
             "expected valid 1-page continuation PDF for page=2"
         );
+    }
+
+    #[test]
+    fn pdf_metadata_wired_through_render_options() {
+        let src = r##"zenith version=1 {
+  project id="proj.meta" name="Meta"
+  tokens format="zenith-token-v1" {
+    token id="c.bg" type="color" value="#ff0000"
+  }
+  styles {}
+  document id="d" title="Meta" {
+    page id="p1" w=(px)200 h=(px)200 {
+      rect id="r1" x=(px)0 y=(px)0 w=(px)100 h=(px)100 fill=(token)"c.bg"
+    }
+  }
+}"##;
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let meta = crate::PdfMetadata {
+            title: Some("Pipeline Title".to_owned()),
+            author: Some("Pipeline Author".to_owned()),
+            subject: None,
+            creator: None,
+        };
+        let opts = RenderOptions::new(&flags).with_pdf_metadata(Some(&meta));
+        let artifact = render_pdf(host, src, None, 1, opts).expect("render_pdf must succeed");
+        let text = String::from_utf8_lossy(&artifact.pdf);
+        assert!(text.contains("/Title (Pipeline Title)"));
+        assert!(text.contains("/Author (Pipeline Author)"));
+        assert!(!text.contains("/CreationDate"));
     }
 }

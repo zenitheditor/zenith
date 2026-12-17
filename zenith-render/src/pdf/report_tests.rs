@@ -373,3 +373,95 @@ fn oversized_svg_intermediate_errors_only_inside_captures() {
         "{error}"
     );
 }
+
+#[test]
+fn metadata_none_and_empty_are_byte_identical() {
+    let fonts = default_provider();
+    let assets = BytesAssetProvider::new();
+    let s = scene(vec![]);
+    let baseline = super::render_pdf(&s, &fonts, &assets);
+    let with_none = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions::default(),
+    )
+    .unwrap()
+    .bytes;
+    let with_empty = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions {
+            metadata: Some(super::PdfMetadata::default()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .bytes;
+    assert_eq!(baseline, with_none);
+    assert_eq!(baseline, with_empty);
+}
+
+#[test]
+fn metadata_emits_deterministic_info_without_timestamps() {
+    let fonts = default_provider();
+    let assets = BytesAssetProvider::new();
+    let s = scene(vec![]);
+    let meta = super::PdfMetadata {
+        title: Some("Annual Report".to_owned()),
+        author: Some("Jane Doe".to_owned()),
+        subject: Some("Q4 Financials".to_owned()),
+        creator: Some("Zenith".to_owned()),
+    };
+    let opts = super::PdfExportOptions {
+        metadata: Some(meta),
+        ..Default::default()
+    };
+    let first = super::render_pdf_report_with_options(&s, &fonts, &assets, opts.clone())
+        .unwrap()
+        .bytes;
+    let second = super::render_pdf_report_with_options(&s, &fonts, &assets, opts)
+        .unwrap()
+        .bytes;
+    assert_eq!(first, second);
+    let text = String::from_utf8_lossy(&first);
+    assert!(text.contains("/Title (Annual Report)"), "missing /Title");
+    assert!(text.contains("/Author (Jane Doe)"), "missing /Author");
+    assert!(
+        text.contains("/Subject (Q4 Financials)"),
+        "missing /Subject"
+    );
+    assert!(text.contains("/Creator (Zenith)"), "missing /Creator");
+    assert!(!text.contains("/CreationDate"), "unexpected /CreationDate");
+    assert!(!text.contains("/ModDate"), "unexpected /ModDate");
+}
+
+#[test]
+fn metadata_partial_fields_omits_unset_keys() {
+    let fonts = default_provider();
+    let assets = BytesAssetProvider::new();
+    let s = scene(vec![]);
+    let meta = super::PdfMetadata {
+        title: Some("Only Title".to_owned()),
+        author: None,
+        subject: None,
+        creator: Some("Zenith".to_owned()),
+    };
+    let bytes = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions {
+            metadata: Some(meta),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .bytes;
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("/Title (Only Title)"));
+    assert!(text.contains("/Creator (Zenith)"));
+    assert!(!text.contains("/Author"));
+    assert!(!text.contains("/Subject"));
+}

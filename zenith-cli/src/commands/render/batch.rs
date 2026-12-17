@@ -189,6 +189,7 @@ pub(crate) fn encode_batch_pdf(
             raster_scale: options.raster_scale,
             cmyk: options.cmyk.unwrap_or(false),
             icc_profile: None,
+            metadata: None,
         },
     )
     .map_err(|e| {

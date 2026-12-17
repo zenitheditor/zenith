@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use zenith_core::{DataContext, Document};
+use zenith_render::PdfMetadata;
 
 use super::impose::ImposeOptions;
 use crate::policy::PolicyFlags;
@@ -50,6 +51,8 @@ pub struct RenderOptions<'a> {
     pub parsed: Option<&'a Document>,
     /// Optional pre-lowering flat token overrides (`token_id -> raw_value`).
     pub token_overrides: Option<&'a BTreeMap<String, String>>,
+    /// Optional deterministic PDF `/Info` metadata.
+    pub pdf_metadata: Option<&'a PdfMetadata>,
 }
 
 impl<'a> RenderOptions<'a> {
@@ -72,7 +75,15 @@ impl<'a> RenderOptions<'a> {
             expand_steps: false,
             parsed: None,
             token_overrides: None,
+            pdf_metadata: None,
         }
+    }
+
+    /// This options set with deterministic PDF `/Info` metadata.
+    #[must_use]
+    pub fn with_pdf_metadata(mut self, pdf_metadata: Option<&'a PdfMetadata>) -> Self {
+        self.pdf_metadata = pdf_metadata;
+        self
     }
 
     /// This options set with pre-lowering flat `token_overrides`.
