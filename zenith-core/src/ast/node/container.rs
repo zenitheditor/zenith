@@ -290,6 +290,9 @@ pub struct TableCell {
 /// A single row in a [`TableNode`] (a `row` child), holding cells left→right.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableRow {
+    /// Optional data-binding key for repeating this row over `DataContext::rows`
+    /// (e.g. `repeat="items"`). `None` for ordinary static rows.
+    pub repeat: Option<String>,
     /// Cells in source order (left→right).
     pub cells: Vec<TableCell>,
     /// Source declaration span, when available.

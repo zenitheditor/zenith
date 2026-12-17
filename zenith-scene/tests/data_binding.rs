@@ -409,3 +409,268 @@ fn no_data_ref_doc_byte_identical_data_some_vs_none() {
         "no data diagnostics expected for a no-ref doc even with data Some"
     );
 }
+
+// ── Table row repeat data binding ─────────────────────────────────────────────
+
+const TABLE_REPEAT_SRC: &str = r##"zenith version=1 {
+  project id="proj.tr" name="TR"
+  assets {
+  }
+  tokens format="zenith-token-v1" {
+  }
+  styles {
+  }
+  document id="doc.tr" title="TR" {
+    page id="page.tr" w=(px)400 h=(px)300 {
+      table id="tbl.tr" x=(px)20 y=(px)20 w=(px)360 h=(px)200 header-rows=1 {
+        column width=(px)200
+        column width=(px)160
+        row {
+          cell { text id="hdr.name" { span "Item" } }
+          cell { text id="hdr.amt" { span "Amt" } }
+        }
+        row repeat="items" {
+          cell { text id="row.name" { span "fallback-name" data-ref="item.name" } }
+          cell { text id="row.amt" { span "0" data-ref="item.amount" } }
+        }
+      }
+    }
+  }
+}"##;
+
+/// 3-row expansion with `item.name` / `item.amount` resolves all 3 rows and
+/// assigns unique `__{idx}` IDs without emitting data diagnostics.
+#[test]
+fn table_row_repeat_expands_three_rows_with_unique_ids() {
+    use std::collections::BTreeMap;
+
+    let doc = parse(TABLE_REPEAT_SRC);
+    let rows = vec![
+        BTreeMap::from([
+            ("name".to_owned(), "Alpha".to_owned()),
+            ("amount".to_owned(), "10".to_owned()),
+        ]),
+        BTreeMap::from([
+            ("name".to_owned(), "Beta".to_owned()),
+            ("amount".to_owned(), "200".to_owned()),
+        ]),
+        BTreeMap::from([
+            ("name".to_owned(), "Gamma".to_owned()),
+            ("amount".to_owned(), "3000".to_owned()),
+        ]),
+    ];
+    let ctx = DataContext::default().with_rows("items", rows);
+
+    let result = compile_page(&doc, &default_provider(), 0, Some(&ctx));
+
+    let data_diags: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.starts_with("data."))
+        .collect();
+    assert!(
+        data_diags.is_empty(),
+        "no data diagnostics expected when all repeat rows resolve; got: {data_diags:?}"
+    );
+
+    // Header (2 text nodes) + 3 expanded rows * 2 text nodes = 8 DrawGlyphRuns.
+    let glyph_runs: Vec<usize> = result
+        .scene
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => Some(glyphs.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        glyph_runs,
+        vec![4, 3, 5, 2, 4, 3, 5, 4],
+        "expected header ('Item','Amt') + 3 expanded rows with resolved glyph counts"
+    );
+
+    // Also verify unique `__{idx}` IDs via a per-row missing-field diagnostic
+    // when one column is omitted from the row maps.
+    let partial_rows = vec![
+        BTreeMap::from([("name".to_owned(), "A".to_owned())]),
+        BTreeMap::from([("name".to_owned(), "B".to_owned())]),
+        BTreeMap::from([("name".to_owned(), "C".to_owned())]),
+    ];
+    let partial_ctx = DataContext::default().with_rows("items", partial_rows);
+    let partial_res = compile_page(&doc, &default_provider(), 0, Some(&partial_ctx));
+    let missing_ids: Vec<Option<&str>> = partial_res
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "data.missing_field")
+        .map(|d| d.subject_id.as_deref())
+        .collect();
+    assert_eq!(
+        missing_ids,
+        vec![Some("row.amt__0"), Some("row.amt__1"), Some("row.amt__2")],
+        "each expanded row must suffix descendant node IDs with __{{idx}}"
+    );
+}
+
+/// Empty `Some(&[])` row list expands to 0 rows and emits 0 diagnostics.
+#[test]
+fn table_row_repeat_empty_slice_expands_to_zero_rows() {
+    let doc = parse(TABLE_REPEAT_SRC);
+    let ctx = DataContext::default().with_rows("items", vec![]);
+
+    let result = compile_page(&doc, &default_provider(), 0, Some(&ctx));
+
+    let data_diags: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.starts_with("data."))
+        .collect();
+    assert!(
+        data_diags.is_empty(),
+        "empty repeat list must emit 0 data diagnostics; got: {data_diags:?}"
+    );
+
+    // Only the 2 header text nodes remain ("Item", "Amt").
+    let glyph_runs: Vec<usize> = result
+        .scene
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => Some(glyphs.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        glyph_runs,
+        vec![4, 3],
+        "empty repeat list must expand to 0 body rows (header only)"
+    );
+}
+
+/// Missing repeat key emits `data.missing_field` and preserves the fallback row.
+#[test]
+fn table_row_repeat_missing_key_emits_advisory_and_keeps_fallback() {
+    let doc = parse(TABLE_REPEAT_SRC);
+    let ctx = DataContext::default();
+
+    let result = compile_page(&doc, &default_provider(), 0, Some(&ctx));
+
+    let missing_repeat = result
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "data.missing_field" && d.message.contains("row.repeat"));
+    assert!(
+        missing_repeat,
+        "missing repeat key must emit data.missing_field for row.repeat; got: {:?}",
+        result.diagnostics
+    );
+
+    // Header ("Item", "Amt") + fallback row ("fallback-name" = 13, "0" = 1).
+    let glyph_runs: Vec<usize> = result
+        .scene
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => Some(glyphs.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        glyph_runs,
+        vec![4, 3, 13, 1],
+        "missing repeat key must preserve the authored fallback row"
+    );
+}
+
+/// `data = None` on a document with `row repeat="..."` emits `data.no_context`.
+#[test]
+fn table_row_repeat_no_context_emits_advisory() {
+    let doc = parse(TABLE_REPEAT_SRC);
+
+    let result = compile_page(&doc, &default_provider(), 0, None);
+
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "data.no_context"),
+        "data = None with row repeat must emit data.no_context; got: {:?}",
+        result.diagnostics
+    );
+}
+
+/// Top-level fields and `item.<col>` coexist in the same repeating cell, and
+/// top-level fields are not clobbered by bare column names.
+#[test]
+fn table_row_repeat_coexists_with_top_level_fields() {
+    use std::collections::BTreeMap;
+
+    let src = r##"zenith version=1 {
+  project id="proj.co" name="CO"
+  assets {
+  }
+  tokens format="zenith-token-v1" {
+  }
+  styles {
+  }
+  document id="doc.co" title="CO" {
+    page id="page.co" w=(px)400 h=(px)300 {
+      table id="tbl.co" x=(px)20 y=(px)20 w=(px)360 h=(px)200 {
+        column width=(px)360
+        row repeat="items" {
+          cell {
+            text id="cell.co" {
+              span "prefix" data-ref="currency"
+              span " "
+              span "val" data-ref="item.amount"
+            }
+          }
+        }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let rows = vec![
+        BTreeMap::from([
+            ("currency".to_owned(), "EUR".to_owned()),
+            ("amount".to_owned(), "42".to_owned()),
+        ]),
+        BTreeMap::from([
+            ("currency".to_owned(), "GBP".to_owned()),
+            ("amount".to_owned(), "999".to_owned()),
+        ]),
+    ];
+    let mut ctx = DataContext::default().with_rows("items", rows);
+    ctx.fields.insert("currency".to_owned(), "$".to_owned());
+
+    let result = compile_page(&doc, &default_provider(), 0, Some(&ctx));
+
+    let data_diags: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.starts_with("data."))
+        .collect();
+    assert!(
+        data_diags.is_empty(),
+        "no data diagnostics expected; got: {data_diags:?}"
+    );
+
+    // Each row renders "$ 42" (4 glyphs) and "$ 999" (5 glyphs): top-level
+    // `currency`="$" is preserved (not clobbered by row's `currency`), while
+    // `item.amount` resolves per row.
+    let glyph_runs: Vec<usize> = result
+        .scene
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => Some(glyphs.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        glyph_runs,
+        vec![1, 1, 2, 1, 1, 3],
+        "expected 3 spans per row: '$' (1), ' ' (1), '42' (2) and '$' (1), ' ' (1), '999' (3)"
+    );
+}

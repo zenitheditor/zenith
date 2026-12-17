@@ -298,6 +298,63 @@ fn test_table_row_unknown_property_round_trip() {
     );
 }
 
+/// **Table row `repeat` round-trip**: `row repeat="items"` parses into
+/// `TableRow.repeat == Some("items")`, formats with `repeat="items"`, and
+/// survives parse → format → parse; a non-repeating `row` formats identically
+/// without `repeat`.
+#[test]
+fn test_table_row_repeat_parse_format_round_trip() {
+    let src = r##"zenith version=1 {
+  project id="proj.rr" name="RR"
+  tokens format="zenith-token-v1" {
+  }
+  styles {
+  }
+  document id="doc.rr" title="RR" {
+    page id="page.rr" w=(px)400 h=(px)300 {
+      table id="t1" x=(px)20 y=(px)20 w=(px)360 h=(px)200 {
+        column
+        row {
+          cell { text id="hdr" { span "Item" } }
+        }
+        row repeat="items" {
+          cell { text id="tpl" { span "placeholder" data-ref="item.name" } }
+        }
+      }
+    }
+  }
+}
+"##;
+    let adapter = KdlAdapter;
+    let doc = adapter.parse(src.as_bytes()).expect("parse must succeed");
+    let table = match &doc.body.pages[0].children[0] {
+        Node::Table(t) => t,
+        other => panic!("expected Table node, got {other:?}"),
+    };
+    assert_eq!(table.rows[0].repeat, None);
+    assert_eq!(table.rows[1].repeat.as_deref(), Some("items"));
+
+    let formatted = format_document(&doc).expect("format must succeed");
+    let formatted_str = String::from_utf8(formatted.clone()).expect("utf8");
+    assert!(
+        formatted_str.contains("row {\n"),
+        "non-repeating row must format without repeat; got:\n{formatted_str}"
+    );
+    assert!(
+        formatted_str.contains("row repeat=\"items\" {\n"),
+        "repeating row must format with repeat=\"items\"; got:\n{formatted_str}"
+    );
+
+    let doc2 = adapter
+        .parse(&formatted)
+        .expect("re-parse after format must succeed");
+    assert_eq!(
+        strip_spans(doc).body.pages[0].children,
+        strip_spans(doc2).body.pages[0].children,
+        "row repeat must survive parse → format → parse round-trip"
+    );
+}
+
 /// **Table clean round-trip**: a well-formed table with NO unknown props on any
 /// cell/row/column must round-trip byte-identically and produce no
 /// node.unknown_property diagnostic.

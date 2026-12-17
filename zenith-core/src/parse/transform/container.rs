@@ -363,7 +363,7 @@ pub(crate) const CELL_KNOWN_PROPS: &[&str] = &[
     "v_align",
 ];
 
-pub(crate) const ROW_KNOWN_PROPS: &[&str] = &[];
+pub(crate) const ROW_KNOWN_PROPS: &[&str] = &["repeat"];
 
 pub(crate) const COLUMN_KNOWN_PROPS: &[&str] = &["width"];
 
@@ -466,6 +466,7 @@ fn transform_row(node: &KdlNode, sink: &mut Vec<UnsupportedChild>) -> Result<Tab
     }
     let unknown_props = collect_unknown_props(node, ROW_KNOWN_PROPS);
     Ok(TableRow {
+        repeat: optional_string_prop(node, "repeat").map(str::to_owned),
         cells,
         source_span: node_span(node),
         unknown_props,

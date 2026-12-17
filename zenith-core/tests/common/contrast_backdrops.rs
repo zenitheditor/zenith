@@ -430,6 +430,7 @@ pub fn table_with_cell_text(
         unknown_props: BTreeMap::new(),
     };
     let row = TableRow {
+        repeat: None,
         cells: vec![cell],
         source_span: None,
         unknown_props: BTreeMap::new(),

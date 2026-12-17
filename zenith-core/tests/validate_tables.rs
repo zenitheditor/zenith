@@ -113,6 +113,7 @@ fn two_cols() -> Vec<TableColumn> {
 #[test]
 fn table_missing_geometry_errors() {
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell_with_text("t.c1", 1), cell_with_text("t.c2", 1)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -131,6 +132,7 @@ fn table_missing_geometry_errors() {
 fn table_colspan_overflow_errors() {
     // Single column, but a cell declares colspan=2 → overflow.
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell_with_text("t.c1", 2)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -153,6 +155,7 @@ fn table_colspan_overflow_errors() {
 #[test]
 fn table_bad_h_align_warns() {
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell_with_text("t.c1", 1), cell_with_text("t.c2", 1)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -177,11 +180,13 @@ fn table_bad_h_align_warns() {
 fn table_well_formed_is_clean() {
     let rows = vec![
         TableRow {
+            repeat: None,
             cells: vec![cell_with_text("t.c11", 1), cell_with_text("t.c12", 1)],
             source_span: None,
             unknown_props: BTreeMap::new(),
         },
         TableRow {
+            repeat: None,
             cells: vec![cell_with_text("t.c21", 1), cell_with_text("t.c22", 1)],
             source_span: None,
             unknown_props: BTreeMap::new(),
@@ -231,6 +236,7 @@ fn table_cell_text_without_geometry_is_clean() {
         unknown_props: BTreeMap::new(),
     }];
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -269,6 +275,7 @@ fn table_cell_unknown_property_errors() {
         unknown_props,
     };
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -301,6 +308,7 @@ fn table_row_unknown_property_errors() {
         },
     );
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell_with_text("t.r.c1", 1), cell_with_text("t.r.c2", 1)],
         source_span: None,
         unknown_props: row_unknown_props,
@@ -340,6 +348,7 @@ fn table_column_unknown_property_errors() {
         },
     ];
     let rows = vec![TableRow {
+        repeat: None,
         cells: vec![cell_with_text("t.col.c1", 1), cell_with_text("t.col.c2", 1)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -361,6 +370,7 @@ fn table_clean_no_unknown_property_warning() {
     // must NOT produce any node.unknown_property warning.
     let rows = vec![
         TableRow {
+            repeat: None,
             cells: vec![
                 cell_with_text("t.clean.c11", 1),
                 cell_with_text("t.clean.c12", 1),
@@ -369,6 +379,7 @@ fn table_clean_no_unknown_property_warning() {
             unknown_props: BTreeMap::new(),
         },
         TableRow {
+            repeat: None,
             cells: vec![
                 cell_with_text("t.clean.c21", 1),
                 cell_with_text("t.clean.c22", 1),

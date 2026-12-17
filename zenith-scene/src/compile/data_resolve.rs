@@ -28,7 +28,8 @@
 use zenith_core::{
     ChartNode, CodeNode, ConnectorNode, DataContext, Diagnostic, Document, EllipseNode, FieldNode,
     FootnoteNode, ImageNode, InstanceNode, LineNode, Node, PatternNode, PropertyValue, RectNode,
-    ShapeNode, TableCell, TableNode, TextNode, TextSpan, TocNode, UnknownNode, format_data_value,
+    ShapeNode, TableCell, TableNode, TableRow, TextNode, TextSpan, TocNode, UnknownNode,
+    format_data_value,
 };
 
 use super::util::px;
@@ -177,10 +178,11 @@ fn table_has_data_ref(n: &TableNode) -> bool {
         return true;
     }
     n.rows.iter().any(|row| {
-        row.cells.iter().any(|cell| {
-            any_prop(&[&cell.fill, &cell.border, &cell.border_width])
-                || cell.children.iter().any(node_has_data_ref)
-        })
+        row.repeat.is_some()
+            || row.cells.iter().any(|cell| {
+                any_prop(&[&cell.fill, &cell.border, &cell.border_width])
+                    || cell.children.iter().any(node_has_data_ref)
+            })
     })
 }
 
@@ -518,9 +520,117 @@ fn substitute_table(n: &mut TableNode, ctx: &DataContext, diagnostics: &mut Vec<
     substitute_dim_prop_opt(&mut n.gap, ctx, &id, "gap", diagnostics);
     substitute_dim_prop_opt(&mut n.cell_padding, ctx, &id, "cell-padding", diagnostics);
     substitute_dim_prop_opt(&mut n.border_width, ctx, &id, "border-width", diagnostics);
-    for row in &mut n.rows {
-        for cell in &mut row.cells {
-            substitute_cell(cell, ctx, &id, diagnostics);
+
+    let mut expanded: Vec<TableRow> = Vec::with_capacity(n.rows.len());
+    for mut row in std::mem::take(&mut n.rows) {
+        let Some(key) = row.repeat.as_deref() else {
+            for cell in &mut row.cells {
+                substitute_cell(cell, ctx, &id, diagnostics);
+            }
+            expanded.push(row);
+            continue;
+        };
+
+        match ctx.get_rows(key) {
+            None => {
+                diagnostics.push(missing_field_diag(&id, "row.repeat", key));
+                for cell in &mut row.cells {
+                    substitute_cell(cell, ctx, &id, diagnostics);
+                }
+                expanded.push(row);
+            }
+            Some(&[]) => {
+                // Empty row list expands to 0 rows with 0 diagnostics.
+            }
+            Some(row_slice) => {
+                let mut scoped = DataContext {
+                    fields: std::collections::BTreeMap::new(),
+                    arrays: ctx.arrays.clone(),
+                    rows: ctx.rows.clone(),
+                };
+                for (idx, row_map) in row_slice.iter().enumerate() {
+                    let mut cloned = row.clone();
+                    cloned.repeat = None;
+
+                    scoped.fields.clone_from(&ctx.fields);
+                    for (col, val) in row_map {
+                        scoped.fields.insert(format!("item.{col}"), val.clone());
+                        scoped
+                            .fields
+                            .entry(col.clone())
+                            .or_insert_with(|| val.clone());
+                    }
+
+                    for cell in &mut cloned.cells {
+                        for child in &mut cell.children {
+                            suffix_node_id(child, idx);
+                        }
+                        substitute_cell(cell, &scoped, &id, diagnostics);
+                    }
+                    expanded.push(cloned);
+                }
+            }
+        }
+    }
+    n.rows = expanded;
+}
+
+/// Deterministically suffix `node`'s id (and any descendant node ids) with
+/// `__{idx}` so repeated table rows never collide on node id. EXHAUSTIVE over
+/// [`Node`] (no wildcard arm).
+fn suffix_node_id(node: &mut Node, idx: usize) {
+    match node {
+        Node::Rect(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Ellipse(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Line(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Text(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Code(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Image(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Polygon(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Polyline(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Path(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Instance(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Field(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Footnote(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Toc(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Shape(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Connector(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Chart(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Light(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Mesh(n) => n.id = format!("{}__{idx}", n.id),
+        Node::Frame(n) => {
+            n.id = format!("{}__{idx}", n.id);
+            for child in &mut n.children {
+                suffix_node_id(child, idx);
+            }
+        }
+        Node::Group(n) => {
+            n.id = format!("{}__{idx}", n.id);
+            for child in &mut n.children {
+                suffix_node_id(child, idx);
+            }
+        }
+        Node::Pattern(n) => {
+            n.id = format!("{}__{idx}", n.id);
+            suffix_node_id(&mut n.motif, idx);
+        }
+        Node::Table(n) => {
+            n.id = format!("{}__{idx}", n.id);
+            for row in &mut n.rows {
+                for cell in &mut row.cells {
+                    for child in &mut cell.children {
+                        suffix_node_id(child, idx);
+                    }
+                }
+            }
+        }
+        Node::Unknown(n) => {
+            if let Some(id) = &mut n.id {
+                *id = format!("{id}__{idx}");
+            }
+            for child in &mut n.children {
+                suffix_node_id(child, idx);
+            }
         }
     }
 }

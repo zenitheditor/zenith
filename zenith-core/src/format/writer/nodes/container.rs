@@ -294,6 +294,7 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
 fn write_table_row(r: &TableRow, out: &mut String, depth: usize) {
     indent(out, depth);
     out.push_str("row");
+    write_opt_str(out, "repeat", &r.repeat);
 
     // Unknown properties in sorted key order (BTreeMap iteration is sorted).
     for (key, prop) in &r.unknown_props {
