@@ -74,6 +74,19 @@ pub fn load_data_context(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, 
 
 // ── JSON loader ────────────────────────────────────────────────────────────
 
+/// Parse a JSON string into a [`DataContext`].
+///
+/// Accepts a top-level JSON object or a non-empty JSON array whose first
+/// element is an object.
+///
+/// # Errors
+///
+/// Returns `Err(DataInputError)` if `json` is not valid JSON or does not
+/// match the expected top-level object/array shape.
+pub fn parse_data_context_json(json: &str) -> Result<DataContext, DataInputError> {
+    parse_json_with_source(json, None)
+}
+
 fn load_from_json(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInputError> {
     let bytes = fs.read(path).map_err(|e| {
         DataInputError::new(format!("--data: cannot read '{}': {}", path.display(), e))
@@ -85,13 +98,15 @@ fn load_from_json(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInp
             e
         ))
     })?;
-    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| {
-        DataInputError::new(format!(
-            "--data: '{}' is not valid JSON: {}",
-            path.display(),
-            e
-        ))
-    })?;
+    parse_json_with_source(text, Some(path))
+}
+
+fn parse_json_with_source(text: &str, path: Option<&Path>) -> Result<DataContext, DataInputError> {
+    let source = path
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "<input>".to_owned());
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| DataInputError::new(format!("--data: '{source}' is not valid JSON: {e}")))?;
 
     // Accept a top-level object or a top-level array (use first element).
     let obj = match value {
@@ -99,16 +114,14 @@ fn load_from_json(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInp
         serde_json::Value::Array(arr) => {
             let first = arr.into_iter().next().ok_or_else(|| {
                 DataInputError::new(format!(
-                    "--data: '{}' is an empty JSON array; expected a non-empty array or object",
-                    path.display()
+                    "--data: '{source}' is an empty JSON array; expected a non-empty array or object"
                 ))
             })?;
             match first {
                 serde_json::Value::Object(map) => map,
                 other => {
                     return Err(DataInputError::new(format!(
-                        "--data: first element of '{}' is {} not an object",
-                        path.display(),
+                        "--data: first element of '{source}' is {} not an object",
                         json_kind_name(&other)
                     )));
                 }
@@ -116,8 +129,7 @@ fn load_from_json(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInp
         }
         other => {
             return Err(DataInputError::new(format!(
-                "--data: '{}' contains {} not a JSON object or array",
-                path.display(),
+                "--data: '{source}' contains {} not a JSON object or array",
                 json_kind_name(&other)
             )));
         }
@@ -125,22 +137,29 @@ fn load_from_json(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInp
 
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut arrays: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    flatten_object(&obj, String::new(), &mut fields, &mut arrays);
-    Ok(DataContext { fields, arrays })
+    let mut rows: BTreeMap<String, Vec<BTreeMap<String, String>>> = BTreeMap::new();
+    flatten_object(&obj, String::new(), &mut fields, &mut arrays, &mut rows);
+    Ok(DataContext {
+        fields,
+        arrays,
+        rows,
+    })
 }
 
-/// Recursively flatten a JSON object into dot-path scalar keys and array columns.
-///
-/// Scalar values (string, number, bool, null) are written into `out_fields`
-/// under their dot-path key. Array values whose elements are all scalars are
-/// collected into `out_arrays` under the same dot-path key; nested-object or
-/// nested-array elements within an array are silently skipped (the rest of the
-/// array still populates the column).
-fn flatten_object(
+fn scalar_to_string(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Bool(b) => Some(b.to_string()),
+        serde_json::Value::Null => Some(String::new()),
+        _ => None,
+    }
+}
+
+fn flatten_row_object(
     obj: &serde_json::Map<String, serde_json::Value>,
     prefix: String,
-    out_fields: &mut BTreeMap<String, String>,
-    out_arrays: &mut BTreeMap<String, Vec<String>>,
+    out: &mut BTreeMap<String, String>,
 ) {
     for (key, val) in obj {
         let path = if prefix.is_empty() {
@@ -150,35 +169,78 @@ fn flatten_object(
         };
         match val {
             serde_json::Value::Object(inner) => {
-                flatten_object(inner, path, out_fields, out_arrays);
+                flatten_row_object(inner, path, out);
             }
-            serde_json::Value::Array(arr) => {
-                // Collect scalar elements in order; skip nested objects/arrays.
-                let strings: Vec<String> = arr
-                    .iter()
-                    .filter_map(|e| match e {
-                        serde_json::Value::Number(n) => Some(n.to_string()),
-                        serde_json::Value::String(s) => Some(s.clone()),
-                        serde_json::Value::Bool(b) => Some(b.to_string()),
-                        serde_json::Value::Null => Some(String::new()),
-                        _ => None,
-                    })
-                    .collect();
-                if !strings.is_empty() {
-                    out_arrays.insert(path, strings);
+            serde_json::Value::Array(_) => {
+                // Nested arrays inside row objects are skipped.
+            }
+            other => {
+                if let Some(s) = scalar_to_string(other) {
+                    out.insert(path, s);
                 }
             }
-            serde_json::Value::String(s) => {
-                out_fields.insert(path, s.clone());
+        }
+    }
+}
+
+/// Recursively flatten a JSON object into dot-path scalar keys, array columns,
+/// and row lists.
+///
+/// Scalar values (string, number, bool, null) are written into `out_fields`
+/// under their dot-path key. Array values collect scalar elements into
+/// `out_arrays` and object elements (flattened via [`flatten_row_object`])
+/// into `out_rows`. Explicitly empty arrays (`[]`) are recorded in `out_rows`
+/// as an empty `Vec` so callers can distinguish empty from missing without
+/// altering `out_arrays`.
+fn flatten_object(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    prefix: String,
+    out_fields: &mut BTreeMap<String, String>,
+    out_arrays: &mut BTreeMap<String, Vec<String>>,
+    out_rows: &mut BTreeMap<String, Vec<BTreeMap<String, String>>>,
+) {
+    for (key, val) in obj {
+        let path = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        match val {
+            serde_json::Value::Object(inner) => {
+                flatten_object(inner, path, out_fields, out_arrays, out_rows);
             }
-            serde_json::Value::Number(n) => {
-                out_fields.insert(path, n.to_string());
+            serde_json::Value::Array(arr) => {
+                if arr.is_empty() {
+                    out_rows.insert(path, Vec::new());
+                } else {
+                    let mut strings = Vec::new();
+                    let mut row_maps = Vec::new();
+                    for e in arr {
+                        match e {
+                            serde_json::Value::Object(row_obj) => {
+                                let mut row_map = BTreeMap::new();
+                                flatten_row_object(row_obj, String::new(), &mut row_map);
+                                row_maps.push(row_map);
+                            }
+                            other => {
+                                if let Some(s) = scalar_to_string(other) {
+                                    strings.push(s);
+                                }
+                            }
+                        }
+                    }
+                    if !strings.is_empty() {
+                        out_arrays.insert(path.clone(), strings);
+                    }
+                    if !row_maps.is_empty() {
+                        out_rows.insert(path, row_maps);
+                    }
+                }
             }
-            serde_json::Value::Bool(b) => {
-                out_fields.insert(path, b.to_string());
-            }
-            serde_json::Value::Null => {
-                out_fields.insert(path, String::new());
+            other => {
+                if let Some(s) = scalar_to_string(other) {
+                    out_fields.insert(path, s);
+                }
             }
         }
     }
@@ -272,7 +334,11 @@ fn load_from_csv(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInpu
         arrays.insert(header.to_owned(), column);
     }
 
-    Ok(DataContext { fields, arrays })
+    Ok(DataContext {
+        fields,
+        arrays,
+        rows: BTreeMap::new(),
+    })
 }
 
 // ── Unit tests ─────────────────────────────────────────────────────────────
@@ -461,5 +527,90 @@ mod tests {
         // The second row lacks the revenue cell.
         let ctx = load(".csv", b"month,revenue\nJan,100\nFeb").unwrap();
         assert_eq!(as_strs(ctx.get_array("revenue")), Some(vec!["100", ""]));
+    }
+
+    #[test]
+    fn json_array_of_objects_populates_rows() {
+        let ctx = parse_data_context_json(
+            r#"{"items": [{"name": "A", "qty": 2}, {"name": "B", "qty": 5}]}"#,
+        )
+        .unwrap();
+        let rows = ctx.get_rows("items").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].get("name").map(String::as_str), Some("A"));
+        assert_eq!(rows[0].get("qty").map(String::as_str), Some("2"));
+        assert_eq!(rows[1].get("name").map(String::as_str), Some("B"));
+        assert_eq!(rows[1].get("qty").map(String::as_str), Some("5"));
+        assert!(ctx.get_array("items").is_none());
+    }
+
+    #[test]
+    fn json_nested_objects_in_rows_flatten_with_dot_path() {
+        let ctx = parse_data_context_json(
+            r#"{"items": [{"product": {"name": "Widget", "sku": "W1"}, "tags": [1, 2]}]}"#,
+        )
+        .unwrap();
+        let rows = ctx.get_rows("items").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].get("product.name").map(String::as_str),
+            Some("Widget")
+        );
+        assert_eq!(rows[0].get("product.sku").map(String::as_str), Some("W1"));
+        assert!(!rows[0].contains_key("tags"));
+    }
+
+    #[test]
+    fn json_row_scalar_conversions() {
+        let ctx =
+            parse_data_context_json(r#"{"rows": [{"s": "hi", "n": 42, "b": true, "z": null}]}"#)
+                .unwrap();
+        let rows = ctx.get_rows("rows").unwrap();
+        assert_eq!(rows[0].get("s").map(String::as_str), Some("hi"));
+        assert_eq!(rows[0].get("n").map(String::as_str), Some("42"));
+        assert_eq!(rows[0].get("b").map(String::as_str), Some("true"));
+        assert_eq!(rows[0].get("z").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn json_empty_array_populates_empty_rows_only() {
+        let ctx = parse_data_context_json(r#"{"items": []}"#).unwrap();
+        assert_eq!(ctx.get_rows("items"), Some(&[][..]));
+        assert!(ctx.get_array("items").is_none());
+    }
+
+    #[test]
+    fn json_mixed_array_splits_scalars_and_objects() {
+        let ctx = parse_data_context_json(r#"{"mix": ["a", {"k": "v"}, 3]}"#).unwrap();
+        assert_eq!(as_strs(ctx.get_array("mix")), Some(vec!["a", "3"]));
+        let rows = ctx.get_rows("mix").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get("k").map(String::as_str), Some("v"));
+    }
+
+    #[test]
+    fn json_nested_dot_path_rows() {
+        let ctx = parse_data_context_json(r#"{"order": {"items": [{"id": 10}]}}"#).unwrap();
+        let rows = ctx.get_rows("order.items").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get("id").map(String::as_str), Some("10"));
+    }
+
+    #[test]
+    fn json_rows_deterministic_btreemap_ordering() {
+        let ctx = parse_data_context_json(r#"{"items": [{"z": 1, "a": 2, "m": 3}]}"#).unwrap();
+        let keys: Vec<&str> = ctx.get_rows("items").unwrap()[0]
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, vec!["a", "m", "z"]);
+    }
+
+    #[test]
+    fn parse_data_context_json_error_cases() {
+        assert!(parse_data_context_json("not json").is_err());
+        assert!(parse_data_context_json("[]").is_err());
+        assert!(parse_data_context_json("[42]").is_err());
+        assert!(parse_data_context_json(r#""hello""#).is_err());
     }
 }
