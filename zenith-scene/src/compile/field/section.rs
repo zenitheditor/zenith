@@ -2,7 +2,7 @@
 //! its position within that section, used to resolve section-relative folio
 //! fields (`section-page-number`/`section-page-count`/`section-name`).
 
-use zenith_core::Document;
+use zenith_core::{Document, Page, SectionDef};
 
 /// Per-page section assignment: the section this page belongs to and its
 /// position within that section. `Copy` because all string data is borrowed
@@ -40,22 +40,28 @@ pub(in crate::compile) struct SectionAssignment<'a> {
 pub(in crate::compile) fn build_section_assignments(
     doc: &Document,
 ) -> Vec<Option<SectionAssignment<'_>>> {
+    build_section_assignments_for(&doc.body.pages, &doc.sections)
+}
+
+/// Build per-page section assignments using `pages` for page ordering/counts
+/// and `sections` (with document lifetime `'a`) for borrowed section metadata.
+pub(in crate::compile) fn build_section_assignments_for<'a>(
+    pages: &[Page],
+    sections: &'a [SectionDef],
+) -> Vec<Option<SectionAssignment<'a>>> {
     use std::collections::BTreeMap;
 
-    let total_pages = doc.body.pages.len();
+    let total_pages = pages.len();
 
     // Build page-id → 0-based index map (ordered for determinism).
-    let page_index_map: BTreeMap<&str, usize> = doc
-        .body
-        .pages
+    let page_index_map: BTreeMap<&str, usize> = pages
         .iter()
         .enumerate()
         .map(|(i, p)| (p.id.as_str(), i))
         .collect();
 
     // Resolve sections to (start_index, &SectionDef), skipping unknowns.
-    let mut resolved: Vec<(usize, &zenith_core::SectionDef)> = doc
-        .sections
+    let mut resolved: Vec<(usize, &SectionDef)> = sections
         .iter()
         .filter_map(|sec| {
             let idx = page_index_map.get(sec.start_page.as_str()).copied()?;

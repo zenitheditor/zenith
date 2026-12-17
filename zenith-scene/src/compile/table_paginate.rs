@@ -1,0 +1,397 @@
+//! Automatic multi-page table pagination pre-pass.
+//!
+//! Runs after [`super::session::layout::lower_pages`] and before
+//! [`super::chain::resolve_chains_document`] and
+//! [`super::table_flow::resolve_table_flows`].
+//!
+//! Any [`TableNode`] with `paginate == Some(true)` and `flows.is_none()` is
+//! measured against its own box height. If all body rows fit on the source page,
+//! the page and table are left untouched (byte-identical). If rows overflow
+//! across `N >= 2` pages, the source table is assigned deterministic flow id
+//! `"__paginate_{page_id}_{table_id}"`, the owning page is cloned `N - 1` times
+//! immediately after the source page with deterministic page/node IDs, and each
+//! continuation table has empty `rows`, `paginate: None`, and the same `flows`
+//! id so [`super::table_flow::resolve_table_flows`] distributes the slices.
+
+use std::collections::BTreeMap;
+
+use zenith_core::{
+    Diagnostic, FontProvider, Node, Page, ResolvedToken, Style, TableNode, TableRow,
+};
+use zenith_layout::RustybuzzEngine;
+
+use super::session::layout::{LayoutStats, PageLayouts};
+use super::table::{GridDims, compute_table_layout, place_cells};
+use super::table_flow::{GreedyCtx, block_height, greedy_take, member_box};
+use super::text::MeasureEnv;
+use super::util::resolve_property_dimension_px;
+
+/// Expand pages containing `TableNode`s with `paginate == Some(true)` and
+/// `flows.is_none()` when their rows overflow their box.
+///
+/// Returns `true` if at least one continuation page was inserted.
+pub(super) fn paginate_tables(
+    layouts: &mut PageLayouts<'_>,
+    resolved: &BTreeMap<String, ResolvedToken>,
+    style_map: &BTreeMap<&str, &Style>,
+    fonts: &dyn FontProvider,
+    engine: &RustybuzzEngine,
+) -> bool {
+    let has_candidate = layouts
+        .doc
+        .body
+        .pages
+        .iter()
+        .any(|p| has_paginated_table(&p.children));
+    if !has_candidate {
+        return false;
+    }
+
+    let env = MeasureEnv {
+        resolved,
+        style_map,
+        fonts,
+        engine,
+    };
+
+    let mut any_inserted = false;
+    let mut page_idx = 0usize;
+
+    while let Some(page) = layouts.doc.body.pages.get(page_idx) {
+        let mut plan: BTreeMap<String, (String, usize)> = BTreeMap::new();
+        collect_page_plans(&page.id, &page.children, env, &mut plan);
+
+        let max_pages = plan.values().map(|(_, n)| *n).max().unwrap_or(1);
+        if max_pages < 2 {
+            page_idx += 1;
+            continue;
+        }
+
+        let src_page = page.clone();
+        let flow_by_table_id: BTreeMap<String, String> = plan
+            .into_iter()
+            .filter(|(_, (_, n))| *n >= 2)
+            .map(|(tid, (fid, _))| (tid, fid))
+            .collect();
+
+        let doc_mut = layouts.doc.to_mut();
+        if let Some(src_mut) = doc_mut.body.pages.get_mut(page_idx) {
+            assign_source_flows(&mut src_mut.children, &flow_by_table_id);
+        }
+
+        let extra = max_pages - 1;
+        let mut clones: Vec<Page> = Vec::with_capacity(extra);
+        for k in 0..extra {
+            let suffix = format!("_page_{}", k + 1);
+            let mut cloned = src_page.clone();
+            cloned.id = format!("{}{}", src_page.id, suffix);
+            prepare_continuation_nodes(&mut cloned.children, &suffix, &flow_by_table_id);
+            clones.push(cloned);
+        }
+
+        let insert_at = page_idx + 1;
+        doc_mut.body.pages.splice(insert_at..insert_at, clones);
+        layouts.diagnostics.splice(
+            insert_at..insert_at,
+            std::iter::repeat_with(Vec::new).take(extra),
+        );
+        layouts.boxes.splice(
+            insert_at..insert_at,
+            std::iter::repeat_with(BTreeMap::new).take(extra),
+        );
+        layouts.stats.splice(
+            insert_at..insert_at,
+            std::iter::repeat_with(LayoutStats::default).take(extra),
+        );
+
+        any_inserted = true;
+        page_idx += max_pages;
+    }
+
+    any_inserted
+}
+
+fn has_paginated_table(nodes: &[Node]) -> bool {
+    for node in nodes {
+        match node {
+            Node::Table(t) => {
+                if t.paginate == Some(true) && t.flows.is_none() {
+                    return true;
+                }
+                for row in &t.rows {
+                    for cell in &row.cells {
+                        if has_paginated_table(&cell.children) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            Node::Frame(f) => {
+                if has_paginated_table(&f.children) {
+                    return true;
+                }
+            }
+            Node::Group(g) => {
+                if has_paginated_table(&g.children) {
+                    return true;
+                }
+            }
+            Node::Unknown(u) => {
+                if has_paginated_table(&u.children) {
+                    return true;
+                }
+            }
+            Node::Rect(_)
+            | Node::Ellipse(_)
+            | Node::Line(_)
+            | Node::Text(_)
+            | Node::Code(_)
+            | Node::Image(_)
+            | Node::Polygon(_)
+            | Node::Polyline(_)
+            | Node::Path(_)
+            | Node::Instance(_)
+            | Node::Field(_)
+            | Node::Toc(_)
+            | Node::Footnote(_)
+            | Node::Shape(_)
+            | Node::Connector(_)
+            | Node::Pattern(_)
+            | Node::Chart(_)
+            | Node::Light(_)
+            | Node::Mesh(_) => {}
+        }
+    }
+    false
+}
+
+fn collect_page_plans(
+    page_id: &str,
+    nodes: &[Node],
+    env: MeasureEnv<'_>,
+    out: &mut BTreeMap<String, (String, usize)>,
+) {
+    for node in nodes {
+        match node {
+            Node::Table(t) => {
+                if t.paginate == Some(true) && t.flows.is_none() {
+                    let pages_needed = measure_pages_needed(t, env);
+                    if pages_needed >= 2 {
+                        let flow_id = format!("__paginate_{page_id}_{}", t.id);
+                        out.insert(t.id.clone(), (flow_id, pages_needed));
+                    }
+                }
+                for row in &t.rows {
+                    for cell in &row.cells {
+                        collect_page_plans(page_id, &cell.children, env, out);
+                    }
+                }
+            }
+            Node::Frame(f) => collect_page_plans(page_id, &f.children, env, out),
+            Node::Group(g) => collect_page_plans(page_id, &g.children, env, out),
+            Node::Unknown(u) => collect_page_plans(page_id, &u.children, env, out),
+            Node::Rect(_)
+            | Node::Ellipse(_)
+            | Node::Line(_)
+            | Node::Text(_)
+            | Node::Code(_)
+            | Node::Image(_)
+            | Node::Polygon(_)
+            | Node::Polyline(_)
+            | Node::Path(_)
+            | Node::Instance(_)
+            | Node::Field(_)
+            | Node::Toc(_)
+            | Node::Footnote(_)
+            | Node::Shape(_)
+            | Node::Connector(_)
+            | Node::Pattern(_)
+            | Node::Chart(_)
+            | Node::Light(_)
+            | Node::Mesh(_) => {}
+        }
+    }
+}
+
+fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
+    let Some((w, h)) = member_box(table, env.resolved) else {
+        return 1;
+    };
+    let gap = resolve_property_dimension_px(table.gap.as_ref(), env.resolved, 0.0).max(0.0);
+    let pad =
+        resolve_property_dimension_px(table.cell_padding.as_ref(), env.resolved, 0.0).max(0.0);
+    let col_count = table.columns.len().max(1);
+    let header_rows = (table.header_rows.unwrap_or(0) as usize).min(table.rows.len());
+    let header: &[TableRow] = table.rows.get(..header_rows).unwrap_or(&[]);
+    let body: &[TableRow] = table.rows.get(header_rows..).unwrap_or(&[]);
+    if body.is_empty() {
+        return 1;
+    }
+
+    let repeat_header = table.repeat_header.unwrap_or(true);
+    let avail = (h - 2.0 * pad).max(0.0);
+    let mut scratch_diags: Vec<Diagnostic> = Vec::new();
+    let mut cursor = 0usize;
+    let mut pages = 0usize;
+
+    while cursor < body.len() {
+        let remaining_body = body.get(cursor..).unwrap_or(&[]);
+        let include_header = pages == 0 || repeat_header;
+        let eff_header_rows = if include_header { header_rows } else { 0 };
+
+        let mut candidate: Vec<TableRow> = if include_header {
+            header.to_vec()
+        } else {
+            Vec::new()
+        };
+        candidate.extend_from_slice(remaining_body);
+        let row_count = candidate.len();
+        if row_count == 0 {
+            break;
+        }
+
+        let placed = place_cells(&candidate, col_count, row_count);
+        let layout = compute_table_layout(
+            &table.columns,
+            &placed,
+            GridDims {
+                col_count,
+                row_count,
+                gap,
+                pad,
+                table_w: w,
+                table_h: h,
+            },
+            env,
+            &mut scratch_diags,
+            eff_header_rows,
+            table.header_style.as_deref(),
+        );
+        let row_natural = &layout.row_natural;
+        let header_h = block_height(row_natural, 0, eff_header_rows, gap);
+        let after_header_gap = if eff_header_rows > 0 { gap } else { 0.0 };
+        let mut used = header_h + after_header_gap;
+
+        let take = greedy_take(
+            remaining_body,
+            row_natural,
+            GreedyCtx {
+                header_rows: eff_header_rows,
+                gap,
+                avail,
+                table_id: &table.id,
+                source_span: table.source_span,
+            },
+            &mut used,
+            &mut scratch_diags,
+        )
+        .max(1)
+        .min(remaining_body.len());
+
+        cursor += take;
+        pages += 1;
+    }
+
+    pages.max(1)
+}
+
+fn assign_source_flows(nodes: &mut [Node], flow_by_table_id: &BTreeMap<String, String>) {
+    for node in nodes {
+        match node {
+            Node::Table(t) => {
+                if let Some(flow_id) = flow_by_table_id.get(&t.id) {
+                    t.flows = Some(flow_id.clone());
+                }
+                for row in &mut t.rows {
+                    for cell in &mut row.cells {
+                        assign_source_flows(&mut cell.children, flow_by_table_id);
+                    }
+                }
+            }
+            Node::Frame(f) => assign_source_flows(&mut f.children, flow_by_table_id),
+            Node::Group(g) => assign_source_flows(&mut g.children, flow_by_table_id),
+            Node::Unknown(u) => assign_source_flows(&mut u.children, flow_by_table_id),
+            Node::Rect(_)
+            | Node::Ellipse(_)
+            | Node::Line(_)
+            | Node::Text(_)
+            | Node::Code(_)
+            | Node::Image(_)
+            | Node::Polygon(_)
+            | Node::Polyline(_)
+            | Node::Path(_)
+            | Node::Instance(_)
+            | Node::Field(_)
+            | Node::Toc(_)
+            | Node::Footnote(_)
+            | Node::Shape(_)
+            | Node::Connector(_)
+            | Node::Pattern(_)
+            | Node::Chart(_)
+            | Node::Light(_)
+            | Node::Mesh(_) => {}
+        }
+    }
+}
+
+fn prepare_continuation_nodes(
+    nodes: &mut [Node],
+    suffix: &str,
+    flow_by_table_id: &BTreeMap<String, String>,
+) {
+    for node in nodes {
+        match node {
+            Node::Rect(n) => n.id.push_str(suffix),
+            Node::Ellipse(n) => n.id.push_str(suffix),
+            Node::Line(n) => n.id.push_str(suffix),
+            Node::Text(n) => n.id.push_str(suffix),
+            Node::Code(n) => n.id.push_str(suffix),
+            Node::Image(n) => n.id.push_str(suffix),
+            Node::Polygon(n) => n.id.push_str(suffix),
+            Node::Polyline(n) => n.id.push_str(suffix),
+            Node::Path(n) => n.id.push_str(suffix),
+            Node::Instance(n) => n.id.push_str(suffix),
+            Node::Field(n) => n.id.push_str(suffix),
+            Node::Toc(n) => n.id.push_str(suffix),
+            Node::Footnote(n) => n.id.push_str(suffix),
+            Node::Shape(n) => n.id.push_str(suffix),
+            Node::Connector(n) => n.id.push_str(suffix),
+            Node::Pattern(n) => n.id.push_str(suffix),
+            Node::Chart(n) => n.id.push_str(suffix),
+            Node::Light(n) => n.id.push_str(suffix),
+            Node::Mesh(n) => n.id.push_str(suffix),
+            Node::Frame(f) => {
+                f.id.push_str(suffix);
+                prepare_continuation_nodes(&mut f.children, suffix, flow_by_table_id);
+            }
+            Node::Group(g) => {
+                g.id.push_str(suffix);
+                prepare_continuation_nodes(&mut g.children, suffix, flow_by_table_id);
+            }
+            Node::Table(t) => {
+                if let Some(flow_id) = flow_by_table_id.get(&t.id) {
+                    t.flows = Some(flow_id.clone());
+                    t.rows = Vec::new();
+                    t.paginate = None;
+                } else {
+                    for row in &mut t.rows {
+                        for cell in &mut row.cells {
+                            prepare_continuation_nodes(
+                                &mut cell.children,
+                                suffix,
+                                flow_by_table_id,
+                            );
+                        }
+                    }
+                }
+                t.id.push_str(suffix);
+            }
+            Node::Unknown(u) => {
+                if let Some(id) = &mut u.id {
+                    id.push_str(suffix);
+                }
+                prepare_continuation_nodes(&mut u.children, suffix, flow_by_table_id);
+            }
+        }
+    }
+}

@@ -448,6 +448,8 @@ pub fn table_with_cell_text(
         rows: vec![row],
         header_rows,
         flows: None,
+        paginate: None,
+        repeat_header: None,
         gap: None,
         cell_padding: None,
         border_collapse: None,

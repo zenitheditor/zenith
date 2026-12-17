@@ -131,6 +131,55 @@ fn test_table_flows_parse_format_round_trip() {
     );
 }
 
+/// **Table `paginate` and `repeat-header` round-trip**: `paginate=#true` and
+/// `repeat-header=#false` parse onto `TableNode`, format in canonical order,
+/// and survive a parse → format → parse cycle.
+#[test]
+fn test_table_paginate_repeat_header_round_trip() {
+    let src = r##"zenith version=1 {
+  project id="proj.pg" name="PG"
+  tokens format="zenith-token-v1" {
+  }
+  styles {
+  }
+  document id="doc.pg" title="PG" {
+    page id="page.pg1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 paginate=#true repeat-header=#false {
+        column
+        row {
+          cell { text id="h1" { span "HEAD" } }
+        }
+        row {
+          cell { text id="r1" { span "row-1" } }
+        }
+      }
+    }
+  }
+}
+"##;
+    let adapter = KdlAdapter;
+    let doc = adapter.parse(src.as_bytes()).expect("parse must succeed");
+    let tbl = match &doc.body.pages[0].children[0] {
+        Node::Table(t) => t,
+        other => panic!("expected Table node, got {other:?}"),
+    };
+    assert_eq!(tbl.paginate, Some(true));
+    assert_eq!(tbl.repeat_header, Some(false));
+
+    let formatted = format_document(&doc).expect("format must succeed");
+    let formatted_str = String::from_utf8(formatted.clone()).expect("formatted KDL must be UTF-8");
+    assert!(formatted_str.contains("paginate=#true"));
+    assert!(formatted_str.contains("repeat-header=#false"));
+    let doc2 = adapter
+        .parse(&formatted)
+        .expect("re-parse after format must succeed");
+    assert_eq!(
+        strip_spans(doc).body.pages,
+        strip_spans(doc2).body.pages,
+        "table paginate and repeat-header must survive a parse → format → parse round-trip"
+    );
+}
+
 /// **Table cell unknown-property round-trip**: a `cell` carrying an unknown
 /// property survives parse → format → parse with the property intact.
 #[test]

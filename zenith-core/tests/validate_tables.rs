@@ -66,6 +66,8 @@ fn table_node(
         rows,
         header_rows: None,
         flows: None,
+        paginate: None,
+        repeat_header: None,
         gap: None,
         cell_padding: None,
         border_collapse: None,

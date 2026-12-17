@@ -151,18 +151,6 @@ pub fn compile_pages(
     let mut diagnostics: Vec<Diagnostic> = validation;
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)?;
-    let page_count = doc.body.pages.len();
-    if page_count == 0 {
-        return Err(PipelineError::new(
-            "render.no_pages",
-            "document has no pages to render; add a page node",
-            2,
-        ));
-    }
-    let indices: Vec<usize> = match selection {
-        PageSelection::All => (0..page_count).collect(),
-        PageSelection::One(page) => vec![resolve_page_index(&doc, page)?],
-    };
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
         None => BytesAssetProvider::new(),
@@ -182,6 +170,18 @@ pub fn compile_pages(
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let page_count = compiler.page_count();
+    if page_count == 0 {
+        return Err(PipelineError::new(
+            "render.no_pages",
+            "document has no pages to render; add a page node",
+            2,
+        ));
+    }
+    let indices: Vec<usize> = match selection {
+        PageSelection::All => (0..page_count).collect(),
+        PageSelection::One(page) => vec![resolve_page_index(compiler.document(), page)?],
+    };
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
@@ -189,10 +189,13 @@ pub fn compile_pages(
     let compiled = map_slice(host.runner, &indices, |&page_index| {
         if boxes {
             let (result, recorded) = compiler.compile_page_with_boxes(page_index, true);
-            (with_overlay(&doc, result, page_index, opts), Some(recorded))
+            (
+                with_overlay(compiler.document(), result, page_index, opts),
+                Some(recorded),
+            )
         } else {
             (
-                compile_local_for_render(&doc, &compiler, page_index, opts),
+                compile_local_for_render(compiler.document(), &compiler, page_index, opts),
                 None,
             )
         }

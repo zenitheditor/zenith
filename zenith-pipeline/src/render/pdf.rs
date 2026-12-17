@@ -91,23 +91,6 @@ fn render_pages(
             p.bleed = Some(dim.clone());
         }
     }
-    let indices = match page {
-        Some(page) => vec![
-            resolve_page_index(&doc, page)
-                .map_err(|e| e.with_import_files(import_files.clone()))?,
-        ],
-        None => {
-            if doc.body.pages.is_empty() {
-                return Err(PipelineError::new(
-                    "render.no_pages",
-                    "document has no pages to export; add a page node",
-                    2,
-                )
-                .with_import_files(import_files));
-            }
-            (0..doc.body.pages.len()).collect()
-        }
-    };
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -132,6 +115,24 @@ fn render_pages(
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let indices = match page {
+        Some(page) => vec![
+            resolve_page_index(compiler.document(), page)
+                .map_err(|e| e.with_import_files(import_files.clone()))?,
+        ],
+        None => {
+            let page_count = compiler.page_count();
+            if page_count == 0 {
+                return Err(PipelineError::new(
+                    "render.no_pages",
+                    "document has no pages to export; add a page node",
+                    2,
+                )
+                .with_import_files(import_files));
+            }
+            (0..page_count).collect()
+        }
+    };
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
@@ -140,7 +141,8 @@ fn render_pages(
         let token_res = zenith_core::resolve_tokens(&prep.document().tokens);
         let mut jobs: Vec<(usize, Option<zenith_motion::MotionQuery>)> = Vec::new();
         for &index in &indices {
-            let max_step = doc
+            let max_step = compiler
+                .document()
                 .body
                 .pages
                 .get(index)
@@ -157,7 +159,7 @@ fn render_pages(
         let source_pages: Vec<usize> = jobs.iter().map(|&(idx, _)| idx + 1).collect();
         let results = map_slice(host.runner, &jobs, |&(index, motion_query)| {
             compile_local_for_render_with_options(
-                &doc,
+                compiler.document(),
                 &compiler,
                 index,
                 opts,
@@ -171,7 +173,7 @@ fn render_pages(
     } else {
         let source_pages: Vec<usize> = indices.iter().map(|&idx| idx + 1).collect();
         let results = map_slice(host.runner, &indices, |&index| {
-            compile_local_for_render(&doc, &compiler, index, opts)
+            compile_local_for_render(compiler.document(), &compiler, index, opts)
         });
         (results, source_pages)
     };
@@ -348,5 +350,52 @@ mod tests {
 
         assert_eq!(first.pdf, second.pdf);
         assert_ne!(baseline.pdf, first.pdf);
+    }
+
+    #[test]
+    fn paginated_table_renders_multipage_pdf_and_continuation_page_selection() {
+        let src = r##"zenith version=1 {
+  project id="p" name="P"
+  tokens format="zenith-token-v1" {
+    token id="c.ink" type="color" value="#000000"
+    token id="s.zero" type="dimension" value=(px)0
+  }
+  styles {}
+  document id="d" title="D" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true cell-padding=(token)"s.zero" gap=(token)"s.zero" {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-4" } } }
+        row { cell { text id="b5" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-5" } } }
+        row { cell { text id="b6" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-6" } } }
+      }
+    }
+  }
+}"##;
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+
+        let all = render_pdf_pages(host, src, None, RenderOptions::new(&flags))
+            .expect("paginated render_pdf_pages must succeed");
+        assert!(all.pdf.starts_with(b"%PDF-"));
+        let all_text = String::from_utf8_lossy(&all.pdf);
+        assert!(
+            all_text.contains("/Count 3"),
+            "expected 3-page PDF from 1-page paginated template"
+        );
+
+        let page2 = render_pdf(host, src, None, 2, RenderOptions::new(&flags))
+            .expect("render_pdf page=2 on paginated template must succeed");
+        assert!(page2.pdf.starts_with(b"%PDF-"));
+        let page2_text = String::from_utf8_lossy(&page2.pdf);
+        assert!(
+            page2_text.contains("/Count 1"),
+            "expected valid 1-page continuation PDF for page=2"
+        );
     }
 }

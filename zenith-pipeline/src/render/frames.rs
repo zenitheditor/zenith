@@ -258,23 +258,6 @@ pub fn render_frames(
         Err(e) => return Err(e.with_import_files(import_files)),
     };
 
-    let indices: Vec<usize> = match page {
-        Some(p) => vec![
-            resolve_page_index(&doc, p).map_err(|e| e.with_import_files(import_files.clone()))?,
-        ],
-        None => {
-            if doc.body.pages.is_empty() {
-                return Err(PipelineError::new(
-                    "render.no_pages",
-                    "document has no pages to render; add a page node",
-                    2,
-                )
-                .with_import_files(import_files));
-            }
-            (0..doc.body.pages.len()).collect()
-        }
-    };
-
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -300,6 +283,24 @@ pub fn render_frames(
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let indices: Vec<usize> = match page {
+        Some(p) => vec![
+            resolve_page_index(compiler.document(), p)
+                .map_err(|e| e.with_import_files(import_files.clone()))?,
+        ],
+        None => {
+            let page_count = compiler.page_count();
+            if page_count == 0 {
+                return Err(PipelineError::new(
+                    "render.no_pages",
+                    "document has no pages to render; add a page node",
+                    2,
+                )
+                .with_import_files(import_files));
+            }
+            (0..page_count).collect()
+        }
+    };
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
@@ -328,7 +329,7 @@ pub fn render_frames(
     };
 
     let trans_ctx = TransitionRenderCtx {
-        doc: &doc,
+        doc: compiler.document(),
         compiler: &compiler,
         fonts: &fonts,
         assets: &assets,
@@ -337,11 +338,11 @@ pub fn render_frames(
     };
 
     for &page_index in &indices {
-        let Some(pg) = doc.body.pages.get(page_index) else {
+        let Some(pg) = compiler.document().body.pages.get(page_index) else {
             continue;
         };
         let plan = compile_page_motion(pg, &resolved);
-        let auto_advance_ms = page_auto_advance_ms(&doc, page_index);
+        let auto_advance_ms = page_auto_advance_ms(compiler.document(), page_index);
 
         if let Some((prev_page_idx, ref prev_plan)) = prev_page_state
             && let Some(ref tr) = plan.transition
@@ -392,7 +393,7 @@ pub fn render_frames(
         for step in 0..=plan.max_step {
             step_starts.insert(step, schedule.len() as f64 / fps_f);
             let active_ms = step_active_duration_ms(&plan, step);
-            let hold_ms = step_hold_ms(&doc, page_index, step);
+            let hold_ms = step_hold_ms(compiler.document(), page_index, step);
             let step_total_sec =
                 step_dwell_ms(active_ms, hold_ms, auto_advance_ms, frame_ms) / 1000.0;
             clip_sec += step_total_sec;
@@ -439,7 +440,7 @@ pub fn render_frames(
     }
 
     let planned_frames = schedule.len();
-    let timeline = timeline_segments(&schedule, &doc, fps);
+    let timeline = timeline_segments(&schedule, compiler.document(), fps);
     let batch_size = frames_opts.batch_size.max(1);
     let mut emitted_frames = 0_usize;
     let mut first_w = 0_u32;
@@ -600,9 +601,6 @@ pub fn render_frame_at(
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
 
-    let page_index =
-        resolve_page_index(&doc, page).map_err(|e| e.with_import_files(import_files.clone()))?;
-
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -628,19 +626,22 @@ pub fn render_frame_at(
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let page_index = resolve_page_index(compiler.document(), page)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
     ));
 
     let resolved = resolve_tokens(&prep.document().tokens).resolved;
-    let plan = doc
+    let plan = compiler
+        .document()
         .body
         .pages
         .get(page_index)
         .map(|pg| compile_page_motion(pg, &resolved));
     let max_step = plan.as_ref().map_or(0, |p| p.max_step);
-    let fps = resolve_fps(&doc, None)?;
+    let fps = resolve_fps(compiler.document(), None)?;
 
     let (chosen_step, query) = if let Some(s) = step {
         let clamped = s.min(max_step);
@@ -658,7 +659,7 @@ pub fn render_frame_at(
     } else if let Some(t) = time_sec
         && let Some(ref p) = plan
     {
-        let auto_advance_ms = page_auto_advance_ms(&doc, page_index);
+        let auto_advance_ms = page_auto_advance_ms(compiler.document(), page_index);
         let frame_ms = 1000.0 / f64::from(fps);
         let mut rem_ms = t.max(0.0) * 1000.0;
         let mut found = (max_step, MotionQuery::Step(max_step));
@@ -666,7 +667,7 @@ pub fn render_frame_at(
             let active_ms = step_active_duration_ms(p, s);
             let total_ms = step_dwell_ms(
                 active_ms,
-                step_hold_ms(&doc, page_index, s),
+                step_hold_ms(compiler.document(), page_index, s),
                 auto_advance_ms,
                 frame_ms,
             );
@@ -701,7 +702,7 @@ pub fn render_frame_at(
         },
     };
     let trans_ctx = TransitionRenderCtx {
-        doc: &doc,
+        doc: compiler.document(),
         compiler: &compiler,
         fonts: &fonts,
         assets: &assets,

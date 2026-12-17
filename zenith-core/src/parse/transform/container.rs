@@ -390,6 +390,9 @@ pub(crate) const TABLE_KNOWN_PROPS: &[&str] = &[
     "header-rows",
     "header_rows",
     "flows",
+    "paginate",
+    "repeat-header",
+    "repeat_header",
     "gap",
     "cell-padding",
     "cell_padding",
@@ -512,6 +515,9 @@ pub(super) fn transform_table(
         header_rows: optional_u32_prop(node, "header-rows")
             .or_else(|| optional_u32_prop(node, "header_rows")),
         flows: optional_string_prop(node, "flows").map(str::to_owned),
+        paginate: optional_bool_prop(node, "paginate"),
+        repeat_header: optional_bool_prop(node, "repeat-header")
+            .or_else(|| optional_bool_prop(node, "repeat_header")),
         gap: optional_property_value(node, "gap"),
         cell_padding: optional_property_value_aliased(node, "cell-padding", "cell_padding"),
         border_collapse: optional_string_prop_aliased(node, "border-collapse", "border_collapse")

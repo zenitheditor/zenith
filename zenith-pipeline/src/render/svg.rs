@@ -129,23 +129,6 @@ fn render_pages(
         import_diagnostics,
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
-    let indices = match page {
-        Some(page) => vec![
-            resolve_page_index(&doc, page)
-                .map_err(|e| e.with_import_files(import_files.clone()))?,
-        ],
-        None => {
-            if doc.body.pages.is_empty() {
-                return Err(PipelineError::new(
-                    "render.no_pages",
-                    "document has no pages to export; add a page node",
-                    2,
-                )
-                .with_import_files(import_files));
-            }
-            (0..doc.body.pages.len()).collect()
-        }
-    };
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -170,12 +153,30 @@ fn render_pages(
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let indices = match page {
+        Some(page) => vec![
+            resolve_page_index(compiler.document(), page)
+                .map_err(|e| e.with_import_files(import_files.clone()))?,
+        ],
+        None => {
+            let page_count = compiler.page_count();
+            if page_count == 0 {
+                return Err(PipelineError::new(
+                    "render.no_pages",
+                    "document has no pages to export; add a page node",
+                    2,
+                )
+                .with_import_files(import_files));
+            }
+            (0..page_count).collect()
+        }
+    };
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
     ));
     let mut compiled = map_slice(host.runner, &indices, |&index| {
-        compile_local_for_render(&doc, &compiler, index, opts)
+        compile_local_for_render(compiler.document(), &compiler, index, opts)
     });
     for result in &mut compiled {
         diagnostics.extend(govern_compile_diagnostics(

@@ -110,7 +110,6 @@ pub fn view_page(
     let mut doc = doc.clone();
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
-    let page_index = resolve_page_index(&doc, page_index.saturating_add(1))?;
     // A viewport render checks its scale against the region limits instead.
     let scale = match (opts.raster, opts.viewport) {
         (Some(scale), None) => Some(
@@ -129,6 +128,7 @@ pub fn view_page(
     let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
         .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let page_index = resolve_page_index(compiler.document(), page_index.saturating_add(1))?;
     let (result, boxes) = compiler.compile_page_with_boxes(page_index, opts.lint);
     diagnostics.extend(result.diagnostics);
     let image = match (scale, opts.viewport) {
@@ -172,7 +172,7 @@ pub fn view_page(
         (None, _) => None,
     };
     Ok(PageView {
-        page_count: doc.body.pages.len(),
+        page_count: compiler.page_count(),
         boxes,
         image,
         diagnostics: Diagnostic::dedup(diagnostics),

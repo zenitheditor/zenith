@@ -11,8 +11,12 @@ use zenith_motion::BoxBounds;
 use crate::layout::LayoutBox;
 
 use super::super::chain::{ChainAssignments, resolve_chains_document};
-use super::super::field::{SectionAssignment, build_page_index_map, build_section_assignments};
+use super::super::field::{
+    SectionAssignment, build_page_index_map, build_section_assignments,
+    build_section_assignments_for,
+};
 use super::super::table_flow::{TableFlowAssignments, resolve_table_flows};
+use super::super::table_paginate::paginate_tables;
 use super::super::{ComponentMap, MasterMap};
 use super::fonts::FontsRef;
 use super::layout::{LayoutPassEnv, LayoutStats, PageLayouts, lower_pages};
@@ -83,9 +87,9 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         for master in &doc.masters {
             master_map.entry(master.id.as_str()).or_insert(master);
         }
-        let page_index_by_node_id = build_page_index_map(doc);
+        let mut page_index_by_node_id = build_page_index_map(doc);
 
-        let section_assignments = build_section_assignments(doc);
+        let mut section_assignments = build_section_assignments(doc);
 
         // Each face parses at most once per engine. This engine serves the
         // pre-passes only. Each page compile builds its own engine over the
@@ -94,9 +98,9 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         let mut page0_diagnostics: Vec<Diagnostic> = Vec::new();
         let (layouts, chains, flows) = {
             let engine = RustybuzzEngine::new(&font_faces);
-            // Auto-layout runs first: the chain and flow pre-passes read the
-            // lowered boxes.
-            let layouts = lower_pages(
+            // Auto-layout runs first: the pagination, chain, and flow
+            // pre-passes read the lowered boxes.
+            let mut layouts = lower_pages(
                 doc,
                 LayoutPassEnv {
                     resolved: &prep.resolved,
@@ -111,6 +115,11 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                     image_sizes: &prep.image_sizes,
                 },
             );
+            if paginate_tables(&mut layouts, &prep.resolved, &style_map, dyn_fonts, &engine) {
+                page_index_by_node_id = build_page_index_map(&layouts.doc);
+                section_assignments =
+                    build_section_assignments_for(&layouts.doc.body.pages, &doc.sections);
+            }
             let lowered: &Document = &layouts.doc;
             let chains = resolve_chains_document(
                 lowered,
@@ -167,7 +176,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
     /// Number of pages in the compiled document.
     #[must_use]
     pub fn page_count(&self) -> usize {
-        self.prep.page_count()
+        self.lowered.body.pages.len()
     }
 
     /// The document pages compile from: the prepared document with every

@@ -334,6 +334,14 @@ pub struct TableNode {
     /// rows and receive the body-row slice that fits their box, with header rows
     /// repeated. Mirrors the text-node `chain` field. `None` = standalone table.
     pub flows: Option<String>,
+    /// When `Some(true)` and `flows` is `None`, the compiler automatically
+    /// clones the owning page as needed and distributes overflowing body rows
+    /// across continuation pages via `table_flow`.
+    pub paginate: Option<bool>,
+    /// Whether `header_rows` repeat atop continuation pages in a table flow or
+    /// auto-paginated table. `None` / `Some(true)` repeats headers (default);
+    /// `Some(false)` renders headers only on the first page.
+    pub repeat_header: Option<bool>,
     /// Uniform gutter between cells in px (token or literal).
     pub gap: Option<PropertyValue>,
     /// Inset inside each cell in px (token or literal).
