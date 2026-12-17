@@ -379,6 +379,16 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "A token has an invalid value for its type.",
     ),
     info(
+        "token.invalid_override",
+        Severity::Error,
+        "A token override value is invalid for the token's declared type or the token type is not overridable.",
+    ),
+    info(
+        "token.override_unknown",
+        Severity::Warning,
+        "A token override targets an undeclared token id.",
+    ),
+    info(
         "token.raw_visual_literal",
         Severity::Error,
         "A visual property uses a raw literal instead of a token.",

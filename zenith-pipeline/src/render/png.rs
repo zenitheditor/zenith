@@ -97,8 +97,13 @@ pub fn render_scene_json(
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, false)?;
     let page_index = resolve_page_index(&doc, page)?;
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, &imports));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, &imports));
     let compiler = PageCompiler::new(&prep, &fonts);
     let compile_result = compile_for_render(&doc, &compiler, page_index, opts);
     let json = compile_result.scene.to_json().map_err(|e| {
@@ -210,8 +215,13 @@ pub(super) fn compile_png_page(
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
         None => BytesAssetProvider::new(),
     };
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
     let compile_result = compile_for_render(&doc, &compiler, page_index, opts);
     let mut diagnostics = validation;

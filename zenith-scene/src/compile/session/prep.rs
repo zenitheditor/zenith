@@ -55,6 +55,18 @@ impl<'d> DocumentPrep<'d> {
         data: Option<&'d DataContext>,
         imports: Option<&'d ImportGraph<'d>>,
     ) -> Self {
+        Self::new_with_overrides(doc, data, imports, None)
+    }
+
+    /// Run the document-level compile steps for `doc` with optional
+    /// pre-lowering flat `token_overrides`.
+    #[must_use]
+    pub fn new_with_overrides(
+        doc: &'d Document,
+        data: Option<&'d DataContext>,
+        imports: Option<&'d ImportGraph<'d>>,
+        token_overrides: Option<&'d BTreeMap<String, String>>,
+    ) -> Self {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
 
         // Data binding and markdown resolution. The document clones only when
@@ -86,6 +98,11 @@ impl<'d> DocumentPrep<'d> {
                 }
             }
         };
+        let mut owned = owned;
+        if let Some(overrides) = token_overrides.filter(|m| !m.is_empty()) {
+            let doc_clone = owned.get_or_insert_with(|| doc.clone());
+            zenith_core::apply_token_overrides(&mut doc_clone.tokens, overrides, &mut diagnostics);
+        }
         let compiled: &Document = owned.as_ref().unwrap_or(doc);
 
         let import_scopes = match imports {
@@ -161,5 +178,116 @@ impl<'d> DocumentPrep<'d> {
     #[must_use]
     pub fn shared_diagnostics(&self) -> &[Diagnostic] {
         &self.shared_diagnostics
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zenith_core::{KdlAdapter, KdlSource, Node, ResolvedValue};
+
+    #[test]
+    fn token_overrides_apply_before_resolution_and_defaults_lowering() {
+        let src = r##"zenith version=1 {
+  project id="p" name="P"
+  tokens format="zenith-token-v1" {
+    token id="brand.primary" type="color" value="#112233"
+    token id="brand.alias" type="color" value=(token)"brand.primary"
+    token id="space.md" type="dimension" value=(px)16
+    token id="font.body" type="fontFamily" value="Inter"
+  }
+  styles {
+    style id="control" { fill (token)"brand.primary"; radius (token)"space.md" }
+  }
+  defaults {
+    shape style="control"
+  }
+  document id="d" title="D" {
+    page id="p1" w=(mm)210 h=(mm)297 {
+      shape id="btn" kind="rectangle" x=(px)10 y=(px)10 w=(px)100 h=(px)40
+    }
+  }
+}"##;
+        let doc = KdlAdapter.parse(src.as_bytes()).expect("valid KDL");
+
+        // None and empty overrides are no-ops (no clone when no defaults/data/md, or identical)
+        let prep_none = DocumentPrep::new_with_overrides(&doc, None, None, None);
+        let empty = BTreeMap::new();
+        let prep_empty = DocumentPrep::new_with_overrides(&doc, None, None, Some(&empty));
+        assert_eq!(
+            prep_none.resolved.get("brand.primary").map(|t| &t.value),
+            prep_empty.resolved.get("brand.primary").map(|t| &t.value),
+        );
+
+        let mut overrides = BTreeMap::new();
+        overrides.insert("brand.primary".to_string(), "#abcdef".to_string());
+        overrides.insert("space.md".to_string(), "24pt".to_string());
+        overrides.insert("font.body".to_string(), "IBM Plex Sans".to_string());
+
+        let prep = DocumentPrep::new_with_overrides(&doc, None, None, Some(&overrides));
+        assert!(prep.shared_diagnostics().is_empty());
+
+        // Alias propagation
+        assert_eq!(
+            prep.resolved.get("brand.alias").map(|t| &t.value),
+            Some(&ResolvedValue::Color("#abcdef".to_string()))
+        );
+        assert_eq!(
+            prep.resolved.get("font.body").map(|t| &t.value),
+            Some(&ResolvedValue::FontFamily("IBM Plex Sans".to_string()))
+        );
+
+        // defaults::lower propagation onto the shape node + overridden dimension resolution (24pt)
+        assert_eq!(
+            prep.resolved.get("space.md").map(|t| &t.value),
+            Some(&ResolvedValue::Dimension(zenith_core::Dimension {
+                value: 24.0,
+                unit: zenith_core::Unit::Pt,
+            }))
+        );
+        let Node::Shape(shape_node) = &prep.document().body.pages[0].children[0] else {
+            panic!("expected shape node");
+        };
+        assert_eq!(
+            shape_node.radius,
+            Some(zenith_core::PropertyValue::TokenRef("space.md".to_string()))
+        );
+    }
+
+    #[test]
+    fn token_overrides_invalid_and_unknown_emit_shared_diagnostics() {
+        let src = r##"zenith version=1 {
+  project id="p" name="P"
+  tokens format="zenith-token-v1" {
+    token id="brand.primary" type="color" value="#112233"
+  }
+  styles {}
+  document id="d" title="D" {
+    page id="p1" w=(mm)210 h=(mm)297 {
+      rect id="r1" x=(px)0 y=(px)0 w=(px)10 h=(px)10
+    }
+  }
+}"##;
+        let doc = KdlAdapter.parse(src.as_bytes()).expect("valid KDL");
+        let mut overrides = BTreeMap::new();
+        overrides.insert("brand.primary".to_string(), "bad-color".to_string());
+        overrides.insert("unknown.id".to_string(), "#ffffff".to_string());
+
+        let prep = DocumentPrep::new_with_overrides(&doc, None, None, Some(&overrides));
+        assert!(
+            prep.shared_diagnostics()
+                .iter()
+                .any(|d| d.code == "token.invalid_override")
+        );
+        assert!(
+            prep.shared_diagnostics()
+                .iter()
+                .any(|d| d.code == "token.override_unknown")
+        );
+        // Original value preserved
+        assert_eq!(
+            prep.resolved.get("brand.primary").map(|t| &t.value),
+            Some(&ResolvedValue::Color("#112233".to_string()))
+        );
     }
 }

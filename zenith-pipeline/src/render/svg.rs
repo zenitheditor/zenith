@@ -162,8 +162,13 @@ fn render_pages(
         &imports,
     ));
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),

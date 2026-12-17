@@ -124,15 +124,20 @@ fn render_pages(
         &imports,
     ));
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
     ));
     let (compiled, job_source_pages) = if opts.expand_steps {
-        let token_res = zenith_core::resolve_tokens(&doc.tokens);
+        let token_res = zenith_core::resolve_tokens(&prep.document().tokens);
         let mut jobs: Vec<(usize, Option<zenith_motion::MotionQuery>)> = Vec::new();
         for &index in &indices {
             let max_step = doc
@@ -293,5 +298,55 @@ mod tests {
             !text.contains("/TrimBox [0 0 "),
             "expected inset /TrimBox when bleed_px > 0"
         );
+    }
+
+    #[test]
+    fn render_pdf_token_overrides_changes_output_deterministically_and_empty_is_identical() {
+        let src = r##"zenith version=1 {
+  project id="p" name="P"
+  tokens format="zenith-token-v1" {
+    token id="c.bg" type="color" value="#ffffff"
+  }
+  styles {}
+  document id="d" title="D" {
+    page id="page.1" w=(mm)210 h=(mm)297 background=(token)"c.bg" {}
+  }
+}"##;
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+
+        let baseline =
+            render_pdf_pages(host, src, None, RenderOptions::new(&flags)).expect("baseline render");
+
+        let empty = std::collections::BTreeMap::new();
+        let with_empty = render_pdf_pages(
+            host,
+            src,
+            None,
+            RenderOptions::new(&flags).with_token_overrides(Some(&empty)),
+        )
+        .expect("empty override render");
+        assert_eq!(baseline.pdf, with_empty.pdf);
+
+        let mut overrides = std::collections::BTreeMap::new();
+        overrides.insert("c.bg".to_string(), "#112233".to_string());
+        let first = render_pdf_pages(
+            host,
+            src,
+            None,
+            RenderOptions::new(&flags).with_token_overrides(Some(&overrides)),
+        )
+        .expect("override render 1");
+        let second = render_pdf_pages(
+            host,
+            src,
+            None,
+            RenderOptions::new(&flags).with_token_overrides(Some(&overrides)),
+        )
+        .expect("override render 2");
+
+        assert_eq!(first.pdf, second.pdf);
+        assert_ne!(baseline.pdf, first.pdf);
     }
 }

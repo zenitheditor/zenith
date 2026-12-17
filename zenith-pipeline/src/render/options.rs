@@ -1,5 +1,7 @@
 //! Render options shared by every entry point.
 
+use std::collections::BTreeMap;
+
 use zenith_core::{DataContext, Document};
 
 use super::impose::ImposeOptions;
@@ -46,6 +48,8 @@ pub struct RenderOptions<'a> {
     /// instead of parsing the source again. It must be the parse of that
     /// source: the output then equals a render without it.
     pub parsed: Option<&'a Document>,
+    /// Optional pre-lowering flat token overrides (`token_id -> raw_value`).
+    pub token_overrides: Option<&'a BTreeMap<String, String>>,
 }
 
 impl<'a> RenderOptions<'a> {
@@ -67,7 +71,18 @@ impl<'a> RenderOptions<'a> {
             bleed_px: None,
             expand_steps: false,
             parsed: None,
+            token_overrides: None,
         }
+    }
+
+    /// This options set with pre-lowering flat `token_overrides`.
+    #[must_use]
+    pub fn with_token_overrides(
+        mut self,
+        token_overrides: Option<&'a BTreeMap<String, String>>,
+    ) -> Self {
+        self.token_overrides = token_overrides;
+        self
     }
 
     /// This options set with `locked`.

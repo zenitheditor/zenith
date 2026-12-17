@@ -292,8 +292,13 @@ pub fn render_frames(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
@@ -305,7 +310,7 @@ pub fn render_frames(
 
     // Build deterministic continuous frame schedule across all selected pages,
     // including cross-page transitions (`fade`, `slide`, `morph`) when declared.
-    let resolved = resolve_tokens(&doc.tokens).resolved;
+    let resolved = resolve_tokens(&prep.document().tokens).resolved;
     let fps_f = f64::from(fps);
     let frame_ms = 1000.0 / fps_f;
     let mut schedule: Vec<FrameSpec> = Vec::new();
@@ -615,15 +620,20 @@ pub fn render_frame_at(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
     ));
 
-    let resolved = resolve_tokens(&doc.tokens).resolved;
+    let resolved = resolve_tokens(&prep.document().tokens).resolved;
     let plan = doc
         .body
         .pages
