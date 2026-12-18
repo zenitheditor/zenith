@@ -174,16 +174,20 @@ fn collect_page_plans(
     for node in nodes {
         match node {
             Node::Table(t) => {
+                let mut paginates = false;
                 if t.paginate == Some(true) && t.flows.is_none() {
                     let pages_needed = measure_pages_needed(t, env);
                     if pages_needed >= 2 {
                         let flow_id = format!("__paginate_{page_id}_{}", t.id);
                         out.insert(t.id.clone(), (flow_id, pages_needed));
+                        paginates = true;
                     }
                 }
-                for row in &t.rows {
-                    for cell in &row.cells {
-                        collect_page_plans(page_id, &cell.children, env, out);
+                if !paginates {
+                    for row in &t.rows {
+                        for cell in &row.cells {
+                            collect_page_plans(page_id, &cell.children, env, out);
+                        }
                     }
                 }
             }
@@ -239,11 +243,11 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
         let include_header = pages == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };
 
-        let mut candidate: Vec<TableRow> = if include_header {
-            header.to_vec()
-        } else {
-            Vec::new()
-        };
+        let mut candidate: Vec<TableRow> =
+            Vec::with_capacity(eff_header_rows + remaining_body.len());
+        if include_header {
+            candidate.extend_from_slice(header);
+        }
         candidate.extend_from_slice(remaining_body);
         let row_count = candidate.len();
         if row_count == 0 {
@@ -301,10 +305,11 @@ fn assign_source_flows(nodes: &mut [Node], flow_by_table_id: &BTreeMap<String, S
             Node::Table(t) => {
                 if let Some(flow_id) = flow_by_table_id.get(&t.id) {
                     t.flows = Some(flow_id.clone());
-                }
-                for row in &mut t.rows {
-                    for cell in &mut row.cells {
-                        assign_source_flows(&mut cell.children, flow_by_table_id);
+                } else {
+                    for row in &mut t.rows {
+                        for cell in &mut row.cells {
+                            assign_source_flows(&mut cell.children, flow_by_table_id);
+                        }
                     }
                 }
             }
@@ -356,7 +361,14 @@ fn prepare_continuation_nodes(
             Node::Footnote(n) => n.id.push_str(suffix),
             Node::Shape(n) => n.id.push_str(suffix),
             Node::Connector(n) => n.id.push_str(suffix),
-            Node::Pattern(n) => n.id.push_str(suffix),
+            Node::Pattern(n) => {
+                n.id.push_str(suffix);
+                prepare_continuation_nodes(
+                    std::slice::from_mut(n.motif.as_mut()),
+                    suffix,
+                    flow_by_table_id,
+                );
+            }
             Node::Chart(n) => n.id.push_str(suffix),
             Node::Light(n) => n.id.push_str(suffix),
             Node::Mesh(n) => n.id.push_str(suffix),

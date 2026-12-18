@@ -200,3 +200,109 @@ fn paginate_oversized_single_row_terminates_in_one_page() {
     assert_eq!(compiler.page_count(), 1);
     assert_eq!(glyph_run_count(&compiler.compile_page(0)), 2);
 }
+
+#[test]
+fn paginated_outer_table_does_not_paginate_nested_table() {
+    let src = r##"zenith version=1 {
+  project id="proj.nested" name="Nested"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.nested" title="Nested" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="outer" x=(px)20 y=(px)20 w=(px)360 h=(px)80 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="oh" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "OUTER_HEAD" } } }
+        row {
+          cell {
+            table id="inner" x=(px)0 y=(px)0 w=(px)340 h=(px)30 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+              column
+              row { cell { text id="ih" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "IH" } } }
+              row { cell { text id="ib1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-1" } } }
+              row { cell { text id="ib2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-2" } } }
+              row { cell { text id="ib3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-3" } } }
+              row { cell { text id="ib4" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-4" } } }
+              row { cell { text id="ib5" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-5" } } }
+            }
+          }
+        }
+        row { cell { text id="ob2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "out-2" } } }
+        row { cell { text id="ob3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "out-3" } } }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert_eq!(compiler.page_count(), 2);
+
+    let outer = match &compiler.document().body.pages[0].children[0] {
+        zenith_core::Node::Table(t) => t,
+        other => panic!("expected outer table, got {other:?}"),
+    };
+    assert_eq!(outer.flows.as_deref(), Some("__paginate_page.1_outer"));
+
+    let inner = match &outer.rows[1].cells[0].children[0] {
+        zenith_core::Node::Table(t) => t,
+        other => panic!("expected inner table, got {other:?}"),
+    };
+    assert_eq!(inner.flows, None);
+
+    let _ = compiler.compile_page(0);
+    let _ = compiler.compile_page(1);
+}
+
+#[test]
+fn paginate_suffixes_pattern_motif_ids_on_continuation_pages() {
+    let src = r##"zenith version=1 {
+  project id="proj.patpag" name="PatPag"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.patpag" title="PatPag" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-4" } } }
+      }
+      pattern id="pat" kind="grid" x=(px)20 y=(px)250 w=(px)100 h=(px)50 spacing=(px)50 {
+        ellipse id="dot" x=(px)0 y=(px)0 w=(px)10 h=(px)10 fill=(token)"color.ink"
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert_eq!(compiler.page_count(), 2);
+
+    let p0_pat = match &compiler.document().body.pages[0].children[1] {
+        zenith_core::Node::Pattern(p) => p,
+        other => panic!("expected pattern on page 0, got {other:?}"),
+    };
+    assert_eq!(p0_pat.id, "pat");
+    assert_eq!(p0_pat.motif.id(), Some("dot"));
+
+    let p1_pat = match &compiler.document().body.pages[1].children[1] {
+        zenith_core::Node::Pattern(p) => p,
+        other => panic!("expected pattern on page 1, got {other:?}"),
+    };
+    assert_eq!(p1_pat.id, "pat_page_1");
+    assert_eq!(p1_pat.motif.id(), Some("dot_page_1"));
+
+    let _ = compiler.compile_page(0);
+    let _ = compiler.compile_page(1);
+}
