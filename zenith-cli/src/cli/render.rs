@@ -210,10 +210,7 @@ impl ImposeCliArgs {
 /// Parse a bleed dimension string (`3mm`, `0.125in`, `9pt`, `12px`) into pixels.
 pub(crate) fn parse_bleed_dim_px(raw: &str) -> Result<f64, String> {
     let s = raw.trim();
-    let split_idx = s
-        .rfind(|c: char| !c.is_ascii_alphabetic())
-        .map(|i| i + 1)
-        .unwrap_or(0);
+    let split_idx = s.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
     let (num_str, unit_str) = s.split_at(split_idx);
     let value: f64 = num_str.trim().parse().map_err(|_| {
         format!("error: invalid --bleed '{raw}'; expected e.g. 3mm, 0.125in, 9pt, 12px")
@@ -289,6 +286,10 @@ pub struct RenderArgs {
     /// Write the companion plain-text email body. Requires `--email <OUT>`.
     #[arg(long, value_name = "OUT")]
     pub email_text: Option<PathBuf>,
+
+    /// Write inline CID email attachments (`<cid>.<ext>`) into this directory. Requires `--email <OUT>`.
+    #[arg(long, value_name = "DIR")]
+    pub email_attachments: Option<PathBuf>,
 
     /// Stream a deterministic PNG frame sequence (`frame_000001.png` + `manifest.json`) into this directory.
     /// Each build step lasts its page `auto-advance` (or the first page value), else its motion plus 0.6 s.
@@ -485,5 +486,7 @@ mod tests {
         assert!(bleed_args(Some("-1mm")).parse_bleed_px().is_err());
         assert!(bleed_args(Some("abc")).parse_bleed_px().is_err());
         assert!(bleed_args(Some("3em")).parse_bleed_px().is_err());
+        assert!(bleed_args(Some("10µm")).parse_bleed_px().is_err());
+        assert!(bleed_args(Some("10é")).parse_bleed_px().is_err());
     }
 }
