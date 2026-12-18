@@ -27,7 +27,7 @@ use super::super::text::ShapeEnv;
 use super::super::{CompileOptions, CompileResult, RenderCtx};
 use super::fonts::FontsRef;
 use super::page::PageCompiler;
-use zenith_motion::BoxBounds;
+use zenith_motion::{BoxBounds, MotionPlan};
 
 impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
     /// Compile the page at `page_index` (0-based) into a [`CompileResult`].
@@ -129,6 +129,14 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         })
     }
 
+    /// The compiled motion plan of `page_index`, computed once per page.
+    /// `None` for an out-of-range index.
+    fn motion_plan(&self, page_index: usize) -> Option<&MotionPlan> {
+        let page = self.lowered.body.pages.get(page_index)?;
+        let cell = self.motion_plans.get(page_index)?;
+        Some(cell.get_or_init(|| zenith_motion::compile_page_motion(page, &self.prep.resolved)))
+    }
+
     /// The page's `camera` keyframes resolved to poses, with the same page
     /// size and node boxes the render uses. Empty for a page with no camera
     /// or no valid size.
@@ -140,16 +148,17 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         if page.motion.camera.is_empty() {
             return Vec::new();
         }
-        let mut ignored = Vec::new();
         let (Some(page_w), Some(page_h)) = (
-            page_dimension_px(page, "width", &mut ignored),
-            page_dimension_px(page, "height", &mut ignored),
+            dim_to_px(page.width.value, &page.width.unit),
+            dim_to_px(page.height.value, &page.height.unit),
         ) else {
             return Vec::new();
         };
-        let plan = zenith_motion::compile_page_motion(page, &self.prep.resolved);
+        let Some(plan) = self.motion_plan(page_index) else {
+            return Vec::new();
+        };
         zenith_motion::resolve_camera_targets(
-            &plan,
+            plan,
             page_w,
             page_h,
             Some(self.motion_boxes(page_index)),
@@ -307,11 +316,11 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             if page.motion.nodes.is_empty() {
                 None
             } else {
-                let plan = zenith_motion::compile_page_motion(page, resolved);
+                let plan = self.motion_plan(page_index)?;
                 let boxes = self.motion_boxes(page_index);
-                let extras = zenith_motion::evaluate_extras(&plan, query);
+                let extras = zenith_motion::evaluate_extras(plan, query);
                 Some(MotionFrame {
-                    states: zenith_motion::evaluate_plan(&plan, query),
+                    states: zenith_motion::evaluate_plan(plan, query),
                     boxes,
                     lines: extras.lines,
                     follow: super::motion_frame::follow_offsets(page, &extras.follow, boxes),
@@ -648,5 +657,51 @@ mod tests {
                 assert!(joined.contains(d), "missing {d:?}");
             }
         }
+    }
+
+    const MOTION_PAGE: &str = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {
+    token id="color.fg" type="color" value="#f8fafc"
+  }
+  styles {}
+  document id="doc.m" {
+    page id="page.1" w=(px)200 h=(px)100 {
+      camera step=1 focus="card" zoom=2 duration=(ms)200
+      rect id="card" x=(px)20 y=(px)20 w=(px)40 h=(px)20 fill=(token)"color.fg" {
+        motion {
+          cue step=1 preset="fade" duration=(ms)200
+        }
+      }
+    }
+  }
+}
+"##;
+
+    #[test]
+    fn motion_plan_is_cached_per_page() {
+        let doc = KdlAdapter.parse(MOTION_PAGE.as_bytes()).expect("parse");
+        let fonts = default_provider();
+        let prep = DocumentPrep::new(&doc, None, None);
+        let compiler = PageCompiler::new(&prep, &fonts);
+
+        assert!(compiler.motion_plans[0].get().is_none());
+        let _ = compiler.compile_page_with_options(
+            0,
+            CompileOptions {
+                emit_node_groups: false,
+                motion_query: Some(zenith_motion::MotionQuery::StepProgress {
+                    step: 1,
+                    t_ms: 100.0,
+                }),
+            },
+        );
+        let first = compiler.motion_plans[0]
+            .get()
+            .expect("motion plan populated by compile_page_with_options");
+        let targets = compiler.camera_targets(0);
+        assert!(!targets.is_empty());
+        let second = compiler.motion_plan(0).expect("cached motion plan");
+        assert!(std::ptr::eq(first, second));
+        assert!(compiler.motion_plan(1).is_none());
     }
 }

@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use zenith_core::{Diagnostic, Document, FontProvider, Style};
 use zenith_layout::{FontFaceStore, RustybuzzEngine};
-use zenith_motion::BoxBounds;
+use zenith_motion::{BoxBounds, MotionPlan};
 
 use crate::layout::LayoutBox;
 
@@ -59,6 +59,9 @@ pub struct PageCompiler<'p, F: ?Sized + FontProvider = dyn FontProvider> {
     /// rotation pivot on its center; camera `focus` frames it. Filled on the
     /// first motion compile of the page.
     pub(super) motion_boxes: Vec<OnceLock<BTreeMap<String, BoxBounds>>>,
+    /// Per page: compiled motion timeline, filled on the first motion compile
+    /// or camera-target query of the page.
+    pub(super) motion_plans: Vec<OnceLock<MotionPlan>>,
 }
 
 impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
@@ -162,6 +165,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             lowered,
             page_layout_diagnostics,
             motion_boxes: (0..layout_stats.len()).map(|_| OnceLock::new()).collect(),
+            motion_plans: (0..layout_stats.len()).map(|_| OnceLock::new()).collect(),
             layout_boxes,
             layout_stats,
         }
