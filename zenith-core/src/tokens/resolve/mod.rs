@@ -15,3 +15,4 @@ pub use types::{
     ResolvedFilter, ResolvedFilterOp, ResolvedGradient, ResolvedMask, ResolvedShadow,
     ResolvedShadowLayer, ResolvedToken, ResolvedValue, TokenResolution,
 };
+pub(super) use validate::type_name_of;

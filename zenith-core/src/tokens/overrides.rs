@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    Dimension, Duration, DurationUnit, EasingLiteral, TokenBlock, TokenLiteral, TokenType,
-    TokenValue, Unit,
+    Dimension, Duration, DurationUnit, EasingLiteral, NAMED_EASINGS, TokenBlock, TokenLiteral,
+    TokenType, TokenValue, Unit,
 };
 use crate::color::parse_cmyk;
 use crate::diagnostics::Diagnostic;
@@ -45,8 +45,8 @@ pub fn apply_token_overrides(
             | TokenType::Filter
             | TokenType::Mask
             | TokenType::Unknown(_) => Err(format!(
-                "token `{id}` of type `{:?}` cannot be overridden from a flat string",
-                token.token_type
+                "token `{id}` of type `{}` cannot be overridden from a flat string",
+                super::resolve::type_name_of(&token.token_type)
             )),
         };
 
@@ -200,12 +200,15 @@ fn parse_easing_override(raw: &str) -> Result<TokenLiteral, String> {
     if trimmed == "linear" {
         return Ok(TokenLiteral::Easing(EasingLiteral::Linear));
     }
-    if !is_safe_css_text(trimmed) {
-        return Err(format!("invalid or unsafe easing name `{raw}`"));
+    if NAMED_EASINGS.contains(&trimmed) {
+        return Ok(TokenLiteral::Easing(EasingLiteral::Named(
+            trimmed.to_string(),
+        )));
     }
-    Ok(TokenLiteral::Easing(EasingLiteral::Named(
-        trimmed.to_string(),
-    )))
+    Err(format!(
+        "unknown easing `{raw}`; expected one of: {}",
+        NAMED_EASINGS.join(", ")
+    ))
 }
 
 #[cfg(test)]
@@ -438,6 +441,91 @@ mod tests {
         assert_eq!(
             block.tokens[3].value,
             TokenValue::Literal(TokenLiteral::Number(2.0))
+        );
+    }
+
+    #[test]
+    fn easing_override_accepts_named_easings_and_rejects_unknown() {
+        let mut block = TokenBlock {
+            tokens: vec![
+                make_token(
+                    "motion.lin",
+                    TokenType::Easing,
+                    TokenLiteral::Easing(EasingLiteral::Named("ease".to_string())),
+                ),
+                make_token(
+                    "motion.snap",
+                    TokenType::Easing,
+                    TokenLiteral::Easing(EasingLiteral::Linear),
+                ),
+                make_token(
+                    "motion.bad",
+                    TokenType::Easing,
+                    TokenLiteral::Easing(EasingLiteral::Linear),
+                ),
+            ],
+            format: "zenith-token-v1".to_owned(),
+        };
+
+        let mut overrides = BTreeMap::new();
+        overrides.insert("motion.lin".to_string(), "linear".to_string());
+        overrides.insert("motion.snap".to_string(), "snappy".to_string());
+        overrides.insert("motion.bad".to_string(), "wobbly".to_string());
+
+        let mut diags = Vec::new();
+        apply_token_overrides(&mut block, &overrides, &mut diags);
+
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "token.invalid_override");
+        assert!(
+            diags[0].message.contains("unknown easing `wobbly`"),
+            "unexpected message: {}",
+            diags[0].message
+        );
+        assert_eq!(
+            block.tokens[0].value,
+            TokenValue::Literal(TokenLiteral::Easing(EasingLiteral::Linear))
+        );
+        assert_eq!(
+            block.tokens[1].value,
+            TokenValue::Literal(TokenLiteral::Easing(EasingLiteral::Named(
+                "snappy".to_string()
+            )))
+        );
+        assert_eq!(
+            block.tokens[2].value,
+            TokenValue::Literal(TokenLiteral::Easing(EasingLiteral::Linear))
+        );
+    }
+
+    #[test]
+    fn non_overridable_diagnostic_uses_canonical_kdl_type_name() {
+        let mut block = TokenBlock {
+            tokens: vec![make_token(
+                "bg.grad",
+                TokenType::Gradient,
+                TokenLiteral::String("unused".to_string()),
+            )],
+            format: "zenith-token-v1".to_owned(),
+        };
+
+        let mut overrides = BTreeMap::new();
+        overrides.insert("bg.grad".to_string(), "#ffffff".to_string());
+
+        let mut diags = Vec::new();
+        apply_token_overrides(&mut block, &overrides, &mut diags);
+
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "token.invalid_override");
+        assert!(
+            diags[0].message.contains("`gradient`"),
+            "expected canonical `gradient`, got: {}",
+            diags[0].message
+        );
+        assert!(
+            !diags[0].message.contains("Gradient"),
+            "must not leak Rust variant name `Gradient`: {}",
+            diags[0].message
         );
     }
 }
