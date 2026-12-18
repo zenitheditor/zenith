@@ -1,5 +1,7 @@
 //! Email escaping, URL/CID sanitization, and Gmail clipping threshold checks.
 
+use std::collections::BTreeSet;
+
 use zenith_core::{Diagnostic, Span};
 
 /// Gmail clips HTML messages larger than 102 KiB (102,400 bytes).
@@ -22,33 +24,34 @@ pub fn escape_html(input: &str) -> String {
     out
 }
 
-/// Allow only `https://`, `mailto:`, and `cid:` URLs (case-insensitive scheme),
-/// rejecting control characters and disallowed schemes (`javascript:`, `data:`,
-/// `vbscript:`, `http:`, relative URLs, etc.).
-#[must_use]
-pub fn sanitize_url(url: &str) -> Option<&str> {
+fn sanitize_url_with_schemes<'a>(url: &'a str, schemes: &[&[u8]]) -> Option<&'a str> {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         return None;
     }
     let bytes = trimmed.as_bytes();
-    let is_https = bytes
-        .get(..8)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"https://"))
-        && trimmed.len() > 8;
-    let is_mailto = bytes
-        .get(..7)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"mailto:"))
-        && trimmed.len() > 7;
-    let is_cid = bytes
-        .get(..4)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"cid:"))
-        && trimmed.len() > 4;
-    if is_https || is_mailto || is_cid {
-        Some(trimmed)
-    } else {
-        None
-    }
+    let allowed = schemes.iter().any(|scheme| {
+        bytes
+            .get(..scheme.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+            && bytes.len() > scheme.len()
+    });
+    if allowed { Some(trimmed) } else { None }
+}
+
+/// Allow only `https://`, `mailto:`, and `cid:` URLs (case-insensitive scheme),
+/// rejecting control characters and disallowed schemes (`javascript:`, `data:`,
+/// `vbscript:`, `http:`, relative URLs, etc.).
+#[must_use]
+pub fn sanitize_url(url: &str) -> Option<&str> {
+    sanitize_url_with_schemes(url, &[b"https://", b"mailto:", b"cid:"])
+}
+
+/// Allow only `https://` and `cid:` URLs for `<img src>` (case-insensitive scheme),
+/// rejecting `mailto:`, control characters, and empty payloads after the scheme.
+#[must_use]
+pub(super) fn sanitize_image_url(url: &str) -> Option<&str> {
+    sanitize_url_with_schemes(url, &[b"https://", b"cid:"])
 }
 
 /// Sanitize an asset identifier into a safe ASCII Content-ID `[A-Za-z0-9._-]`.
@@ -66,6 +69,23 @@ pub fn sanitize_cid(id: &str) -> String {
         "asset".to_owned()
     } else {
         out
+    }
+}
+
+/// Assign a unique Content-ID for `asset_id` not present in `used`.
+#[must_use]
+pub(super) fn assign_unique_cid(asset_id: &str, used: &BTreeSet<String>) -> String {
+    let base = sanitize_cid(asset_id);
+    if !used.contains(&base) {
+        return base;
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{base}_{n}");
+        if !used.contains(&candidate) {
+            return candidate;
+        }
+        n += 1;
     }
 }
 

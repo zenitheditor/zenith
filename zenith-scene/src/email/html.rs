@@ -17,7 +17,9 @@ use super::style::{
 use super::table::render_table;
 use super::text::compile_email_text;
 use super::types::{EmailAttachment, EmailCompileOptions, EmailOutput, PreloadedEmailAsset};
-use super::validate::{check_gmail_clip, escape_html, sanitize_cid, sanitize_url};
+use super::validate::{
+    assign_unique_cid, check_gmail_clip, escape_html, sanitize_image_url, sanitize_url,
+};
 
 pub(super) struct CompileCtx<'a> {
     doc: &'a Document,
@@ -27,6 +29,7 @@ pub(super) struct CompileCtx<'a> {
     opts: EmailCompileOptions,
     attachments: Vec<EmailAttachment>,
     attached_cids: BTreeSet<String>,
+    asset_cids: BTreeMap<String, String>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -101,6 +104,7 @@ pub fn compile_email_page(
         opts,
         attachments: Vec::new(),
         attached_cids: BTreeSet::new(),
+        asset_cids: BTreeMap::new(),
         diagnostics: Vec::new(),
     };
 
@@ -356,7 +360,7 @@ fn render_cta_html(cta: &CtaSpec<'_>) -> String {
         .round()
         .clamp(0.0, 50.0);
     let arc_str = format_num(arc);
-    let stroke = cta.stroke_color.as_deref().unwrap_or(&cta.bg_color);
+    let vml_stroke = cta.vml_stroke_color.as_deref().unwrap_or(&cta.vml_bg_color);
     let border_css = cta
         .stroke_color
         .as_deref()
@@ -365,10 +369,11 @@ fn render_cta_html(cta: &CtaSpec<'_>) -> String {
 
     format!(
         "<table role=\"presentation\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\"><tr><td align=\"{align}\" style=\"padding:4px 0;\">\
-        <!--[if mso]><v:roundrect xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:w=\"urn:schemas-microsoft-com:office:word\" href=\"{url}\" style=\"height:{h}px;v-text-anchor:middle;width:{w}px;\" arcsize=\"{arc_str}%\" strokecolor=\"{stroke}\" fillcolor=\"{bg}\"><w:anchorlock/><center style=\"color:{fg};font-family:{font};font-size:{fs}px;font-weight:{fw};\">{label}</center></v:roundrect><![endif]-->\
+        <!--[if mso]><v:roundrect xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:w=\"urn:schemas-microsoft-com:office:word\" href=\"{url}\" style=\"height:{h}px;v-text-anchor:middle;width:{w}px;\" arcsize=\"{arc_str}%\" strokecolor=\"{vml_stroke}\" fillcolor=\"{vml_bg}\"><w:anchorlock/><center style=\"color:{fg};font-family:{font};font-size:{fs}px;font-weight:{fw};\">{label}</center></v:roundrect><![endif]-->\
         <!--[if !mso]><!--><a href=\"{url}\" style=\"display:inline-block;background-color:{bg};color:{fg};font-family:{font};font-size:{fs}px;font-weight:{fw};line-height:{h}px;text-align:center;text-decoration:none;border-radius:{r}px;padding:0 20px;{border_css}mso-hide:all;\">{label}</a><!--<![endif]-->\
         </td></tr></table>",
         align = cta.align,
+        vml_bg = cta.vml_bg_color,
         bg = cta.bg_color,
         fg = cta.fg_color,
         font = cta.font_family,
@@ -433,24 +438,22 @@ fn render_frame(cx: &mut CompileCtx<'_>, frame: &FrameNode, parent_opacity: f64)
     let pad = resolve_padding(&frame.container, style_ref, cx.style_map, cx.resolved);
     let gap = resolve_gap(&frame.container, style_ref, cx.style_map, cx.resolved);
 
-    let visible_children: Vec<&Node> = frame
-        .children
-        .iter()
-        .filter(|n| is_visible_body_node(n))
-        .collect();
+    let visible_children = frame.children.iter().filter(|n| is_visible_body_node(n));
 
     let mut inner = String::new();
     if matches!(frame.layout, Some(LayoutKind::Row)) {
         let valign = match frame.container.align.as_ref() {
             Some(LayoutAlign::Center) => "middle",
             Some(LayoutAlign::End) => "bottom",
-            _ => "top",
+            Some(LayoutAlign::Start | LayoutAlign::Stretch | LayoutAlign::Unknown(_)) | None => {
+                "top"
+            }
         };
         inner.push_str(
             "<table role=\"presentation\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"width:100%;\"><tr>",
         );
         let mut emitted_any = false;
-        for child in &visible_children {
+        for child in visible_children {
             if matches!(node_layout_position(child), Some(LayoutPosition::Absolute)) {
                 emit_absolute_overlap(child, &mut cx.diagnostics);
             }
@@ -482,7 +485,7 @@ fn render_frame(cx: &mut CompileCtx<'_>, frame: &FrameNode, parent_opacity: f64)
             "<table role=\"presentation\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"width:100%;\">",
         );
         let mut emitted_any = false;
-        for child in &visible_children {
+        for child in visible_children {
             if matches!(node_layout_position(child), Some(LayoutPosition::Absolute)) {
                 emit_absolute_overlap(child, &mut cx.diagnostics);
             }
@@ -694,15 +697,19 @@ fn render_image(cx: &mut CompileCtx<'_>, img: &ImageNode) -> String {
     let src = if cx.opts.inline_images_as_cid
         && let Some(asset) = preloaded
     {
-        let cid = sanitize_cid(&img.asset);
-        if cx.attached_cids.insert(cid.clone()) {
+        if let Some(existing) = cx.asset_cids.get(&img.asset) {
+            format!("cid:{existing}")
+        } else {
+            let assigned = assign_unique_cid(&img.asset, &cx.attached_cids);
+            cx.attached_cids.insert(assigned.clone());
+            cx.asset_cids.insert(img.asset.clone(), assigned.clone());
             cx.attachments.push(EmailAttachment {
-                cid: cid.clone(),
+                cid: assigned.clone(),
                 mime: asset.mime.clone(),
                 bytes: asset.bytes.clone(),
             });
+            format!("cid:{assigned}")
         }
-        format!("cid:{cid}")
     } else {
         let candidate = cx
             .doc
@@ -712,7 +719,7 @@ fn render_image(cx: &mut CompileCtx<'_>, img: &ImageNode) -> String {
             .find(|a| a.id == img.asset)
             .map(|a| a.src.as_str())
             .unwrap_or(img.asset.as_str());
-        if let Some(safe) = sanitize_url(candidate) {
+        if let Some(safe) = sanitize_image_url(candidate) {
             escape_html(safe)
         } else {
             cx.diagnostics.push(Diagnostic::warning(

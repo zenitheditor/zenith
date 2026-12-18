@@ -32,8 +32,10 @@ pub(super) struct CtaSpec<'a> {
     pub(super) url: &'a str,
     pub(super) label: String,
     pub(super) bg_color: String,
+    pub(super) vml_bg_color: String,
     pub(super) fg_color: String,
     pub(super) stroke_color: Option<String>,
+    pub(super) vml_stroke_color: Option<String>,
     pub(super) font_family: String,
     pub(super) font_size_px: f64,
     pub(super) font_weight: u32,
@@ -90,14 +92,38 @@ pub(super) fn format_num(value: f64) -> String {
     }
 }
 
+/// Format an [`ir::Color`](Color) as an opaque `#rrggbb` hex string (for Outlook VML).
+fn format_opaque_hex(color: Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
+}
+
 /// Format an [`ir::Color`](Color) into an email-safe CSS color (`#rrggbb` or `rgba(...)`).
 fn format_css_color(color: Color, opacity: f64) -> String {
     let eff_alpha = (f64::from(color.a) * opacity.clamp(0.0, 1.0)).round() as u8;
     if eff_alpha == 255 {
-        format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
+        format_opaque_hex(color)
     } else {
         let alpha = f64::from(eff_alpha) / 255.0;
         format!("rgba({},{},{},{alpha:.3})", color.r, color.g, color.b)
+    }
+}
+
+/// Resolve a color `PropertyValue` (or style fallback) to a parsed [`Color`].
+fn resolve_parsed_color(
+    prop: Option<&PropertyValue>,
+    style_ref: Option<&str>,
+    style_map: &BTreeMap<&str, &Style>,
+    resolved: &BTreeMap<String, ResolvedToken>,
+    key: &str,
+) -> Option<Color> {
+    let pv = prop.or_else(|| style_prop(style_ref, style_map, key))?;
+    match pv {
+        PropertyValue::TokenRef(id) => {
+            let hex = resolved.get(id.as_str())?.value.as_color_hex()?;
+            parse_color(hex)
+        }
+        PropertyValue::Literal(raw) => parse_color(raw.trim()),
+        PropertyValue::Dimension(_) | PropertyValue::DataRef(_) => None,
     }
 }
 
@@ -110,19 +136,8 @@ pub(super) fn resolve_color(
     key: &str,
     opacity: f64,
 ) -> Option<String> {
-    let pv = prop.or_else(|| style_prop(style_ref, style_map, key))?;
-    match pv {
-        PropertyValue::TokenRef(id) => {
-            let hex = resolved.get(id.as_str())?.value.as_color_hex()?;
-            let color = parse_color(hex)?;
-            Some(format_css_color(color, opacity))
-        }
-        PropertyValue::Literal(raw) => {
-            let color = parse_color(raw.trim())?;
-            Some(format_css_color(color, opacity))
-        }
-        PropertyValue::Dimension(_) | PropertyValue::DataRef(_) => None,
-    }
+    let color = resolve_parsed_color(prop, style_ref, style_map, resolved, key)?;
+    Some(format_css_color(color, opacity))
 }
 
 /// Resolve a dimension `PropertyValue` (or style fallback) to pixels.
@@ -146,7 +161,17 @@ pub(super) fn resolve_pv_px(
         PropertyValue::TokenRef(id) => match &resolved.get(id.as_str())?.value {
             ResolvedValue::Dimension(dim) => dim_to_px(dim.value, &dim.unit),
             ResolvedValue::Number(n) if n.is_finite() => Some(*n),
-            _ => None,
+            ResolvedValue::Number(_)
+            | ResolvedValue::Color(_)
+            | ResolvedValue::CmykColor { .. }
+            | ResolvedValue::FontFamily(_)
+            | ResolvedValue::FontWeight(_)
+            | ResolvedValue::Gradient(_)
+            | ResolvedValue::Shadow(_)
+            | ResolvedValue::Filter(_)
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         },
         PropertyValue::Literal(raw) => {
             let trimmed = raw.trim();
@@ -168,7 +193,17 @@ pub(super) fn resolve_font_family(
     let raw = match pv {
         PropertyValue::TokenRef(id) => match &resolved.get(id.as_str())?.value {
             ResolvedValue::FontFamily(name) => name.as_str(),
-            _ => return None,
+            ResolvedValue::Color(_)
+            | ResolvedValue::CmykColor { .. }
+            | ResolvedValue::Dimension(_)
+            | ResolvedValue::Number(_)
+            | ResolvedValue::FontWeight(_)
+            | ResolvedValue::Gradient(_)
+            | ResolvedValue::Shadow(_)
+            | ResolvedValue::Filter(_)
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => return None,
         },
         PropertyValue::Literal(name) => name.as_str(),
         PropertyValue::Dimension(_) | PropertyValue::DataRef(_) => return None,
@@ -207,17 +242,34 @@ pub(super) fn resolve_font_weight(
         PropertyValue::TokenRef(id) => match &resolved.get(id.as_str())?.value {
             ResolvedValue::FontWeight(w) => Some((*w).clamp(100, 900)),
             ResolvedValue::Number(n) if n.is_finite() => Some((*n as u32).clamp(100, 900)),
-            _ => None,
+            ResolvedValue::Number(_)
+            | ResolvedValue::Color(_)
+            | ResolvedValue::CmykColor { .. }
+            | ResolvedValue::Dimension(_)
+            | ResolvedValue::FontFamily(_)
+            | ResolvedValue::Gradient(_)
+            | ResolvedValue::Shadow(_)
+            | ResolvedValue::Filter(_)
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         },
         PropertyValue::Literal(raw) => {
-            let trimmed = raw.trim().to_ascii_lowercase();
-            match trimmed.as_str() {
-                "normal" => Some(400),
-                "medium" => Some(500),
-                "semibold" | "semi-bold" => Some(600),
-                "bold" => Some(700),
-                "light" => Some(300),
-                _ => trimmed.parse::<u32>().ok().map(|w| w.clamp(100, 900)),
+            let trimmed = raw.trim();
+            if trimmed.eq_ignore_ascii_case("normal") {
+                Some(400)
+            } else if trimmed.eq_ignore_ascii_case("medium") {
+                Some(500)
+            } else if trimmed.eq_ignore_ascii_case("semibold")
+                || trimmed.eq_ignore_ascii_case("semi-bold")
+            {
+                Some(600)
+            } else if trimmed.eq_ignore_ascii_case("bold") {
+                Some(700)
+            } else if trimmed.eq_ignore_ascii_case("light") {
+                Some(300)
+            } else {
+                trimmed.parse::<u32>().ok().map(|w| w.clamp(100, 900))
             }
         }
         PropertyValue::Dimension(_) | PropertyValue::DataRef(_) => None,
@@ -240,7 +292,17 @@ pub(super) fn resolve_line_height_css(
                 dim_to_px(dim.value, &dim.unit).map(|px| format!("{}px", format_num(px)))
             }
             ResolvedValue::Number(n) if n.is_finite() && *n > 0.0 => Some(format_num(*n)),
-            _ => None,
+            ResolvedValue::Number(_)
+            | ResolvedValue::Color(_)
+            | ResolvedValue::CmykColor { .. }
+            | ResolvedValue::FontFamily(_)
+            | ResolvedValue::FontWeight(_)
+            | ResolvedValue::Gradient(_)
+            | ResolvedValue::Shadow(_)
+            | ResolvedValue::Filter(_)
+            | ResolvedValue::Mask(_)
+            | ResolvedValue::Duration(_)
+            | ResolvedValue::Easing(_) => None,
         },
         PropertyValue::Literal(raw) => raw
             .trim()
@@ -490,14 +552,17 @@ pub(super) fn detect_frame_cta<'a>(
     let frame_style = frame.style.as_deref();
     let frame_opacity = frame.opacity.unwrap_or(1.0);
 
-    let bg_resolved = resolve_color(
+    let bg_parsed = resolve_parsed_color(
         frame.fill.as_ref(),
         frame_style,
         style_map,
         resolved,
         "fill",
-        frame_opacity,
     );
+    let bg_resolved = bg_parsed.map(|c| format_css_color(c, frame_opacity));
+    let vml_bg_color = bg_parsed
+        .map(format_opaque_hex)
+        .unwrap_or_else(|| "#2563eb".to_owned());
     let radius_resolved = resolve_dimension_px(
         frame.radius.as_ref(),
         frame_style,
@@ -510,15 +575,12 @@ pub(super) fn detect_frame_cta<'a>(
         return None;
     }
 
-    let visible_children: Vec<&Node> = frame
-        .children
-        .iter()
-        .filter(|n| is_visible_body_node(n))
-        .collect();
-    if visible_children.len() != 1 {
+    let mut visible_children = frame.children.iter().filter(|n| is_visible_body_node(n));
+    let first_child = visible_children.next()?;
+    if visible_children.next().is_some() {
         return None;
     }
-    let Node::Text(text) = visible_children.first().copied()? else {
+    let Node::Text(text) = first_child else {
         return None;
     };
 
@@ -542,14 +604,15 @@ pub(super) fn detect_frame_cta<'a>(
     )
     .unwrap_or_else(|| "#ffffff".to_owned());
 
-    let stroke_color = resolve_color(
+    let stroke_parsed = resolve_parsed_color(
         frame.stroke.as_ref(),
         frame_style,
         style_map,
         resolved,
         "stroke",
-        frame_opacity,
     );
+    let stroke_color = stroke_parsed.map(|c| format_css_color(c, frame_opacity));
+    let vml_stroke_color = stroke_parsed.map(format_opaque_hex);
     let font_family =
         resolve_font_family(text.font_family.as_ref(), text_style, style_map, resolved)
             .unwrap_or_else(|| "Arial, Helvetica, sans-serif".to_owned());
@@ -587,8 +650,10 @@ pub(super) fn detect_frame_cta<'a>(
         url: safe_url,
         label,
         bg_color: bg_resolved.unwrap_or_else(|| "#2563eb".to_owned()),
+        vml_bg_color,
         fg_color,
         stroke_color,
+        vml_stroke_color,
         font_family,
         font_size_px,
         font_weight,
@@ -626,8 +691,13 @@ pub(super) fn detect_text_cta<'a>(
         opacity,
     )
     .unwrap_or_else(|| "#ffffff".to_owned());
-    let bg_color = style_prop(text_style, style_map, "highlight")
-        .and_then(|pv| resolve_color(Some(pv), None, style_map, resolved, "highlight", opacity))
+    let bg_parsed = style_prop(text_style, style_map, "highlight")
+        .and_then(|pv| resolve_parsed_color(Some(pv), None, style_map, resolved, "highlight"));
+    let bg_color = bg_parsed
+        .map(|c| format_css_color(c, opacity))
+        .unwrap_or_else(|| "#2563eb".to_owned());
+    let vml_bg_color = bg_parsed
+        .map(format_opaque_hex)
         .unwrap_or_else(|| "#2563eb".to_owned());
     let font_family =
         resolve_font_family(text.font_family.as_ref(), text_style, style_map, resolved)
@@ -662,8 +732,10 @@ pub(super) fn detect_text_cta<'a>(
         url: safe_url,
         label,
         bg_color,
+        vml_bg_color,
         fg_color,
         stroke_color: None,
+        vml_stroke_color: None,
         font_family,
         font_size_px,
         font_weight,

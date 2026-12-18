@@ -322,3 +322,149 @@ fn unsupported_nodes_absolute_overlap_and_gmail_clip_risk() {
         out.diagnostics
     );
 }
+
+#[test]
+fn colliding_asset_ids_get_unique_cids_and_reuse_same_asset() {
+    let src = r##"zenith version=1 {
+  project id="proj.cid" name="CIDs"
+  assets {
+    asset id="brand/logo" kind="image" src="brand/logo.png"
+    asset id="brand:logo" kind="image" src="brand/logo2.png"
+  }
+  styles {}
+  document id="doc.cid" {
+    page id="page.1" w=(px)600 h=(px)400 {
+      image id="img.1" asset="brand/logo" name="First"
+      image id="img.2" asset="brand:logo" name="Second"
+      image id="img.3" asset="brand/logo" name="Repeat"
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let prep = DocumentPrep::new(&doc, None, None);
+    let bytes1: Arc<[u8]> = Arc::from(vec![0x89, 0x50, 0x4E, 0x47, 0x01].as_slice());
+    let bytes2: Arc<[u8]> = Arc::from(vec![0x89, 0x50, 0x4E, 0x47, 0x02].as_slice());
+    let mut assets = BTreeMap::new();
+    assets.insert(
+        "brand/logo".to_owned(),
+        PreloadedEmailAsset {
+            mime: "image/png".to_owned(),
+            bytes: bytes1.clone(),
+            width: Some(120),
+            height: Some(40),
+        },
+    );
+    assets.insert(
+        "brand:logo".to_owned(),
+        PreloadedEmailAsset {
+            mime: "image/png".to_owned(),
+            bytes: bytes2.clone(),
+            width: Some(140),
+            height: Some(50),
+        },
+    );
+
+    let out = compile_email_page(
+        prep.document(),
+        prep.resolved(),
+        &assets,
+        EmailCompileOptions::default(),
+    );
+
+    assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    assert_eq!(out.attachments.len(), 2);
+    assert_eq!(out.attachments[0].cid, "brand_logo");
+    assert_eq!(out.attachments[0].bytes, bytes1);
+    assert_eq!(out.attachments[1].cid, "brand_logo_2");
+    assert_eq!(out.attachments[1].bytes, bytes2);
+    assert_eq!(out.html.matches("src=\"cid:brand_logo\"").count(), 2);
+    assert_eq!(out.html.matches("src=\"cid:brand_logo_2\"").count(), 1);
+}
+
+#[test]
+fn cta_vml_roundrect_uses_opaque_hex_when_translucent() {
+    let src = r##"zenith version=1 {
+  project id="proj.cta.alpha" name="CTA Alpha"
+  tokens format="zenith-token-v1" {
+    token id="color.btn" type="color" value="#1d4ed880"
+    token id="color.stroke" type="color" value="#0f172a80"
+    token id="color.fg" type="color" value="#ffffff"
+    token id="rad.btn" type="dimension" value=(px)8
+  }
+  styles {}
+  document id="doc.cta.alpha" {
+    page id="page.1" w=(px)600 h=(px)400 {
+      frame id="cta.frame" w=(px)220 h=(px)48 fill=(token)"color.btn" stroke=(token)"color.stroke" radius=(token)"rad.btn" {
+        text id="cta.label" fill=(token)"color.fg" {
+          span "Get Started" link="https://example.com/start"
+        }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let prep = DocumentPrep::new(&doc, None, None);
+    let out = compile_email_page(
+        prep.document(),
+        prep.resolved(),
+        &BTreeMap::new(),
+        EmailCompileOptions::default(),
+    );
+
+    assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    assert!(
+        out.html
+            .contains("strokecolor=\"#0f172a\" fillcolor=\"#1d4ed8\""),
+        "expected opaque hex in VML roundrect; got:\n{}",
+        out.html
+    );
+    assert!(
+        out.html.contains("background-color:rgba(29,78,216,0.502);"),
+        "expected rgba background-color on <a>; got:\n{}",
+        out.html
+    );
+    assert!(
+        out.html.contains("border:1px solid rgba(15,23,42,0.502);"),
+        "expected rgba border on <a>; got:\n{}",
+        out.html
+    );
+}
+
+#[test]
+fn image_rejects_mailto_src_with_unsafe_url_warning() {
+    let src = r##"zenith version=1 {
+  project id="proj.img.mailto" name="Img Mailto"
+  assets {
+    asset id="mail.img" kind="image" src="mailto:user@example.com"
+  }
+  styles {}
+  document id="doc.img.mailto" {
+    page id="page.1" w=(px)600 h=(px)400 {
+      image id="img.mail" asset="mail.img" name="Tracker"
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let prep = DocumentPrep::new(&doc, None, None);
+    let out = compile_email_page(
+        prep.document(),
+        prep.resolved(),
+        &BTreeMap::new(),
+        EmailCompileOptions::default(),
+    );
+
+    assert!(!out.html.contains("<img"));
+    assert!(!out.html.contains("mailto:"));
+    assert!(
+        out.diagnostics.iter().any(|d| {
+            d.code == "email.unsafe_url"
+                && d.severity == Severity::Warning
+                && d.subject_id.as_deref() == Some("img.mail")
+        }),
+        "expected email.unsafe_url warning for img.mail; got {:?}",
+        out.diagnostics
+    );
+}
