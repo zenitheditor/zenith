@@ -332,6 +332,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "hyphenate" | "suppress-first" | "border-collapse" => "bool",
         "mirror-margins" | "facing-pages" => "bool",
         "line-jumps" => "bool",
+        "paginate" | "repeat-header" => "bool",
 
         // ── Named enums (values confirmed in the validator) ───────────────
         "anchor" => {
@@ -377,8 +378,9 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "language" => CODE_LANGUAGE_TYPE,
         "syntax-theme" => "enum: dark|light (default dark)",
 
-        // ── Data binding (on a `span`) ────────────────────────────────────
+        // ── Data binding (on a `span` or `row`) ─────────────────────────────
         "data-ref" => "string",
+        "repeat" => "string",
         // span data format; text `format` is overridden per kind above.
         "format" => "enum: currency|percent|number",
         "precision" => "i64",
@@ -892,6 +894,13 @@ mod tests {
             "enum: absolute|row|column|grid",
             "frame.layout must enumerate the four layout modes",
         );
+    }
+
+    #[test]
+    fn pagination_and_repeat_type_hints() {
+        assert_eq!(attribute_type_for_kind("table", "paginate"), "bool");
+        assert_eq!(attribute_type_for_kind("table", "repeat-header"), "bool");
+        assert_eq!(attribute_type_for_kind("row", "repeat"), "string");
     }
 }
 
