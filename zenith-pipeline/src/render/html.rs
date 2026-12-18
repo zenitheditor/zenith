@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use zenith_core::{BytesAssetProvider, Diagnostic, resolve_tokens};
+use zenith_core::{BytesAssetProvider, Diagnostic};
 use zenith_motion::{BoxBounds, build_slide_export_ir, compile_page_motion, plan_transform_morph};
 use zenith_render::{
     HtmlDeckOptions, HtmlSlide, SvgOptions, render_html_deck, render_svg_with_prefix,
@@ -147,11 +147,10 @@ pub fn render_html(
 
     // Compile motion plans for all selected pages and compute CompiledBox viewBox
     // FLIP deltas for any page whose transition is `morph`.
-    let token_res = resolve_tokens(&prep.document().tokens);
     let plans: Vec<_> = indices
         .iter()
         .filter_map(|&idx| compiler.document().body.pages.get(idx))
-        .map(|p| compile_page_motion(p, &token_res.resolved))
+        .map(|p| compile_page_motion(p, prep.resolved()))
         .collect();
 
     let mut page_boxes: BTreeMap<usize, BTreeMap<String, BoxBounds>> = BTreeMap::new();

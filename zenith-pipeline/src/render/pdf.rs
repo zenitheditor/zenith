@@ -138,7 +138,6 @@ fn render_pages(
         &policy,
     ));
     let (compiled, job_source_pages) = if opts.expand_steps {
-        let token_res = zenith_core::resolve_tokens(&prep.document().tokens);
         let mut jobs: Vec<(usize, Option<zenith_motion::MotionQuery>)> = Vec::new();
         for &index in &indices {
             let max_step = compiler
@@ -146,7 +145,7 @@ fn render_pages(
                 .body
                 .pages
                 .get(index)
-                .map(|p| zenith_motion::compile_page_motion(p, &token_res.resolved).max_step)
+                .map(|p| zenith_motion::compile_page_motion(p, prep.resolved()).max_step)
                 .unwrap_or(0);
             if max_step == 0 {
                 jobs.push((index, None));

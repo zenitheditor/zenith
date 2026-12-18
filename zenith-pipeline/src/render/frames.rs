@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use serde::Serialize;
-use zenith_core::{BytesAssetProvider, Diagnostic, Document, resolve_tokens};
+use zenith_core::{BytesAssetProvider, Diagnostic, Document};
 use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
 use zenith_render::{RasterImage, RasterOptions, encode_png, render_image_with};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
@@ -139,6 +139,15 @@ enum FrameKind {
     },
 }
 
+impl FrameKind {
+    fn settled_key(self) -> Option<(usize, u32)> {
+        match self {
+            Self::Page { settled_key, .. } => settled_key,
+            Self::Transition { .. } => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct FrameSpec {
     frame_index: usize,
@@ -178,7 +187,6 @@ struct TimelineSegment {
     frames: usize,
 }
 
-/// Group `schedule` into transition and step segments, in frame order.
 /// The export frame rate: `requested` (`--fps`), else the first page `fps`,
 /// else [`DEFAULT_FPS`]. Zero is an error, so frame export and a single-frame
 /// preview always agree on the timeline.
@@ -196,6 +204,7 @@ fn resolve_fps(doc: &Document, requested: Option<u32>) -> Result<u32, PipelineEr
     Ok(fps)
 }
 
+/// Group `schedule` into transition and step segments, in frame order.
 fn timeline_segments(schedule: &[FrameSpec], doc: &Document, fps: u32) -> Vec<TimelineSegment> {
     let mut out: Vec<TimelineSegment> = Vec::new();
     for spec in schedule {
@@ -311,7 +320,7 @@ pub fn render_frames(
 
     // Build deterministic continuous frame schedule across all selected pages,
     // including cross-page transitions (`fade`, `slide`, `morph`) when declared.
-    let resolved = resolve_tokens(&prep.document().tokens).resolved;
+    let resolved = prep.resolved();
     let fps_f = f64::from(fps);
     let frame_ms = 1000.0 / fps_f;
     let mut schedule: Vec<FrameSpec> = Vec::new();
@@ -341,7 +350,7 @@ pub fn render_frames(
         let Some(pg) = compiler.document().body.pages.get(page_index) else {
             continue;
         };
-        let plan = compile_page_motion(pg, &resolved);
+        let plan = compile_page_motion(pg, resolved);
         let auto_advance_ms = page_auto_advance_ms(compiler.document(), page_index);
 
         if let Some((prev_page_idx, ref prev_plan)) = prev_page_state
@@ -455,21 +464,9 @@ pub fn render_frames(
     for chunk in schedule.chunks(batch_size) {
         let mut to_render: Vec<FrameSpec> = Vec::new();
         for &spec in chunk {
-            let settled_key = match spec.kind {
-                FrameKind::Page { settled_key, .. } => settled_key,
-                FrameKind::Transition { .. } => None,
-            };
-            if let Some(key) = settled_key
+            if let Some(key) = spec.kind.settled_key()
                 && (settled_cache.contains_key(&key)
-                    || to_render.iter().any(|s| {
-                        matches!(
-                            s.kind,
-                            FrameKind::Page {
-                                settled_key: Some(k),
-                                ..
-                            } if k == key
-                        )
-                    }))
+                    || to_render.iter().any(|s| s.kind.settled_key() == Some(key)))
             {
                 continue;
             }
@@ -491,24 +488,16 @@ pub fn render_frames(
             {
                 diagnostics.extend(frame_diags);
             }
-            if let FrameKind::Page {
-                settled_key: Some(key),
-                ..
-            } = spec.kind
-            {
+            if let Some(key) = spec.kind.settled_key() {
                 settled_cache.insert(key, frame.clone());
             }
             rendered_by_idx.insert(spec.frame_index, frame);
         }
 
         for &spec in chunk {
-            let settled_key = match spec.kind {
-                FrameKind::Page { settled_key, .. } => settled_key,
-                FrameKind::Transition { .. } => None,
-            };
             let frame = if let Some(f) = rendered_by_idx.remove(&spec.frame_index) {
                 f
-            } else if let Some(key) = settled_key
+            } else if let Some(key) = spec.kind.settled_key()
                 && let Some(cached) = settled_cache.get(&key)
             {
                 FrameOutput {
@@ -536,10 +525,7 @@ pub fn render_frames(
             break;
         }
         // Later chunks reuse at most the last step of this chunk.
-        let last_key = chunk.last().and_then(|spec| match spec.kind {
-            FrameKind::Page { settled_key, .. } => settled_key,
-            FrameKind::Transition { .. } => None,
-        });
+        let last_key = chunk.last().and_then(|spec| spec.kind.settled_key());
         settled_cache.retain(|key, _| Some(*key) == last_key);
     }
 
@@ -633,13 +619,13 @@ pub fn render_frame_at(
         &policy,
     ));
 
-    let resolved = resolve_tokens(&prep.document().tokens).resolved;
+    let resolved = prep.resolved();
     let plan = compiler
         .document()
         .body
         .pages
         .get(page_index)
-        .map(|pg| compile_page_motion(pg, &resolved));
+        .map(|pg| compile_page_motion(pg, resolved));
     let max_step = plan.as_ref().map_or(0, |p| p.max_step);
     let fps = resolve_fps(compiler.document(), None)?;
 
