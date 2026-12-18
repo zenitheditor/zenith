@@ -172,9 +172,7 @@ jobs:
       # `--workspace` unless excluded, and the bench crate reads files outside
       # its directory.
       - name: Package all workspace crates
-        run: |
-          cargo package --workspace --exclude zenith-editor-bench --exclude zenith-editor-wasm --exclude zenith-tool --all-features --locked --allow-dirty --target-dir target/release-readiness
-          cargo package -p zenith-tool --features http --locked --allow-dirty --target-dir target/release-readiness
+        run: cargo package --workspace --exclude zenith-editor-bench --exclude zenith-editor-wasm --locked --allow-dirty --target-dir target/release-readiness
       - name: Check package contents
         run: python3 scripts/check-release-packages.py target/release-readiness/package
       - name: Smoke packaged CLI
