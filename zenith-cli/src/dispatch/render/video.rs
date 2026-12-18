@@ -68,10 +68,15 @@ struct Stream<R: Runtime<DType = DType>> {
     request: VideoRequest,
     device: R::Device,
     encoder: Box<dyn Encoder<R>>,
+    /// Source frame dimensions from the first pushed frame.
+    source_width: u32,
+    source_height: u32,
     /// Even coded size: odd page sizes repeat their last column or row.
     width: usize,
     height: usize,
     time_base: Rational,
+    /// Reused `[1, H, W, 3]` F32 RGB staging buffer across frames.
+    rgb_scratch: Vec<f32>,
     /// Packets that arrived before the first config record.
     pending: Vec<EncodedPacket>,
     mux: Option<OutputMux<File>>,
@@ -83,7 +88,26 @@ where
     R::Client: numr::ops::ColorOps<R>,
 {
     fn push(&mut self, frame: &FrameOutput) -> Result<(), PipelineError> {
-        let rgb = rgb_tensor::<R>(frame, self.width, self.height, &self.device)?;
+        if (frame.width, frame.height) != (self.source_width, self.source_height) {
+            return Err(video_error(
+                "render.video_size_mismatch",
+                format!(
+                    "frame {}: size {}x{} does not match {}x{}; `--video` requires uniform page sizes",
+                    frame.frame_index + 1,
+                    frame.width,
+                    frame.height,
+                    self.source_width,
+                    self.source_height,
+                ),
+            ));
+        }
+        let rgb = rgb_tensor::<R>(
+            frame,
+            self.width,
+            self.height,
+            &self.device,
+            &mut self.rgb_scratch,
+        )?;
         let client = R::default_client(&self.device);
         let spec = YuvSpec::new(ColorMatrix::Bt709, ColorRange::Limited, ChromaSiting::Left);
         let planes =
@@ -137,6 +161,16 @@ where
                 ),
             )
         })?;
+        if let Some(parent) = partial.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                video_error(
+                    "render.video_write_failed",
+                    format!("could not create '{}': {e}", parent.display()),
+                )
+            })?;
+        }
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -209,22 +243,30 @@ fn rgb_tensor<R: Runtime<DType = DType>>(
     width: usize,
     height: usize,
     device: &R::Device,
+    rgb: &mut Vec<f32>,
 ) -> Result<Tensor<R>, PipelineError> {
     let (fw, fh) = (frame.width as usize, frame.height as usize);
-    let mut rgb = Vec::with_capacity(width * height * 3);
+    rgb.clear();
+    rgb.reserve(width * height * 3);
     for y in 0..height {
         let sy = y.min(fh.saturating_sub(1));
         for x in 0..width {
             let sx = x.min(fw.saturating_sub(1));
             let at = (sy * fw + sx) * 4;
-            let px = frame.rgba.get(at..at + 4).unwrap_or(&[0, 0, 0, 0]);
-            let a = f32::from(px.get(3).copied().unwrap_or(0)) / 255.0;
-            for c in 0..3 {
-                rgb.push(f32::from(px.get(c).copied().unwrap_or(0)) / 255.0 * a);
-            }
+            let [r, g, b, a] = frame
+                .rgba
+                .get(at..at + 4)
+                .and_then(|s| <[u8; 4]>::try_from(s).ok())
+                .unwrap_or([0, 0, 0, 0]);
+            let a = f32::from(a) / 255.0;
+            rgb.extend_from_slice(&[
+                f32::from(r) / 255.0 * a,
+                f32::from(g) / 255.0 * a,
+                f32::from(b) / 255.0 * a,
+            ]);
         }
     }
-    Tensor::<R>::from_slice(&rgb, &[1, height, width, 3], device).map_err(|e| {
+    Tensor::<R>::from_slice(rgb, &[1, height, width, 3], device).map_err(|e| {
         video_error(
             "render.video_convert_failed",
             format!("frame {}: RGB tensor failed: {e}", frame.frame_index + 1),
@@ -262,6 +304,8 @@ impl Drop for VideoSink {
     /// A failed or abandoned encode removes its partial file.
     fn drop(&mut self) {
         if !self.done {
+            // Close the mux file handle before removing `.partial` on Windows.
+            self.stream = None;
             let _ = std::fs::remove_file(partial_path(&self.request.path));
         }
     }
@@ -322,15 +366,25 @@ impl VideoSink {
                     request: self.request.clone(),
                     device: numr::runtime::cpu::CpuDevice::new(),
                     encoder,
+                    source_width: frame.width,
+                    source_height: frame.height,
                     width,
                     height,
                     time_base,
+                    rgb_scratch: Vec::with_capacity(width * height * 3),
                     pending: Vec::new(),
                     mux: None,
                     frames: 0,
                 }))
             }
-            VideoEncoder::Nvenc => nvenc_stream(&self.request, config, width, height),
+            VideoEncoder::Nvenc => nvenc_stream(
+                &self.request,
+                config,
+                width,
+                height,
+                frame.width,
+                frame.height,
+            ),
         }
     }
 }
@@ -365,6 +419,8 @@ fn nvenc_stream(
     config: EncodeConfig,
     width: usize,
     height: usize,
+    source_width: u32,
+    source_height: u32,
 ) -> Result<AnyStream, PipelineError> {
     use numr::runtime::cuda::{CudaDevice, CudaRuntime};
     let device = CudaDevice::new(0);
@@ -379,9 +435,12 @@ fn nvenc_stream(
         request: request.clone(),
         device,
         encoder: Box::new(encoder),
+        source_width,
+        source_height,
         width,
         height,
         time_base: config.time_base,
+        rgb_scratch: Vec::with_capacity(width * height * 3),
         pending: Vec::new(),
         mux: None,
         frames: 0,
@@ -394,10 +453,128 @@ fn nvenc_stream(
     _config: EncodeConfig,
     _width: usize,
     _height: usize,
+    _source_width: u32,
+    _source_height: u32,
 ) -> Result<AnyStream, PipelineError> {
     Err(video_error(
         "render.video_encoder_failed",
         "this zenith build has no NVENC; rebuild with `--features nvenc` or use `--encoder cpu`"
             .to_owned(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    fn test_request(path: PathBuf) -> VideoRequest {
+        VideoRequest {
+            path,
+            codec: VideoCodec::H264,
+            encoder: VideoEncoder::Cpu,
+            cq: 18,
+        }
+    }
+
+    fn solid_frame(frame_index: usize, width: u32, height: u32, rgba: [u8; 4]) -> FrameOutput {
+        let mut buf = Vec::with_capacity((width * height * 4) as usize);
+        for _ in 0..(width * height) {
+            buf.extend_from_slice(&rgba);
+        }
+        FrameOutput {
+            frame_index,
+            page_index: 0,
+            step: 0,
+            time_sec: frame_index as f64 / 10.0,
+            fps: 10,
+            width,
+            height,
+            rgba: buf,
+            png: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn drop_removes_partial_file() {
+        let dir = TempDir::new().expect("tempdir");
+        let out = dir.path().join("out.mp4");
+        let partial = partial_path(&out);
+        let mut sink = VideoSink::new(test_request(out.clone()));
+        for i in 0..4 {
+            sink.push(&solid_frame(i, 64, 36, [255, 0, 0, 255]))
+                .expect("push frame");
+            if partial.exists() {
+                break;
+            }
+        }
+        assert!(partial.exists(), "expected partial file before drop");
+        drop(sink);
+        assert!(!partial.exists(), "drop must remove partial file");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn start_creates_nested_parent_directories() {
+        let dir = TempDir::new().expect("tempdir");
+        let out = dir.path().join("nested/sub/out.mp4");
+        let mut sink = VideoSink::new(test_request(out.clone()));
+        sink.push(&solid_frame(0, 64, 36, [0, 255, 0, 255]))
+            .expect("push frame 0");
+        sink.push(&solid_frame(1, 64, 36, [0, 255, 0, 255]))
+            .expect("push frame 1");
+        sink.finish().expect("finish encode");
+        assert!(out.exists());
+        assert!(!partial_path(&out).exists());
+    }
+
+    #[test]
+    fn rgb_scratch_buffer_is_reused_across_frames() {
+        let dir = TempDir::new().expect("tempdir");
+        let out = dir.path().join("reuse.mp4");
+        let mut sink = VideoSink::new(test_request(out));
+        sink.push(&solid_frame(0, 64, 36, [10, 20, 30, 255]))
+            .expect("push frame 0");
+        let (ptr0, cap0) = match &sink.stream {
+            Some(AnyStream::Cpu(s)) => {
+                assert_eq!(s.rgb_scratch.len(), 64 * 36 * 3);
+                (s.rgb_scratch.as_ptr(), s.rgb_scratch.capacity())
+            }
+            _ => panic!("expected CPU stream"),
+        };
+        sink.push(&solid_frame(1, 64, 36, [40, 50, 60, 255]))
+            .expect("push frame 1");
+        match &sink.stream {
+            Some(AnyStream::Cpu(s)) => {
+                assert_eq!(s.rgb_scratch.len(), 64 * 36 * 3);
+                assert_eq!(s.rgb_scratch.as_ptr(), ptr0);
+                assert_eq!(s.rgb_scratch.capacity(), cap0);
+            }
+            _ => panic!("expected CPU stream"),
+        }
+        sink.finish().expect("finish encode");
+    }
+
+    #[test]
+    fn rejects_mismatched_frame_size_and_cleans_partial() {
+        let dir = TempDir::new().expect("tempdir");
+        let out = dir.path().join("mismatch.mp4");
+        let partial = partial_path(&out);
+        let mut sink = VideoSink::new(test_request(out.clone()));
+        sink.push(&solid_frame(0, 64, 36, [255, 255, 255, 255]))
+            .expect("push frame 0");
+        let err = sink
+            .push(&solid_frame(1, 32, 36, [255, 255, 255, 255]))
+            .expect_err("size mismatch must fail");
+        assert!(
+            err.diagnostics
+                .iter()
+                .any(|d| d.code == "render.video_size_mismatch"),
+            "{err:?}"
+        );
+        drop(sink);
+        assert!(!partial.exists(), "partial file must be cleaned up");
+        assert!(!out.exists());
+    }
 }

@@ -324,3 +324,32 @@ fn clip_length_does_not_drift_with_the_frame_rate() {
         assert_eq!(report["frames"]["count"], frames, "fps {fps}: {report}");
     }
 }
+
+#[test]
+fn video_creates_nested_dir_and_rejects_mismatched_page_sizes() {
+    let env = Env::with_doc(DECK);
+    let out = env.zenith(&["render", "t.zen", "--video", "sub/out.mp4", "--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(env.path("sub/out.mp4").exists());
+    assert!(!env.path("sub/.out.mp4.partial").exists());
+
+    let mismatched = DECK.replace(
+        "page id=\"p2\" w=(px)64 h=(px)36 {",
+        "page id=\"p2\" w=(px)80 h=(px)36 {",
+    );
+    assert_ne!(mismatched, DECK);
+    let mismatch_env = Env::with_doc(&mismatched);
+    let out = mismatch_env.zenith(&["render", "t.zen", "--video", "out.mp4"]);
+    assert!(!out.status.success(), "mismatched page sizes must fail");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("render.video_size_mismatch"),
+        "unexpected stderr: {stderr}"
+    );
+    assert!(!mismatch_env.path("out.mp4").exists());
+    assert!(!mismatch_env.path(".out.mp4.partial").exists());
+}
