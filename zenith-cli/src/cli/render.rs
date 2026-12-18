@@ -246,7 +246,7 @@ pub(crate) fn parse_bleed_dim_px(raw: &str) -> Result<f64, String> {
 /// Arguments for `zenith render`.
 #[derive(Debug, Args)]
 #[command(
-    after_help = "At least one of --scene, --png, --svg, --html, --pdf, --all-pages, --all-pages-svg, or --contact-sheet is required.\n\n\
+    after_help = "At least one of --scene, --png, --svg, --html, --email, --pdf, --all-pages, --all-pages-svg, or --contact-sheet is required.\n\n\
 --scale F rasterizes PNG outputs at F x page pixels (0 < F <= 4). Each side is\n\
 max(1, round(page_px x F)), rounding half away from zero. Effects scale too.\n\
 --contact-sheet tiles pages in ceil(sqrt(n)) columns with a 16 px gutter and a\n\
@@ -255,6 +255,7 @@ EXAMPLES:\n  \
 zenith render poster.zen --png out.png\n  \
 zenith render poster.zen --svg out.svg                     # page 1, outlined text\n  \
 zenith render deck.zen --html deck.html                    # offline interactive HTML presenter\n  \
+zenith render mail.zen --email mail.html --email-text mail.txt # responsive HTML + text email\n  \
 zenith render deck.zen --contact-sheet sheet.png             # all pages, one image\n  \
 zenith render deck.zen --png slide.png --page 3 --scale 0.5  # cheap preview\n  \
 zenith render book.zen --all-pages pages/ --scale 0.25       # small PNG per page\n  \
@@ -280,6 +281,14 @@ pub struct RenderArgs {
     /// Write a self-contained offline HTML presenter deck (all pages by default, or `--page N`).
     #[arg(long, value_name = "OUT")]
     pub html: Option<PathBuf>,
+
+    /// Write a table-based responsive HTML email (default page 1, or `--page N`).
+    #[arg(long, value_name = "OUT")]
+    pub email: Option<PathBuf>,
+
+    /// Write the companion plain-text email body. Requires `--email <OUT>`.
+    #[arg(long, value_name = "OUT")]
+    pub email_text: Option<PathBuf>,
 
     /// Stream a deterministic PNG frame sequence (`frame_000001.png` + `manifest.json`) into this directory.
     /// Each build step lasts its page `auto-advance` (or the first page value), else its motion plus 0.6 s.

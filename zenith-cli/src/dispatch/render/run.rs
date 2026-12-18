@@ -25,6 +25,7 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         && args.png.is_none()
         && args.svg.is_none()
         && args.html.is_none()
+        && args.email.is_none()
         && args.frames.is_none()
         && args.video.is_none()
         && args.all_pages_svg.is_none()
@@ -33,9 +34,12 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --frames <DIR>, --video <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
+            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --email <OUT>, --frames <DIR>, --video <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
         )
         .emit(json);
+    }
+    if args.email_text.is_some() && args.email.is_none() {
+        return CliError::usage("error: --email-text requires --email <OUT>").emit(json);
     }
     let scale = match args.scale.as_deref().map(parse_scale).transpose() {
         Ok(s) => s,
@@ -422,6 +426,30 @@ impl RenderRun<'_> {
                 &artifact.import_files,
                 "HTML",
             )?;
+        }
+        if let Some(email_out) = &args.email {
+            let artifact = commands::render::to_email_with_dir_options(
+                self.src,
+                dir,
+                args.page,
+                self.entry_options(),
+            )?;
+            self.write(
+                email_out,
+                artifact.html,
+                artifact.diagnostics,
+                &artifact.import_files,
+                "email HTML",
+            )?;
+            if let Some(text_out) = &args.email_text {
+                self.write(
+                    text_out,
+                    artifact.text,
+                    Vec::new(),
+                    &artifact.import_files,
+                    "email text",
+                )?;
+            }
         }
         if args.frames.is_some() || args.video.is_some() {
             let fps = args.fps;

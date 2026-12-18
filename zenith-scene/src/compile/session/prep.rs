@@ -160,6 +160,12 @@ impl<'d> DocumentPrep<'d> {
         self.owned.as_ref().unwrap_or(self.source)
     }
 
+    /// Resolved host token table from document preparation.
+    #[must_use]
+    pub fn resolved(&self) -> &BTreeMap<String, ResolvedToken> {
+        &self.resolved
+    }
+
     /// The authored id behind `id`. The compiled document holds per-page
     /// copies of components and masters under internal ids; map any id read
     /// from [`DocumentPrep::document`] through this before showing it.
