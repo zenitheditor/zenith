@@ -465,3 +465,128 @@ fn metadata_partial_fields_omits_unset_keys() {
     assert!(!text.contains("/Author"));
     assert!(!text.contains("/Subject"));
 }
+
+#[test]
+fn metadata_escapes_parentheses_and_backslashes() {
+    let fonts = default_provider();
+    let assets = BytesAssetProvider::new();
+    let s = scene(vec![]);
+    let meta = super::PdfMetadata {
+        title: Some("Report (v1)".to_owned()),
+        author: Some("Unbalanced (paren".to_owned()),
+        subject: Some("Trailing )paren".to_owned()),
+        creator: Some(r"Back\slash".to_owned()),
+    };
+    let bytes = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions {
+            metadata: Some(meta),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .bytes;
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("/Title (Report (v1))"),
+        "balanced parens mismatch: {text}"
+    );
+    assert!(
+        text.contains(r"/Author (Unbalanced \(paren)"),
+        "unbalanced `(` mismatch: {text}"
+    );
+    assert!(
+        text.contains(r"/Subject (Trailing \)paren)"),
+        "unbalanced `)` mismatch: {text}"
+    );
+    assert!(
+        text.contains(r"/Creator (Back\\slash)"),
+        "backslash mismatch: {text}"
+    );
+}
+
+#[test]
+fn metadata_encodes_non_ascii_utf8_as_utf16be() {
+    let fonts = default_provider();
+    let assets = BytesAssetProvider::new();
+    let s = scene(vec![]);
+    let meta = super::PdfMetadata {
+        title: Some("Résumé €".to_owned()),
+        ..Default::default()
+    };
+    let bytes = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions {
+            metadata: Some(meta),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .bytes;
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("/Title <FEFF005200E900730075006D00E9002020AC>"),
+        "UTF-16BE metadata mismatch: {text}"
+    );
+}
+
+#[test]
+fn metadata_registers_info_in_trailer() {
+    let fonts = default_provider();
+    let assets = BytesAssetProvider::new();
+    let s = scene(vec![]);
+
+    let with_none = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions::default(),
+    )
+    .unwrap()
+    .bytes;
+    assert!(!String::from_utf8_lossy(&with_none).contains("/Info"));
+
+    let with_empty = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions {
+            metadata: Some(super::PdfMetadata::default()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .bytes;
+    assert!(!String::from_utf8_lossy(&with_empty).contains("/Info"));
+
+    let with_meta = super::render_pdf_report_with_options(
+        &s,
+        &fonts,
+        &assets,
+        super::PdfExportOptions {
+            metadata: Some(super::PdfMetadata {
+                title: Some("Doc".to_owned()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .bytes;
+    let text = String::from_utf8_lossy(&with_meta);
+    let trailer = text.rsplit("trailer").next().unwrap_or("");
+    let after_info = trailer.split("/Info ").nth(1).unwrap_or("");
+    let mut parts = after_info.split_whitespace();
+    assert!(
+        matches!(
+            (parts.next(), parts.next(), parts.next()),
+            (Some(n), Some("0"), Some("R"))
+                if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+        ),
+        "expected `/Info <n> 0 R` in trailer, got: {trailer}"
+    );
+}
