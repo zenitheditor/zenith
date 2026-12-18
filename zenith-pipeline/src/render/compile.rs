@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use zenith_core::{BytesAssetProvider, BytesFontProvider, Diagnostic, Document};
+use zenith_core::{BytesAssetProvider, BytesFontProvider, Diagnostic, Document, Page};
 use zenith_scene::{
     CompileOptions, CompileResult, CompiledBox, DocumentPrep, PageCompiler, Scene,
     append_construction_overlay,
@@ -94,6 +94,8 @@ pub enum PageSelection {
 pub struct CompiledPage {
     /// The 1-based page number.
     pub page: usize,
+    /// The prepared page AST (after pagination and data expansion).
+    pub ast: Page,
     /// The compiled scene, construction overlay included when asked.
     pub scene: Scene,
     /// The final geometry of every compiled node, by id (see
@@ -202,9 +204,23 @@ pub fn compile_pages(
     });
     let mut pages = Vec::with_capacity(compiled.len());
     for ((result, recorded), page_index) in compiled.into_iter().zip(&indices) {
+        let ast = compiler
+            .document()
+            .body
+            .pages
+            .get(*page_index)
+            .cloned()
+            .ok_or_else(|| {
+                PipelineError::new(
+                    "render.page_out_of_range",
+                    format!("page {} is not in the document", page_index + 1),
+                    2,
+                )
+            })?;
         diagnostics.extend(govern_compile_diagnostics(result.diagnostics, &policy));
         pages.push(CompiledPage {
             page: page_index + 1,
+            ast,
             scene: result.scene,
             boxes: recorded,
         });
