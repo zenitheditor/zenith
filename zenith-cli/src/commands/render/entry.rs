@@ -6,8 +6,8 @@ use std::path::Path;
 use zenith_core::DataContext;
 use zenith_pipeline::assets::DataInputError;
 use zenith_pipeline::render::{
-    ContactSheetArtifact, HtmlArtifact, PdfArtifact, PngArtifact, PngPagesArtifact, RenderOptions,
-    SceneArtifact, SpreadOptions, SvgArtifact, SvgPagesArtifact,
+    ContactSheetArtifact, EmailArtifact, HtmlArtifact, PdfArtifact, PngArtifact, PngPagesArtifact,
+    RenderOptions, SceneArtifact, SpreadOptions, SvgArtifact, SvgPagesArtifact,
 };
 use zenith_pipeline::{PipelineError, PolicyFlags, render};
 
@@ -341,4 +341,18 @@ pub fn to_html_with_dir_options(
     opts: RenderOptions<'_>,
 ) -> Result<HtmlArtifact, PipelineError> {
     render::render_html(native::host(), src, project_dir, page, opts)
+}
+
+/// [`render::render_email`] on the native host.
+///
+/// # Errors
+///
+/// As [`render::render_email`].
+pub fn to_email_with_dir_options(
+    src: &str,
+    project_dir: Option<&Path>,
+    page: Option<usize>,
+    opts: RenderOptions<'_>,
+) -> Result<EmailArtifact, PipelineError> {
+    render::render_email(native::host(), src, project_dir, page, opts)
 }

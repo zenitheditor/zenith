@@ -38,6 +38,7 @@
 pub mod color;
 pub mod compile;
 pub mod construction_overlay;
+pub mod email;
 pub mod ir;
 mod layout;
 pub mod text_morph;
@@ -51,6 +52,9 @@ pub use compile::{
     sizes_read_as_one, text_size_floor_px,
 };
 pub use construction_overlay::append_construction_overlay;
+pub use email::{
+    EmailAttachment, EmailCompileOptions, EmailOutput, PreloadedEmailAsset, compile_email_page,
+};
 pub use ir::{
     BlendMode, Color, FillRule, FilterSpec, FitMode, GradientPaint, GradientStop, ImageClip,
     LineCap, LineJoin, MaskShape, MaskSpec, Paint, Rect, Scene, SceneCommand, SceneGlyph,

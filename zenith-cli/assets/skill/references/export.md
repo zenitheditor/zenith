@@ -28,6 +28,9 @@ Zenith exports deterministic PNG, SVG, and PDF artifacts from editable `.zen` so
 | `--raster-scale F` | Scales SVG/PDF fallback pixels only. Requires finite `0 < F <= 4`. Defaults to 1. |
 | `--embed-full-fonts` | Embeds whole PDF fonts instead of subsets. Rasterized text remains unselectable. |
 | `--html PATH` | Writes one offline HTML presenter deck with all motion. Read `motion.md`. |
+| `--email PATH` | Writes a table-based responsive HTML email (default page 1, or `--page N`). |
+| `--email-text PATH` | Writes the companion plain-text email body. Requires `--email PATH`. |
+| `--email-attachments DIR` | Writes inline CID email attachments (`<cid>.<ext>`) into `DIR`. Requires `--email PATH`. |
 | `--frames DIR` | Streams `frame_NNNNNN.png` and `manifest.json` for every build step and transition. Read `motion.md`. |
 | `--video PATH` | Encodes the same frames to `.mp4` or `.mkv` in-process. No external program runs. |
 | `--codec h264\|av1\|hevc` | Codec for `--video`. Default `h264`, which plays everywhere. `av1` makes smaller files. `hevc` needs NVENC. |

@@ -101,6 +101,7 @@ Each recipe: scaffold → structure → primitives. Syntax comes from `zenith sc
 - Rows of data are a `table`, never free `text` cells.
 - Editorial polish: `border-style="horizontal"`, `zebra-fill=(token)"color.surface"`, and `radius=(px)6` produce clean modern tables without heavy full grids.
 - Keep cell type at `size.body` or `size.caption` so rows fit.
+- Pagination and data rows: set `paginate=#true` (with optional `repeat-header=#false`) to spill overflow rows onto cloned continuation pages, and use `row repeat="<key>"` with `zenith render --data <FILE>`.
 
 ## 10. Long-form article / report
 

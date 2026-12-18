@@ -202,7 +202,14 @@ pub(in crate::compile) fn compile_table(
 
     // First `header_rows` rows are header rows (clamped to the row count); their
     // text is measured AND rendered with `header_style`, so both agree.
-    let header_rows = (table.header_rows.unwrap_or(0) as usize).min(row_count);
+    // Flow continuation members with `repeat_header == Some(false)` carry 0
+    // header rows in their assigned slice.
+    let header_rows = flow
+        .map_or_else(
+            || table.header_rows.unwrap_or(0) as usize,
+            |a| a.header_rows,
+        )
+        .min(row_count);
 
     // ── Column widths + row heights (shared sizing math) ─────────────────
     // The SINGLE sizing implementation, also used by the multi-page flow

@@ -14,6 +14,7 @@
 //!   optional raster (the editor canvas path).
 
 mod compile;
+mod email;
 mod frame_events;
 mod frame_transitions;
 mod frames;
@@ -32,6 +33,7 @@ mod svg;
 mod view;
 
 pub use compile::{CompiledPage, CompiledPages, PageSelection, compile_pages};
+pub use email::{EmailArtifact, render_email};
 pub use frames::{
     DEFAULT_FPS, DEFAULT_FRAME_BATCH_SIZE, FrameOutput, FramesOptions, FramesSummary,
     SingleFrameArtifact, render_frame_at, render_frames,
@@ -57,4 +59,5 @@ pub use svg::{
     render_svg_pages,
 };
 pub use view::{PageView, PngImage, ViewOptions, view_page};
-pub use zenith_render::{DeviceRect, PageRect};
+pub use zenith_render::{DeviceRect, PageRect, PdfMetadata};
+pub use zenith_scene::EmailAttachment;

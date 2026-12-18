@@ -69,14 +69,7 @@ pub fn perceive_pages(
                 2,
             )
         })?;
-        let page_index = p.page.saturating_sub(1);
-        let page = doc.body.pages.get(page_index).ok_or_else(|| {
-            PipelineError::new(
-                "render.page_out_of_range",
-                format!("page {} is not in the document", p.page),
-                2,
-            )
-        })?;
+        let page = &p.ast;
         let area = crop(
             &image.rgba,
             image.width,
@@ -181,5 +174,54 @@ mod tests {
         let a = run(PageSelection::All).expect("perceive").report;
         let b = run(PageSelection::All).expect("perceive").report;
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn perceive_pages_paginated_table_measures_continuation_pages() {
+        let src = r##"zenith version=1 {
+  project id="p" name="P"
+  tokens format="zenith-token-v1" {
+    token id="c.ink" type="color" value="#000000"
+    token id="s.zero" type="dimension" value=(px)0
+  }
+  styles {}
+  document id="d" title="D" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true cell-padding=(token)"s.zero" gap=(token)"s.zero" {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-4" } } }
+        row { cell { text id="b5" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-5" } } }
+        row { cell { text id="b6" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-6" } } }
+      }
+    }
+  }
+}"##;
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let art = perceive_pages(host, src, None, PageSelection::All, &PolicyFlags::default())
+            .expect("perceive paginated table");
+        assert_eq!(art.report.page_count, 3);
+        assert_eq!(art.report.pages.len(), 3);
+        let nums: Vec<usize> = art.report.pages.iter().map(|p| p.page).collect();
+        assert_eq!(nums, [1, 2, 3]);
+        for p in &art.report.pages {
+            assert!(p.ink.pixel_count > 0, "page {} should measure ink", p.page);
+        }
+
+        let cont = perceive_pages(
+            host,
+            src,
+            None,
+            PageSelection::One(2),
+            &PolicyFlags::default(),
+        )
+        .expect("perceive continuation page 2");
+        assert_eq!(cont.report.page_count, 3);
+        assert_eq!(cont.report.pages.len(), 1);
+        assert_eq!(cont.report.pages[0].page, 2);
     }
 }

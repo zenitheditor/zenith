@@ -139,10 +139,53 @@ pub fn compile_check_diagnostics(
         .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, imports));
     let compiler = PageCompiler::new(&prep, &fonts);
     let mut compiled = compiler.document_diagnostics();
-    let pages = map_pages(host.runner, doc.body.pages.len(), |page_index| {
+    let pages = map_pages(host.runner, compiler.page_count(), |page_index| {
         compiler.compile_page_local(page_index).diagnostics
     });
     compiled.extend(pages.into_iter().flatten());
     diagnostics.extend(govern_compile_diagnostics(compiled, policy));
     Diagnostic::dedup(diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::{MemFs, NoConfig};
+
+    #[test]
+    fn validate_source_compiles_paginated_continuation_pages() {
+        let src = r##"zenith version=1 {
+  project id="p" name="P"
+  tokens format="zenith-token-v1" {
+    token id="c.ink" type="color" value="#000000"
+    token id="s.zero" type="dimension" value=(px)0
+  }
+  styles {}
+  document id="d" title="D" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true cell-padding=(token)"s.zero" gap=(token)"s.zero" {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-4" } } }
+        row { cell { text id="b5" x=(px)0 y=(px)0 fill=(token)"c.ink" { span "row-5" } } }
+        row { cell { text id="late.row" x=(px)0 y=(px)0 w=(px)20 h=(px)10 fill=(token)"c.ink" { span "A long label that overflows the narrow cell box" } } }
+      }
+    }
+  }
+}"##;
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let validation = validate_source(host, src, None, &PolicyFlags::default());
+        assert!(
+            validation
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "text.overflow" && d.subject_id.as_deref() == Some("late.row")),
+            "expected text.overflow from continuation page; got: {:?}",
+            validation.diagnostics
+        );
+    }
 }

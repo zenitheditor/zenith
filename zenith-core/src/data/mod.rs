@@ -26,6 +26,8 @@ pub struct DataContext {
     pub fields: BTreeMap<String, String>,
     /// Array column map. Keyed by name, value is the ordered raw element strings.
     pub arrays: BTreeMap<String, Vec<String>>,
+    /// Row-list map. Keyed by name, value is an ordered list of row maps.
+    pub rows: BTreeMap<String, Vec<BTreeMap<String, String>>>,
 }
 
 impl DataContext {
@@ -43,6 +45,24 @@ impl DataContext {
     /// `ChartSeries.values` from a `data-ref` binding.
     pub fn get_array(&self, key: &str) -> Option<&[String]> {
         self.arrays.get(key).map(Vec::as_slice)
+    }
+
+    /// Look up an ordered list of row maps by `key`.
+    ///
+    /// Returns the row slice in source order, or `None` when the key is not
+    /// present.
+    pub fn get_rows(&self, key: &str) -> Option<&[BTreeMap<String, String>]> {
+        self.rows.get(key).map(Vec::as_slice)
+    }
+
+    /// Insert a row list under `key` and return `self` for builder chaining.
+    pub fn with_rows(
+        mut self,
+        key: impl Into<String>,
+        rows: Vec<BTreeMap<String, String>>,
+    ) -> Self {
+        self.rows.insert(key.into(), rows);
+        self
     }
 }
 
@@ -93,5 +113,60 @@ mod tests {
     fn default_has_empty_arrays() {
         let ctx = DataContext::default();
         assert!(ctx.arrays.is_empty());
+    }
+
+    #[test]
+    fn default_has_empty_rows() {
+        let ctx = DataContext::default();
+        assert!(ctx.rows.is_empty());
+        assert!(ctx.get_rows("items").is_none());
+    }
+
+    #[test]
+    fn get_rows_returns_slice_for_present_key() {
+        let mut row1 = BTreeMap::new();
+        row1.insert("name".to_owned(), "Widget".to_owned());
+        row1.insert("qty".to_owned(), "2".to_owned());
+
+        let mut ctx = DataContext::default();
+        ctx.rows.insert("items".to_owned(), vec![row1.clone()]);
+
+        let got = ctx.get_rows("items").unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0], row1);
+    }
+
+    #[test]
+    fn get_rows_returns_none_for_missing_key() {
+        let ctx = DataContext::default();
+        assert!(ctx.get_rows("missing").is_none());
+    }
+
+    #[test]
+    fn with_rows_sets_and_chains() {
+        let mut row = BTreeMap::new();
+        row.insert("id".to_owned(), "1".to_owned());
+        let ctx = DataContext::default().with_rows("items", vec![row.clone()]);
+        assert_eq!(ctx.get_rows("items"), Some(std::slice::from_ref(&row)));
+    }
+
+    #[test]
+    fn rows_coexist_with_fields_and_arrays() {
+        let mut row = BTreeMap::new();
+        row.insert("k".to_owned(), "v".to_owned());
+        let mut ctx = DataContext::default().with_rows("x", vec![row.clone()]);
+        ctx.fields.insert("x".to_owned(), "scalar".to_owned());
+        ctx.arrays.insert("x".to_owned(), vec!["a".to_owned()]);
+
+        assert_eq!(ctx.get("x"), Some("scalar"));
+        assert_eq!(
+            ctx.get_array("x")
+                .unwrap()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["a"]
+        );
+        assert_eq!(ctx.get_rows("x"), Some(std::slice::from_ref(&row)));
     }
 }

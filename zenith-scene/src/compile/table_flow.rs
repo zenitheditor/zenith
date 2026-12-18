@@ -58,6 +58,7 @@ use super::util::{resolve_geometry_px, resolve_property_dimension_px};
 pub(crate) struct TableFlowAssignment {
     pub(super) columns: Vec<TableColumn>,
     pub(super) rows: Vec<TableRow>,
+    pub(super) header_rows: usize,
 }
 
 /// Map from member table id → its assigned rows/columns. A table whose id is
@@ -80,7 +81,10 @@ struct Member<'a> {
 /// `x`/`y`/`w`/`h` is absent, a non-dimension, an unresolved token, or uses an
 /// unsupported unit. Raw `(px)` dims are byte-identical to the prior read;
 /// dimension token refs resolve via the token table.
-fn member_box(table: &TableNode, resolved: &BTreeMap<String, ResolvedToken>) -> Option<(f64, f64)> {
+pub(super) fn member_box(
+    table: &TableNode,
+    resolved: &BTreeMap<String, ResolvedToken>,
+) -> Option<(f64, f64)> {
     // Full geometry must resolve to be a valid member box (mirrors the chain
     // pre-pass), even though only w/h drive the fit decision.
     resolve_geometry_px(table.x.as_ref(), resolved)?;
@@ -186,7 +190,7 @@ pub(super) fn resolve_table_flows<'a>(
 
 /// Total natural height (incl. interior gaps) of `count` consecutive natural row
 /// heights starting at `start`, using `gap` between rows.
-fn block_height(row_natural: &[f64], start: usize, count: usize, gap: f64) -> f64 {
+pub(super) fn block_height(row_natural: &[f64], start: usize, count: usize, gap: f64) -> f64 {
     if count == 0 {
         return 0.0;
     }
@@ -232,6 +236,7 @@ fn distribute_one_flow(
     let header_rows = (src.header_rows.unwrap_or(0) as usize).min(src.rows.len());
     let header: Vec<TableRow> = src.rows.get(..header_rows).unwrap_or(&[]).to_vec();
     let body: &[TableRow] = src.rows.get(header_rows..).unwrap_or(&[]);
+    let repeat_header = src.repeat_header.unwrap_or(true);
 
     let last_index = flow_members.len().saturating_sub(1);
     // Cursor into `body`: the next body row this member's slice begins at.
@@ -239,6 +244,8 @@ fn distribute_one_flow(
 
     for (mi, member) in flow_members.iter().enumerate() {
         let is_last = mi == last_index;
+        let include_header = mi == 0 || repeat_header;
+        let eff_header_rows = if include_header { header_rows } else { 0 };
         let col_count = columns.len().max(1);
 
         // The body rows still available to this (and later) members.
@@ -248,10 +255,15 @@ fn distribute_one_flow(
             // Last member keeps everything that remains (may overflow + clip).
             remaining_body.len()
         } else {
-            // Measure header + remaining body at THIS member's box to get the
-            // natural per-row heights, then greedily accumulate whole rowspan
-            // groups whose total height fits the member's body capacity.
-            let mut candidate: Vec<TableRow> = header.clone();
+            // Measure (optional) header + remaining body at THIS member's box
+            // to get the natural per-row heights, then greedily accumulate
+            // whole rowspan groups whose total height fits the member's body
+            // capacity.
+            let mut candidate: Vec<TableRow> = if include_header {
+                header.clone()
+            } else {
+                Vec::new()
+            };
             candidate.extend_from_slice(remaining_body);
             let row_count = candidate.len();
             if row_count == 0 {
@@ -271,23 +283,21 @@ fn distribute_one_flow(
                     },
                     env,
                     diagnostics,
-                    header_rows,
+                    eff_header_rows,
                     src.header_style.as_deref(),
                 );
                 let row_natural = &layout.row_natural;
 
-                // Header always rides on every member; its height (plus the gap
-                // separating it from the body) is subtracted from the box first.
-                let header_h = block_height(row_natural, 0, header_rows, member.gap);
+                let header_h = block_height(row_natural, 0, eff_header_rows, member.gap);
                 let avail = (member.h - 2.0 * member.pad).max(0.0);
-                let after_header_gap = if header_rows > 0 { member.gap } else { 0.0 };
+                let after_header_gap = if eff_header_rows > 0 { member.gap } else { 0.0 };
                 let mut used = header_h + after_header_gap;
 
                 greedy_take(
                     remaining_body,
                     row_natural,
                     GreedyCtx {
-                        header_rows,
+                        header_rows: eff_header_rows,
                         gap: member.gap,
                         avail,
                         table_id: &src.id,
@@ -300,7 +310,11 @@ fn distribute_one_flow(
         };
 
         let take = take.min(remaining_body.len());
-        let mut rows: Vec<TableRow> = header.clone();
+        let mut rows: Vec<TableRow> = if include_header {
+            header.clone()
+        } else {
+            Vec::new()
+        };
         rows.extend_from_slice(remaining_body.get(..take).unwrap_or(&[]));
 
         assignments.insert(
@@ -308,6 +322,7 @@ fn distribute_one_flow(
             TableFlowAssignment {
                 columns: columns.clone(),
                 rows,
+                header_rows: eff_header_rows,
             },
         );
 
@@ -320,12 +335,12 @@ fn distribute_one_flow(
 /// table id / span used for the overflow advisory. Bundled into one `Copy` value
 /// so the greedy walk stays under the argument-count lint without suppression.
 #[derive(Clone, Copy)]
-struct GreedyCtx<'a> {
-    header_rows: usize,
-    gap: f64,
-    avail: f64,
-    table_id: &'a str,
-    source_span: Option<zenith_core::Span>,
+pub(super) struct GreedyCtx<'a> {
+    pub(super) header_rows: usize,
+    pub(super) gap: f64,
+    pub(super) avail: f64,
+    pub(super) table_id: &'a str,
+    pub(super) source_span: Option<zenith_core::Span>,
 }
 
 /// Greedily accumulate whole rowspan groups of `body` into a non-last member.
@@ -337,7 +352,7 @@ struct GreedyCtx<'a> {
 /// member never stalls the flow with a zero slice) and a `table.flow_overflow`
 /// advisory is emitted. Returns the number of body rows taken (≥1 when body is
 /// non-empty, capped at `body.len()`).
-fn greedy_take(
+pub(super) fn greedy_take(
     body: &[TableRow],
     row_natural: &[f64],
     gc: GreedyCtx<'_>,

@@ -43,15 +43,15 @@ pub struct LayoutStats {
 }
 
 /// The pages compile reads, plus what lowering them reported.
-pub(super) struct PageLayouts<'p> {
+pub(in crate::compile) struct PageLayouts<'p> {
     /// The lowered document. Borrowed when no page holds a layout frame.
-    pub(super) doc: Cow<'p, Document>,
+    pub(in crate::compile) doc: Cow<'p, Document>,
     /// Per page: layout diagnostics, then the geometry-check diagnostics.
-    pub(super) diagnostics: Vec<Vec<Diagnostic>>,
+    pub(in crate::compile) diagnostics: Vec<Vec<Diagnostic>>,
     /// Per page: resolved layout boxes by node id.
-    pub(super) boxes: Vec<BTreeMap<String, LayoutBox>>,
+    pub(in crate::compile) boxes: Vec<BTreeMap<String, LayoutBox>>,
     /// Per page: pass and probe counts.
-    pub(super) stats: Vec<LayoutStats>,
+    pub(in crate::compile) stats: Vec<LayoutStats>,
 }
 
 /// Read-only inputs of the layout pre-pass.

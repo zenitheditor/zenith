@@ -21,10 +21,17 @@ use super::output::gate;
 
 pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     let json = args.json;
+    if args.email_text.is_some() && args.email.is_none() {
+        return CliError::usage("error: --email-text requires --email <OUT>").emit(json);
+    }
+    if args.email_attachments.is_some() && args.email.is_none() {
+        return CliError::usage("error: --email-attachments requires --email <OUT>").emit(json);
+    }
     if args.scene.is_none()
         && args.png.is_none()
         && args.svg.is_none()
         && args.html.is_none()
+        && args.email.is_none()
         && args.frames.is_none()
         && args.video.is_none()
         && args.all_pages_svg.is_none()
@@ -33,7 +40,7 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         && args.contact_sheet.is_none()
     {
         return CliError::usage(
-            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --frames <DIR>, --video <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
+            "error: at least one of --scene <OUT>, --png <OUT>, --svg <OUT>, --html <OUT>, --email <OUT>, --frames <DIR>, --video <OUT>, --pdf <OUT>, --all-pages <DIR>, --all-pages-svg <DIR>, or --contact-sheet <OUT> is required",
         )
         .emit(json);
     }
@@ -216,6 +223,8 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
         images: Vec::new(),
         rasterized_regions: Vec::new(),
         frames: None,
+        email_attachments: Vec::new(),
+        warnings: Vec::new(),
         diagnostics: Vec::new(),
         import_files: ImportFiles::default(),
     };
@@ -272,6 +281,10 @@ pub(super) struct RenderRun<'a> {
     pub(super) rasterized_regions: Vec<crate::json_types::RenderRasterizedRegionJson>,
     /// The frame sequence of `--frames` / `--video`, once written.
     pub(super) frames: Option<crate::json_types::RenderFramesJson>,
+    /// Inline CID attachments from `--email`, in attachment order.
+    pub(super) email_attachments: Vec<crate::json_types::RenderEmailAttachmentJson>,
+    /// Non-fatal warnings queued to print to stderr on success.
+    pub(super) warnings: Vec<String>,
     /// Diagnostics of every finished output, in output order.
     pub(super) diagnostics: Vec<Diagnostic>,
     /// Files of the composition imports behind the diagnostic spans.
@@ -299,6 +312,8 @@ impl RenderRun<'_> {
             bleed_px: self.bleed_px,
             expand_steps: self.args.expand_steps,
             parsed: None,
+            token_overrides: None,
+            pdf_metadata: None,
         }
     }
 
@@ -420,6 +435,67 @@ impl RenderRun<'_> {
                 &artifact.import_files,
                 "HTML",
             )?;
+        }
+        if let Some(email_out) = &args.email {
+            let artifact = commands::render::to_email_with_dir_options(
+                self.src,
+                dir,
+                args.page,
+                self.entry_options(),
+            )?;
+            self.write(
+                email_out,
+                artifact.html,
+                artifact.diagnostics,
+                &artifact.import_files,
+                "email HTML",
+            )?;
+            if let Some(text_out) = &args.email_text {
+                self.write(
+                    text_out,
+                    artifact.text,
+                    Vec::new(),
+                    &artifact.import_files,
+                    "email text",
+                )?;
+            }
+            if let Some(att_dir) = &args.email_attachments {
+                if !artifact.attachments.is_empty() {
+                    self.directories.push(att_dir.to_path_buf());
+                }
+                let count = artifact.attachments.len();
+                for att in artifact.attachments {
+                    let att_path = att_dir.join(email_attachment_filename(&att.cid, &att.mime));
+                    self.email_attachments
+                        .push(crate::json_types::RenderEmailAttachmentJson {
+                            cid: att.cid,
+                            mime: att.mime,
+                            bytes: att.bytes.len(),
+                            path: Some(att_path.display().to_string()),
+                        });
+                    self.pending.push((att_path, att.bytes.to_vec()));
+                }
+                if !self.args.json && count > 0 {
+                    self.messages.push(format!(
+                        "{count} email attachment(s) written to '{}'",
+                        att_dir.display()
+                    ));
+                }
+            } else if !artifact.attachments.is_empty() {
+                let count = artifact.attachments.len();
+                for att in artifact.attachments {
+                    self.email_attachments
+                        .push(crate::json_types::RenderEmailAttachmentJson {
+                            cid: att.cid,
+                            mime: att.mime,
+                            bytes: att.bytes.len(),
+                            path: None,
+                        });
+                }
+                self.warnings.push(format!(
+                    "email HTML references {count} inline cid: attachment(s) not written to disk; pass --email-attachments <DIR> to write them"
+                ));
+            }
         }
         if args.frames.is_some() || args.video.is_some() {
             let fps = args.fps;
@@ -593,5 +669,43 @@ impl RenderRun<'_> {
         self.diagnostics.extend(artifact.diagnostics);
         self.import_files.extend(&artifact.import_files);
         Ok(())
+    }
+}
+
+fn email_attachment_filename(cid: &str, mime: &str) -> String {
+    let stem = cid.trim_start_matches('.');
+    let stem = if stem.is_empty() { "attachment" } else { stem };
+    let ext = match mime {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        _ => "bin",
+    };
+    format!("{stem}.{ext}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::email_attachment_filename;
+
+    #[test]
+    fn email_attachment_filename_strips_leading_dots_and_maps_mime() {
+        assert_eq!(email_attachment_filename("logo", "image/png"), "logo.png");
+        assert_eq!(
+            email_attachment_filename("..hero", "image/jpeg"),
+            "hero.jpg"
+        );
+        assert_eq!(email_attachment_filename("anim", "image/gif"), "anim.gif");
+        assert_eq!(email_attachment_filename("pic", "image/webp"), "pic.webp");
+        assert_eq!(
+            email_attachment_filename("mark", "image/svg+xml"),
+            "mark.svg"
+        );
+        assert_eq!(
+            email_attachment_filename("...", "application/octet-stream"),
+            "attachment.bin"
+        );
     }
 }

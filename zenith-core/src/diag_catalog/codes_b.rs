@@ -113,6 +113,26 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Document body contains no pages.",
     ),
     info(
+        "email.absolute_overlap",
+        Severity::Warning,
+        "Absolute or grid layout may overlap in email clients; falling back to source order.",
+    ),
+    info(
+        "email.gmail_clip_risk",
+        Severity::Advisory,
+        "Compiled email HTML exceeds Gmail's 102 KiB clipping threshold.",
+    ),
+    info(
+        "email.unsafe_url",
+        Severity::Warning,
+        "Email link or image URL uses a disallowed scheme or control characters and was stripped.",
+    ),
+    info(
+        "email.unsupported_node",
+        Severity::Warning,
+        "Node kind is not supported in email export and was skipped.",
+    ),
+    info(
         "field.unknown_type",
         Severity::Error,
         "Field `type` is not a recognized field type.",

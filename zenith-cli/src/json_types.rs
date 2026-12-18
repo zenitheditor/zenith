@@ -167,7 +167,19 @@ pub struct RenderOutput {
     pub rasterized_regions: Vec<RenderRasterizedRegionJson>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames: Option<RenderFramesJson>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub email_attachments: Vec<RenderEmailAttachmentJson>,
     pub diagnostics: Vec<DiagnosticJson>,
+}
+
+/// One inline CID attachment from `--email` in the `render` envelope.
+#[derive(Debug, Clone, Serialize)]
+pub struct RenderEmailAttachmentJson {
+    pub cid: String,
+    pub mime: String,
+    pub bytes: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// The frame sequence of `--frames` / `--video`.

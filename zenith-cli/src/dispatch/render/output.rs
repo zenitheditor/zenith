@@ -3,7 +3,9 @@ use super::run::{RenderRun, Stop};
 use crate::cli_helpers::print_diagnostics_stderr;
 use crate::commands::serialize_pretty;
 use crate::json_types::{DiagnosticJson, RenderOutput};
-use crate::json_types::{RenderFramesJson, RenderImageJson, RenderRasterizedRegionJson};
+use crate::json_types::{
+    RenderEmailAttachmentJson, RenderFramesJson, RenderImageJson, RenderRasterizedRegionJson,
+};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
@@ -32,6 +34,9 @@ impl RenderRun<'_> {
     }
 
     pub(super) fn finish_ok(self) -> ExitCode {
+        for warning in &self.warnings {
+            crate::dispatch::output::warn(warning);
+        }
         let diagnostics = Diagnostic::dedup(self.diagnostics);
         if self.args.json {
             print_envelope(
@@ -41,6 +46,7 @@ impl RenderRun<'_> {
                     images: self.images,
                     rasterized_regions: self.rasterized_regions,
                     frames: self.frames,
+                    email_attachments: self.email_attachments,
                 },
                 &diagnostics,
                 self.src,
@@ -58,6 +64,11 @@ impl RenderRun<'_> {
             .retain(|image| written.contains(image.path.as_str()));
         self.rasterized_regions
             .retain(|region| written.contains(region.path.as_str()));
+        self.email_attachments.retain(|att| {
+            att.path
+                .as_deref()
+                .is_some_and(|path| written.contains(path))
+        });
         self.diagnostics.extend(stop.diagnostics);
         self.import_files.extend(&stop.import_files);
         let diagnostics = Diagnostic::dedup(self.diagnostics);
@@ -69,6 +80,7 @@ impl RenderRun<'_> {
                     images: self.images,
                     rasterized_regions: self.rasterized_regions,
                     frames: self.frames,
+                    email_attachments: self.email_attachments,
                 },
                 &diagnostics,
                 self.src,
@@ -146,6 +158,7 @@ struct EnvelopeMeta {
     images: Vec<RenderImageJson>,
     rasterized_regions: Vec<RenderRasterizedRegionJson>,
     frames: Option<RenderFramesJson>,
+    email_attachments: Vec<RenderEmailAttachmentJson>,
 }
 
 fn print_envelope(
@@ -163,6 +176,7 @@ fn print_envelope(
         images: metadata.images,
         rasterized_regions: metadata.rasterized_regions,
         frames: metadata.frames,
+        email_attachments: metadata.email_attachments,
         diagnostics: DiagnosticJson::located_all_in(diagnostics, src, import_files),
     };
     println!("{}", serialize_pretty(&out));

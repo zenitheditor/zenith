@@ -117,11 +117,9 @@ fn validate_color(
 
 /// Returns `true` if `s` matches `#[0-9a-fA-F]{6}` or `#[0-9a-fA-F]{8}`.
 fn is_valid_hex_color(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    if bytes.first() != Some(&b'#') {
+    let Some(hex) = s.as_bytes().strip_prefix(b"#") else {
         return false;
-    }
-    let hex = &bytes[1..];
+    };
     if hex.len() != 6 && hex.len() != 8 {
         return false;
     }
@@ -688,7 +686,14 @@ fn validate_duration(
                 None
             }
         }
-        other => {
+        other @ (TokenLiteral::String(_)
+        | TokenLiteral::Dimension(_)
+        | TokenLiteral::Number(_)
+        | TokenLiteral::Gradient(_)
+        | TokenLiteral::Shadow(_)
+        | TokenLiteral::Filter(_)
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Easing(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -711,7 +716,14 @@ fn validate_easing(
 ) -> Option<ResolvedValue> {
     match literal {
         TokenLiteral::Easing(easing) => Some(ResolvedValue::Easing(easing.clone())),
-        other => {
+        other @ (TokenLiteral::String(_)
+        | TokenLiteral::Dimension(_)
+        | TokenLiteral::Number(_)
+        | TokenLiteral::Gradient(_)
+        | TokenLiteral::Shadow(_)
+        | TokenLiteral::Filter(_)
+        | TokenLiteral::Mask(_)
+        | TokenLiteral::Duration(_)) => {
             diagnostics.push(invalid_value(
                 token_id,
                 &format!(
@@ -728,7 +740,7 @@ fn validate_easing(
 
 /// The human-readable type name used in diagnostics. Shared with the driver's
 /// type-mismatch and cross-check passes.
-pub(super) fn type_name_of(t: &TokenType) -> &str {
+pub(in crate::tokens) fn type_name_of(t: &TokenType) -> &str {
     match t {
         TokenType::Color => "color",
         TokenType::Dimension => "dimension",

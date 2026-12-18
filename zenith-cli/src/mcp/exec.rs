@@ -341,6 +341,8 @@ fn run_render(args: &Value) -> Result<Value, String> {
         bleed_px: request.bleed_px,
         expand_steps: false,
         parsed: None,
+        token_overrides: None,
+        pdf_metadata: None,
     };
     let mut image_meta: Option<Value> = None;
 

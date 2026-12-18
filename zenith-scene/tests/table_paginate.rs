@@ -1,0 +1,308 @@
+//! Integration tests for automatic multi-page `table` pagination (`paginate=#true`
+//! and `repeat-header`).
+
+mod common;
+
+use common::parse;
+use zenith_core::default_provider;
+use zenith_scene::ir::SceneCommand;
+use zenith_scene::{CompileResult, DocumentPrep, PageCompiler};
+
+fn glyph_run_count(result: &CompileResult) -> usize {
+    result
+        .scene
+        .commands
+        .iter()
+        .filter(|c| matches!(c, SceneCommand::DrawGlyphRun { .. }))
+        .count()
+}
+
+fn glyph_runs_near_y(result: &CompileResult, y_min: f64, y_max: f64) -> Vec<Vec<u32>> {
+    result
+        .scene
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            SceneCommand::DrawGlyphRun { y, glyphs, .. } if *y >= y_min && *y <= y_max => {
+                Some(glyphs.iter().map(|g| u32::from(g.glyph_id)).collect())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn paginate_fits_on_one_page_is_byte_identical() {
+    let make_src = |paginate_attr: &str| {
+        format!(
+            r##"zenith version=1 {{
+  project id="proj.fit" name="Fit"
+  tokens format="zenith-token-v1" {{
+    token id="color.ink" type="color" value="#000000"
+  }}
+  styles {{}}
+  document id="doc.fit" title="Fit" {{
+    page id="page.1" w=(px)400 h=(px)400 {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)200 header-rows=1 {paginate_attr} cell-padding=(px)0 gap=(px)0 {{
+        column
+        row {{ cell {{ text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" {{ span "HEAD" }} }} }}
+        row {{ cell {{ text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" {{ span "row-1" }} }} }}
+        row {{ cell {{ text id="b2" x=(px)0 y=(px)0 fill=(token)"color.ink" {{ span "row-2" }} }} }}
+      }}
+    }}
+  }}
+}}"##
+        )
+    };
+
+    let fonts = default_provider();
+    let doc_plain = parse(&make_src(""));
+    let prep_plain = DocumentPrep::new(&doc_plain, None, None);
+    let comp_plain = PageCompiler::new(&prep_plain, &fonts);
+
+    let doc_pag = parse(&make_src("paginate=#true"));
+    let prep_pag = DocumentPrep::new(&doc_pag, None, None);
+    let comp_pag = PageCompiler::new(&prep_pag, &fonts);
+
+    assert_eq!(comp_pag.page_count(), 1);
+    let json_plain = comp_plain
+        .compile_page(0)
+        .scene
+        .to_json()
+        .expect("serialize plain");
+    let json_pag = comp_pag
+        .compile_page(0)
+        .scene
+        .to_json()
+        .expect("serialize paginated");
+    assert_eq!(json_plain, json_pag);
+}
+
+#[test]
+fn paginate_three_page_overflow_repeats_header_and_resolves_page_fields() {
+    let src = r##"zenith version=1 {
+  project id="proj.pg3" name="PG3"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.pg3" title="PG3" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-4" } } }
+        row { cell { text id="b5" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-5" } } }
+        row { cell { text id="b6" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-6" } } }
+      }
+      field id="pn" type="page-number" x=(px)20 y=(px)350 w=(px)50 h=(px)30 fill=(token)"color.ink"
+      field id="pc" type="page-count" x=(px)100 y=(px)350 w=(px)50 h=(px)30 fill=(token)"color.ink"
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert_eq!(compiler.page_count(), 3);
+
+    let p1 = compiler.compile_page(0);
+    let p2 = compiler.compile_page(1);
+    let p3 = compiler.compile_page(2);
+
+    // 6 body rows + 3 repeated headers + 2 fields per page (6) = 15 glyph runs.
+    let total_runs = glyph_run_count(&p1) + glyph_run_count(&p2) + glyph_run_count(&p3);
+    assert_eq!(total_runs, 15);
+
+    // Verify page-number and page-count fields on each page:
+    // Each page has 2 runs near y=350..385: [page_number, page_count].
+    let f1 = glyph_runs_near_y(&p1, 345.0, 385.0);
+    let f2 = glyph_runs_near_y(&p2, 345.0, 385.0);
+    let f3 = glyph_runs_near_y(&p3, 345.0, 385.0);
+    assert_eq!(f1.len(), 2);
+    assert_eq!(f2.len(), 2);
+    assert_eq!(f3.len(), 2);
+    // page-count is identical ("3") on all 3 pages.
+    assert_eq!(f1[1], f2[1]);
+    assert_eq!(f2[1], f3[1]);
+    // page-number on page 1, 2, 3 are all distinct, and page 3's page-number equals page-count ("3").
+    assert_ne!(f1[0], f2[0]);
+    assert_ne!(f2[0], f3[0]);
+    assert_eq!(f3[0], f3[1]);
+}
+
+#[test]
+fn paginate_repeat_header_false_omits_header_on_continuation_pages() {
+    let src = r##"zenith version=1 {
+  project id="proj.nrh" name="NRH"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.nrh" title="NRH" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true repeat-header=#false cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-4" } } }
+        row { cell { text id="b5" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-5" } } }
+        row { cell { text id="b6" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-6" } } }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert!(compiler.page_count() >= 2);
+    let total_runs: usize = (0..compiler.page_count())
+        .map(|i| glyph_run_count(&compiler.compile_page(i)))
+        .sum();
+    // 1 header (only on page 1) + 6 body rows = 7 glyph runs.
+    assert_eq!(total_runs, 7);
+}
+
+#[test]
+fn paginate_oversized_single_row_terminates_in_one_page() {
+    let src = r##"zenith version=1 {
+  project id="proj.ovr" name="OVR"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.ovr" title="OVR" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)10 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "oversized-single-row" } } }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert_eq!(compiler.page_count(), 1);
+    assert_eq!(glyph_run_count(&compiler.compile_page(0)), 2);
+}
+
+#[test]
+fn paginated_outer_table_does_not_paginate_nested_table() {
+    let src = r##"zenith version=1 {
+  project id="proj.nested" name="Nested"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.nested" title="Nested" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="outer" x=(px)20 y=(px)20 w=(px)360 h=(px)80 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="oh" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "OUTER_HEAD" } } }
+        row {
+          cell {
+            table id="inner" x=(px)0 y=(px)0 w=(px)340 h=(px)30 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+              column
+              row { cell { text id="ih" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "IH" } } }
+              row { cell { text id="ib1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-1" } } }
+              row { cell { text id="ib2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-2" } } }
+              row { cell { text id="ib3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-3" } } }
+              row { cell { text id="ib4" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-4" } } }
+              row { cell { text id="ib5" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "in-5" } } }
+            }
+          }
+        }
+        row { cell { text id="ob2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "out-2" } } }
+        row { cell { text id="ob3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "out-3" } } }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert_eq!(compiler.page_count(), 2);
+
+    let outer = match &compiler.document().body.pages[0].children[0] {
+        zenith_core::Node::Table(t) => t,
+        other => panic!("expected outer table, got {other:?}"),
+    };
+    assert_eq!(outer.flows.as_deref(), Some("__paginate_page.1_outer"));
+
+    let inner = match &outer.rows[1].cells[0].children[0] {
+        zenith_core::Node::Table(t) => t,
+        other => panic!("expected inner table, got {other:?}"),
+    };
+    assert_eq!(inner.flows, None);
+
+    let _ = compiler.compile_page(0);
+    let _ = compiler.compile_page(1);
+}
+
+#[test]
+fn paginate_suffixes_pattern_motif_ids_on_continuation_pages() {
+    let src = r##"zenith version=1 {
+  project id="proj.patpag" name="PatPag"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.patpag" title="PatPag" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)70 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-1" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-2" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-3" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-4" } } }
+      }
+      pattern id="pat" kind="grid" x=(px)20 y=(px)250 w=(px)100 h=(px)50 spacing=(px)50 {
+        ellipse id="dot" x=(px)0 y=(px)0 w=(px)10 h=(px)10 fill=(token)"color.ink"
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    assert_eq!(compiler.page_count(), 2);
+
+    let p0_pat = match &compiler.document().body.pages[0].children[1] {
+        zenith_core::Node::Pattern(p) => p,
+        other => panic!("expected pattern on page 0, got {other:?}"),
+    };
+    assert_eq!(p0_pat.id, "pat");
+    assert_eq!(p0_pat.motif.id(), Some("dot"));
+
+    let p1_pat = match &compiler.document().body.pages[1].children[1] {
+        zenith_core::Node::Pattern(p) => p,
+        other => panic!("expected pattern on page 1, got {other:?}"),
+    };
+    assert_eq!(p1_pat.id, "pat_page_1");
+    assert_eq!(p1_pat.motif.id(), Some("dot_page_1"));
+
+    let _ = compiler.compile_page(0);
+    let _ = compiler.compile_page(1);
+}

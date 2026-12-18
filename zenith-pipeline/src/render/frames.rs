@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use serde::Serialize;
-use zenith_core::{BytesAssetProvider, Diagnostic, Document, resolve_tokens};
+use zenith_core::{BytesAssetProvider, Diagnostic, Document};
 use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
 use zenith_render::{RasterImage, RasterOptions, encode_png, render_image_with};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
@@ -139,6 +139,15 @@ enum FrameKind {
     },
 }
 
+impl FrameKind {
+    fn settled_key(self) -> Option<(usize, u32)> {
+        match self {
+            Self::Page { settled_key, .. } => settled_key,
+            Self::Transition { .. } => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct FrameSpec {
     frame_index: usize,
@@ -178,7 +187,6 @@ struct TimelineSegment {
     frames: usize,
 }
 
-/// Group `schedule` into transition and step segments, in frame order.
 /// The export frame rate: `requested` (`--fps`), else the first page `fps`,
 /// else [`DEFAULT_FPS`]. Zero is an error, so frame export and a single-frame
 /// preview always agree on the timeline.
@@ -196,6 +204,7 @@ fn resolve_fps(doc: &Document, requested: Option<u32>) -> Result<u32, PipelineEr
     Ok(fps)
 }
 
+/// Group `schedule` into transition and step segments, in frame order.
 fn timeline_segments(schedule: &[FrameSpec], doc: &Document, fps: u32) -> Vec<TimelineSegment> {
     let mut out: Vec<TimelineSegment> = Vec::new();
     for spec in schedule {
@@ -258,23 +267,6 @@ pub fn render_frames(
         Err(e) => return Err(e.with_import_files(import_files)),
     };
 
-    let indices: Vec<usize> = match page {
-        Some(p) => vec![
-            resolve_page_index(&doc, p).map_err(|e| e.with_import_files(import_files.clone()))?,
-        ],
-        None => {
-            if doc.body.pages.is_empty() {
-                return Err(PipelineError::new(
-                    "render.no_pages",
-                    "document has no pages to render; add a page node",
-                    2,
-                )
-                .with_import_files(import_files));
-            }
-            (0..doc.body.pages.len()).collect()
-        }
-    };
-
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -292,9 +284,32 @@ pub fn render_frames(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let indices: Vec<usize> = match page {
+        Some(p) => vec![
+            resolve_page_index(compiler.document(), p)
+                .map_err(|e| e.with_import_files(import_files.clone()))?,
+        ],
+        None => {
+            let page_count = compiler.page_count();
+            if page_count == 0 {
+                return Err(PipelineError::new(
+                    "render.no_pages",
+                    "document has no pages to render; add a page node",
+                    2,
+                )
+                .with_import_files(import_files));
+            }
+            (0..page_count).collect()
+        }
+    };
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
@@ -305,7 +320,7 @@ pub fn render_frames(
 
     // Build deterministic continuous frame schedule across all selected pages,
     // including cross-page transitions (`fade`, `slide`, `morph`) when declared.
-    let resolved = resolve_tokens(&doc.tokens).resolved;
+    let resolved = prep.resolved();
     let fps_f = f64::from(fps);
     let frame_ms = 1000.0 / fps_f;
     let mut schedule: Vec<FrameSpec> = Vec::new();
@@ -323,7 +338,7 @@ pub fn render_frames(
     };
 
     let trans_ctx = TransitionRenderCtx {
-        doc: &doc,
+        doc: compiler.document(),
         compiler: &compiler,
         fonts: &fonts,
         assets: &assets,
@@ -332,11 +347,11 @@ pub fn render_frames(
     };
 
     for &page_index in &indices {
-        let Some(pg) = doc.body.pages.get(page_index) else {
+        let Some(pg) = compiler.document().body.pages.get(page_index) else {
             continue;
         };
-        let plan = compile_page_motion(pg, &resolved);
-        let auto_advance_ms = page_auto_advance_ms(&doc, page_index);
+        let plan = compile_page_motion(pg, resolved);
+        let auto_advance_ms = page_auto_advance_ms(compiler.document(), page_index);
 
         if let Some((prev_page_idx, ref prev_plan)) = prev_page_state
             && let Some(ref tr) = plan.transition
@@ -387,7 +402,7 @@ pub fn render_frames(
         for step in 0..=plan.max_step {
             step_starts.insert(step, schedule.len() as f64 / fps_f);
             let active_ms = step_active_duration_ms(&plan, step);
-            let hold_ms = step_hold_ms(&doc, page_index, step);
+            let hold_ms = step_hold_ms(compiler.document(), page_index, step);
             let step_total_sec =
                 step_dwell_ms(active_ms, hold_ms, auto_advance_ms, frame_ms) / 1000.0;
             clip_sec += step_total_sec;
@@ -434,7 +449,7 @@ pub fn render_frames(
     }
 
     let planned_frames = schedule.len();
-    let timeline = timeline_segments(&schedule, &doc, fps);
+    let timeline = timeline_segments(&schedule, compiler.document(), fps);
     let batch_size = frames_opts.batch_size.max(1);
     let mut emitted_frames = 0_usize;
     let mut first_w = 0_u32;
@@ -449,21 +464,9 @@ pub fn render_frames(
     for chunk in schedule.chunks(batch_size) {
         let mut to_render: Vec<FrameSpec> = Vec::new();
         for &spec in chunk {
-            let settled_key = match spec.kind {
-                FrameKind::Page { settled_key, .. } => settled_key,
-                FrameKind::Transition { .. } => None,
-            };
-            if let Some(key) = settled_key
+            if let Some(key) = spec.kind.settled_key()
                 && (settled_cache.contains_key(&key)
-                    || to_render.iter().any(|s| {
-                        matches!(
-                            s.kind,
-                            FrameKind::Page {
-                                settled_key: Some(k),
-                                ..
-                            } if k == key
-                        )
-                    }))
+                    || to_render.iter().any(|s| s.kind.settled_key() == Some(key)))
             {
                 continue;
             }
@@ -485,24 +488,16 @@ pub fn render_frames(
             {
                 diagnostics.extend(frame_diags);
             }
-            if let FrameKind::Page {
-                settled_key: Some(key),
-                ..
-            } = spec.kind
-            {
+            if let Some(key) = spec.kind.settled_key() {
                 settled_cache.insert(key, frame.clone());
             }
             rendered_by_idx.insert(spec.frame_index, frame);
         }
 
         for &spec in chunk {
-            let settled_key = match spec.kind {
-                FrameKind::Page { settled_key, .. } => settled_key,
-                FrameKind::Transition { .. } => None,
-            };
             let frame = if let Some(f) = rendered_by_idx.remove(&spec.frame_index) {
                 f
-            } else if let Some(key) = settled_key
+            } else if let Some(key) = spec.kind.settled_key()
                 && let Some(cached) = settled_cache.get(&key)
             {
                 FrameOutput {
@@ -530,10 +525,7 @@ pub fn render_frames(
             break;
         }
         // Later chunks reuse at most the last step of this chunk.
-        let last_key = chunk.last().and_then(|spec| match spec.kind {
-            FrameKind::Page { settled_key, .. } => settled_key,
-            FrameKind::Transition { .. } => None,
-        });
+        let last_key = chunk.last().and_then(|spec| spec.kind.settled_key());
         settled_cache.retain(|key, _| Some(*key) == last_key);
     }
 
@@ -595,9 +587,6 @@ pub fn render_frame_at(
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
 
-    let page_index =
-        resolve_page_index(&doc, page).map_err(|e| e.with_import_files(import_files.clone()))?;
-
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -615,22 +604,30 @@ pub fn render_frame_at(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let page_index = resolve_page_index(compiler.document(), page)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
     ));
 
-    let resolved = resolve_tokens(&doc.tokens).resolved;
-    let plan = doc
+    let resolved = prep.resolved();
+    let plan = compiler
+        .document()
         .body
         .pages
         .get(page_index)
-        .map(|pg| compile_page_motion(pg, &resolved));
+        .map(|pg| compile_page_motion(pg, resolved));
     let max_step = plan.as_ref().map_or(0, |p| p.max_step);
-    let fps = resolve_fps(&doc, None)?;
+    let fps = resolve_fps(compiler.document(), None)?;
 
     let (chosen_step, query) = if let Some(s) = step {
         let clamped = s.min(max_step);
@@ -648,7 +645,7 @@ pub fn render_frame_at(
     } else if let Some(t) = time_sec
         && let Some(ref p) = plan
     {
-        let auto_advance_ms = page_auto_advance_ms(&doc, page_index);
+        let auto_advance_ms = page_auto_advance_ms(compiler.document(), page_index);
         let frame_ms = 1000.0 / f64::from(fps);
         let mut rem_ms = t.max(0.0) * 1000.0;
         let mut found = (max_step, MotionQuery::Step(max_step));
@@ -656,7 +653,7 @@ pub fn render_frame_at(
             let active_ms = step_active_duration_ms(p, s);
             let total_ms = step_dwell_ms(
                 active_ms,
-                step_hold_ms(&doc, page_index, s),
+                step_hold_ms(compiler.document(), page_index, s),
                 auto_advance_ms,
                 frame_ms,
             );
@@ -691,7 +688,7 @@ pub fn render_frame_at(
         },
     };
     let trans_ctx = TransitionRenderCtx {
-        doc: &doc,
+        doc: compiler.document(),
         compiler: &compiler,
         fonts: &fonts,
         assets: &assets,

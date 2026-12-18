@@ -1,10 +1,34 @@
 //! Strict PDF emission and deterministic raster capture reports.
 
-use super::document::{PdfOptions, assemble};
+use super::document::{AssembleOptions, PdfOptions, assemble};
 use crate::RenderError;
 use std::{collections::BTreeMap, ops::Range};
 use zenith_core::{AssetKind, AssetProvider, FontProvider};
 use zenith_scene::{Scene, SceneCommand};
+
+/// Deterministic PDF document-info metadata (no timestamps).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PdfMetadata {
+    /// Document title (`/Title`).
+    pub title: Option<String>,
+    /// Document author (`/Author`).
+    pub author: Option<String>,
+    /// Document subject (`/Subject`).
+    pub subject: Option<String>,
+    /// Creator application (`/Creator`).
+    pub creator: Option<String>,
+}
+
+impl PdfMetadata {
+    /// Returns `true` when all metadata fields are `None`.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none()
+            && self.author.is_none()
+            && self.subject.is_none()
+            && self.creator.is_none()
+    }
+}
 
 /// Strict PDF export options. Raster scale affects captures only.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +42,8 @@ pub struct PdfExportOptions {
     /// Optional CMYK ICC profile bytes embedded as `/DestOutputProfile` in the
     /// PDF/X `/OutputIntents` dictionary when `cmyk` is `true`.
     pub icc_profile: Option<Vec<u8>>,
+    /// Optional deterministic PDF `/Info` metadata.
+    pub metadata: Option<PdfMetadata>,
 }
 impl Default for PdfExportOptions {
     fn default() -> Self {
@@ -26,6 +52,7 @@ impl Default for PdfExportOptions {
             raster_scale: 1.0,
             cmyk: false,
             icc_profile: None,
+            metadata: None,
         }
     }
 }
@@ -104,6 +131,7 @@ pub fn render_pdf_multi_report(
             raster_scale: 1.0,
             cmyk: options.cmyk,
             icc_profile: None,
+            metadata: None,
         },
     )
 }
@@ -192,13 +220,16 @@ pub fn render_pdf_multi_report_with_options(
             scenes,
             fonts,
             assets,
-            PdfOptions {
-                subset: options.subset,
-                cmyk: options.cmyk,
+            AssembleOptions {
+                pdf: PdfOptions {
+                    subset: options.subset,
+                    cmyk: options.cmyk,
+                },
+                plans: Some(&plans),
+                raster_scale: options.raster_scale,
+                icc_profile: options.icc_profile.as_deref(),
+                metadata: options.metadata.as_ref(),
             },
-            Some(&plans),
-            options.raster_scale,
-            options.icc_profile.as_deref(),
         )?,
         rasterized_regions,
     })

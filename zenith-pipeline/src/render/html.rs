@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use zenith_core::{BytesAssetProvider, Diagnostic, resolve_tokens};
+use zenith_core::{BytesAssetProvider, Diagnostic};
 use zenith_motion::{BoxBounds, build_slide_export_ir, compile_page_motion, plan_transform_morph};
 use zenith_render::{
     HtmlDeckOptions, HtmlSlide, SvgOptions, render_html_deck, render_svg_with_prefix,
@@ -74,24 +74,6 @@ pub fn render_html(
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
 
-    let indices: Vec<usize> = match page {
-        Some(page) => vec![
-            resolve_page_index(&doc, page)
-                .map_err(|e| e.with_import_files(import_files.clone()))?,
-        ],
-        None => {
-            if doc.body.pages.is_empty() {
-                return Err(PipelineError::new(
-                    "render.no_pages",
-                    "document has no pages to export; add a page node",
-                    2,
-                )
-                .with_import_files(import_files));
-            }
-            (0..doc.body.pages.len()).collect()
-        }
-    };
-
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
     diagnostics.extend(import_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
@@ -109,9 +91,32 @@ pub fn render_html(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
+    let indices: Vec<usize> = match page {
+        Some(page) => vec![
+            resolve_page_index(compiler.document(), page)
+                .map_err(|e| e.with_import_files(import_files.clone()))?,
+        ],
+        None => {
+            let page_count = compiler.page_count();
+            if page_count == 0 {
+                return Err(PipelineError::new(
+                    "render.no_pages",
+                    "document has no pages to export; add a page node",
+                    2,
+                )
+                .with_import_files(import_files));
+            }
+            (0..page_count).collect()
+        }
+    };
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
@@ -122,7 +127,13 @@ pub fn render_html(
         motion_query: None,
     };
     let mut compiled = map_slice(host.runner, &indices, |&index| {
-        compile_local_for_render_with_options(&doc, &compiler, index, opts, compile_opts)
+        compile_local_for_render_with_options(
+            compiler.document(),
+            &compiler,
+            index,
+            opts,
+            compile_opts,
+        )
     });
     for result in &mut compiled {
         diagnostics.extend(govern_compile_diagnostics(
@@ -136,11 +147,10 @@ pub fn render_html(
 
     // Compile motion plans for all selected pages and compute CompiledBox viewBox
     // FLIP deltas for any page whose transition is `morph`.
-    let token_res = resolve_tokens(&doc.tokens);
     let plans: Vec<_> = indices
         .iter()
-        .filter_map(|&idx| doc.body.pages.get(idx))
-        .map(|p| compile_page_motion(p, &token_res.resolved))
+        .filter_map(|&idx| compiler.document().body.pages.get(idx))
+        .map(|p| compile_page_motion(p, prep.resolved()))
         .collect();
 
     let mut page_boxes: BTreeMap<usize, BTreeMap<String, BoxBounds>> = BTreeMap::new();
@@ -218,7 +228,7 @@ pub fn render_html(
             )
             .with_import_files(import_files.clone())
         })?;
-        let page_ref = doc.body.pages.get(index);
+        let page_ref = compiler.document().body.pages.get(index);
         let page_id = page_ref.map_or_else(|| format!("page.{page_num}"), |p| p.id.clone());
         let notes = page_ref.and_then(|p| p.motion.notes.clone());
 
@@ -247,7 +257,9 @@ pub fn render_html(
                 };
                 let geometry_morphs = if is_morph {
                     match (
-                        indices.get(slot - 1).and_then(|&i| doc.body.pages.get(i)),
+                        indices
+                            .get(slot - 1)
+                            .and_then(|&i| compiler.document().body.pages.get(i)),
                         page_ref,
                         plans.get(slot - 1),
                     ) {
@@ -303,7 +315,8 @@ pub fn render_html(
             svg,
             notes,
             motion_json,
-            auto_advance_ms: page_auto_advance_ms(&doc, index).map(|ms| ms.round() as u64),
+            auto_advance_ms: page_auto_advance_ms(compiler.document(), index)
+                .map(|ms| ms.round() as u64),
         });
     }
 

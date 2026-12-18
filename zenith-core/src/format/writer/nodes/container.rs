@@ -219,7 +219,7 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
     indent(out, depth);
     out.push_str("table");
 
-    // Canonical property order: id, name, role, anchor, anchor-zone, x, y, w, h, header-rows, flows,
+    // Canonical property order: id, name, role, anchor, anchor-zone, x, y, w, h, header-rows, flows, paginate, repeat-header,
     // gap, cell-padding, border-collapse, fill, border, border-width, header-fill,
     // header-style, h-align, v-align, opacity, visible, locked, rotate, style,
     // then unknown props (sorted), then the column/row children block.
@@ -243,6 +243,8 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
         let _ = write!(out, " header-rows={n}");
     }
     write_opt_str(out, "flows", &t.flows);
+    write_opt_bool(out, "paginate", &t.paginate);
+    write_opt_bool(out, "repeat-header", &t.repeat_header);
     write_opt_property_value(out, "gap", &t.gap);
     write_opt_property_value(out, "cell-padding", &t.cell_padding);
     write_opt_str(out, "border-collapse", &t.border_collapse);
@@ -294,6 +296,7 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
 fn write_table_row(r: &TableRow, out: &mut String, depth: usize) {
     indent(out, depth);
     out.push_str("row");
+    write_opt_str(out, "repeat", &r.repeat);
 
     // Unknown properties in sorted key order (BTreeMap iteration is sorted).
     for (key, prop) in &r.unknown_props {

@@ -96,11 +96,16 @@ pub fn render_scene_json(
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, false)?;
-    let page_index = resolve_page_index(&doc, page)?;
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, &imports));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, &imports));
     let compiler = PageCompiler::new(&prep, &fonts);
-    let compile_result = compile_for_render(&doc, &compiler, page_index, opts);
+    let page_index = resolve_page_index(compiler.document(), page)?;
+    let compile_result = compile_for_render(compiler.document(), &compiler, page_index, opts);
     let json = compile_result.scene.to_json().map_err(|e| {
         PipelineError::new(
             "render.scene_serialize_failed",
@@ -205,15 +210,20 @@ pub(super) fn compile_png_page(
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)?;
-    let page_index = resolve_page_index(&doc, page)?;
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
         None => BytesAssetProvider::new(),
     };
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_overrides(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        opts.token_overrides,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
-    let compile_result = compile_for_render(&doc, &compiler, page_index, opts);
+    let page_index = resolve_page_index(compiler.document(), page)?;
+    let compile_result = compile_for_render(compiler.document(), &compiler, page_index, opts);
     let mut diagnostics = validation;
     diagnostics.extend(text_src_diagnostics);
     diagnostics.extend(import_diagnostics);
@@ -227,7 +237,7 @@ pub(super) fn compile_png_page(
         compile_result.diagnostics,
         &policy,
     ));
-    let page_count = doc.body.pages.len();
+    let page_count = compiler.page_count();
     Ok(PngPage {
         scene: compile_result.scene,
         fonts,
@@ -319,8 +329,6 @@ pub fn render_png_spread(
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, locked)?;
-    let index_a = resolve_page_index(&doc, page_a)?;
-    let index_b = resolve_page_index(&doc, page_b)?;
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, locked)?,
         None => BytesAssetProvider::new(),
@@ -343,8 +351,10 @@ pub fn render_png_spread(
         &assets,
     ));
     let compiler = PageCompiler::new(&prep, &fonts);
-    let compile_a = compile_local_for_render(&doc, &compiler, index_a, render_opts);
-    let compile_b = compile_local_for_render(&doc, &compiler, index_b, render_opts);
+    let index_a = resolve_page_index(compiler.document(), page_a)?;
+    let index_b = resolve_page_index(compiler.document(), page_b)?;
+    let compile_a = compile_local_for_render(compiler.document(), &compiler, index_a, render_opts);
+    let compile_b = compile_local_for_render(compiler.document(), &compiler, index_b, render_opts);
     let spread_err = |e: zenith_render::RenderError| {
         PipelineError::new(
             "render.spread_failed",
@@ -375,7 +385,7 @@ pub fn render_png_spread(
         png,
         width: image.width,
         height: image.height,
-        page_count: doc.body.pages.len(),
+        page_count: compiler.page_count(),
         diagnostics: Diagnostic::dedup(diagnostics),
         import_files,
     })

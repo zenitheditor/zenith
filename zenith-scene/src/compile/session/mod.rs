@@ -8,7 +8,7 @@
 mod compile;
 mod fonts;
 mod label_ink;
-mod layout;
+pub(super) mod layout;
 mod motion_frame;
 mod page;
 mod prep;

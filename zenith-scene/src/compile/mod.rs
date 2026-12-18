@@ -47,6 +47,7 @@ mod session;
 mod stroke_dash;
 mod table;
 mod table_flow;
+mod table_paginate;
 mod text;
 mod toc;
 mod util;

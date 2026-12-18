@@ -11,7 +11,7 @@ mod text_source;
 #[cfg(test)]
 mod tests;
 
-pub use data::{DataInputError, load_data_context};
+pub use data::{DataInputError, load_data_context, parse_data_context_json};
 pub use disk::{
     collect_image_dimension_diagnostics, collect_missing_asset_diagnostics,
     collect_missing_import_asset_diagnostics, disk_diagnostics, disk_diagnostics_with_imports,
