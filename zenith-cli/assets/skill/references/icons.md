@@ -42,6 +42,12 @@ Mixed lists are fine. Keep the label edges aligned (a column frame does this).
 
 `rotate` does not apply to instances.
 
+## Many icons
+
+- Run `library add` once per distinct icon. It writes the component and one instance.
+- Each further use of that icon is another `instance` node of the same component. Give it its own id, geometry, and path overrides.
+- `zenith inspect <doc>` lists each instance with its `component=` id. `zenith library show @zenith/icons-lucide#<name>` gives the path count to override.
+
 ## Icon rows
 
 - Put the icon and its label in a row frame with `align="center"` and a `gap`.
