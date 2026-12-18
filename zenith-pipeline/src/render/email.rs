@@ -82,8 +82,7 @@ pub fn render_email(
         Some(&scene_imports),
         opts.token_overrides,
     );
-    let page_index = resolve_page_index(prep.document(), page.unwrap_or(1))
-        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let page_index = resolve_email_page_index(prep.document(), page, &import_files)?;
 
     diagnostics.extend(govern_compile_diagnostics(
         prep.shared_diagnostics().to_vec(),
@@ -116,6 +115,23 @@ pub fn render_email(
     })
 }
 
+fn resolve_email_page_index(
+    doc: &Document,
+    page: Option<usize>,
+    import_files: &ImportFiles,
+) -> Result<usize, PipelineError> {
+    if page.is_none() && doc.body.pages.is_empty() {
+        return Err(PipelineError::new(
+            "render.no_pages",
+            "document has no pages to export; add a page node",
+            2,
+        )
+        .with_import_files(import_files.clone()));
+    }
+    resolve_page_index(doc, page.unwrap_or(1))
+        .map_err(|e| e.with_import_files(import_files.clone()))
+}
+
 fn preload_email_assets(
     doc: &Document,
     imports: &LoadedImportGraph,
@@ -136,8 +152,9 @@ fn collect_doc_assets(
     out: &mut BTreeMap<String, PreloadedEmailAsset>,
 ) {
     for decl in &doc.assets.assets {
-        if !matches!(decl.kind, AssetKind::Image | AssetKind::Svg) {
-            continue;
+        match decl.kind {
+            AssetKind::Image | AssetKind::Svg => {}
+            AssetKind::Font | AssetKind::Unknown(_) => continue,
         }
         let id = format!("{prefix}{}", decl.id);
         let Some(data) = assets.by_id(&id) else {
@@ -170,8 +187,9 @@ fn detect_mime(kind: &AssetKind, src: &str, bytes: &[u8]) -> String {
     if bytes.get(..4) == Some(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         return "image/webp".to_owned();
     }
-    if matches!(kind, AssetKind::Svg) {
-        return "image/svg+xml".to_owned();
+    match kind {
+        AssetKind::Svg => return "image/svg+xml".to_owned(),
+        AssetKind::Image | AssetKind::Font | AssetKind::Unknown(_) => {}
     }
     let ext = Path::new(src)
         .extension()
@@ -195,9 +213,22 @@ fn detect_dimensions(kind: &AssetKind, bytes: &[u8]) -> (Option<u32>, Option<u32
         return (u32::try_from(sz.width).ok(), u32::try_from(sz.height).ok());
     }
     if let Some((w, h)) = zenith_render::asset_intrinsic_size(kind, bytes) {
-        return (Some(w.round() as u32), Some(h.round() as u32));
+        return dimensions_from_intrinsic(w, h);
     }
     (None, None)
+}
+
+fn dimensions_from_intrinsic(w: f64, h: f64) -> (Option<u32>, Option<u32>) {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return (None, None);
+    }
+    let to_u32 = |v: f64| -> Option<u32> {
+        let rounded = v.round();
+        (1.0..=f64::from(u32::MAX))
+            .contains(&rounded)
+            .then_some(rounded as u32)
+    };
+    (to_u32(w), to_u32(h))
 }
 
 #[cfg(test)]
@@ -327,5 +358,55 @@ mod tests {
         assert!(text.contains("Item | Price"));
         assert!(text.contains("Widget A | $10"));
         assert!(text.contains("Widget B | $25"));
+    }
+
+    #[test]
+    fn render_email_empty_document_returns_no_pages() {
+        let empty = r##"zenith version=1 {
+  tokens format="zenith-token-v1" {}
+  styles {}
+  document id="doc.empty" title="Empty" {}
+}"##;
+        let doc = crate::prepare::parse(empty).expect("parse empty doc");
+        let err = resolve_email_page_index(&doc, None, &ImportFiles::default())
+            .expect_err("empty document without --page must return render.no_pages");
+        assert_eq!(err.exit_code, 2);
+        assert_eq!(err.diagnostics.len(), 1);
+        assert_eq!(err.diagnostics[0].code, "render.no_pages");
+
+        let out_of_range = resolve_email_page_index(&doc, Some(1), &ImportFiles::default())
+            .expect_err("explicit --page 1 on empty document must return page_out_of_range");
+        assert_eq!(out_of_range.diagnostics[0].code, "render.page_out_of_range");
+    }
+
+    #[test]
+    fn detect_dimensions_guards_non_finite_and_non_positive() {
+        assert_eq!(dimensions_from_intrinsic(f64::NAN, 10.0), (None, None));
+        assert_eq!(dimensions_from_intrinsic(10.0, f64::INFINITY), (None, None));
+        assert_eq!(dimensions_from_intrinsic(-1.0, 10.0), (None, None));
+        assert_eq!(dimensions_from_intrinsic(0.0, 10.0), (None, None));
+        assert_eq!(dimensions_from_intrinsic(0.4, 10.0), (None, Some(10)));
+        assert_eq!(
+            dimensions_from_intrinsic(f64::from(u32::MAX) + 1.0, 10.0),
+            (None, Some(10))
+        );
+        assert_eq!(
+            dimensions_from_intrinsic(120.4, 40.6),
+            (Some(120), Some(41))
+        );
+        assert_eq!(
+            detect_dimensions(
+                &AssetKind::Svg,
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="0" height="20"/>"#
+            ),
+            (None, None)
+        );
+        assert_eq!(
+            detect_dimensions(
+                &AssetKind::Svg,
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24"/>"#
+            ),
+            (Some(48), Some(24))
+        );
     }
 }
