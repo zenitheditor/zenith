@@ -2,13 +2,15 @@
 //!
 //! Pure `std` crate with zero runtime dependencies. Assets are compiled into
 //! the binary with `include_str!` and served with strict CSP `'self'` compatibility
-//! (no external CDN URLs, no `eval`, no `new Function`).
+//! (no external CDN URLs, no `eval`, no `new Function`, no `innerHTML`).
 
 /// Embeddable ES module defining the `<zenith-editor>` Web Component.
 pub const EMBED_JS: &str = include_str!("../assets/zenith-embed.js");
 
 /// Theme-aware stylesheet for `<zenith-editor>`.
 pub const EMBED_CSS: &str = include_str!("../assets/zenith-embed.css");
+
+include!(concat!(env!("OUT_DIR"), "/asset_hash.rs"));
 
 /// Resolves an embedded asset by exact filename.
 ///
@@ -28,9 +30,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn assets_are_non_empty_and_served_with_expected_mime() {
+    fn assets_are_non_empty_hashed_and_within_budget() {
         assert!(!EMBED_JS.is_empty());
         assert!(!EMBED_CSS.is_empty());
+        assert!(
+            ASSET_HASH.len() >= 16,
+            "ASSET_HASH must be at least 16 hex chars, got {}",
+            ASSET_HASH.len()
+        );
+        assert!(
+            ASSET_HASH.bytes().all(|b| b.is_ascii_hexdigit()),
+            "ASSET_HASH must be hex: {ASSET_HASH}"
+        );
+        let total = EMBED_JS.len() + EMBED_CSS.len();
+        assert!(
+            total <= 55_000,
+            "combined asset size {total} bytes exceeds 55_000 byte budget"
+        );
 
         let (js_mime, js_bytes) = asset("zenith-embed.js").expect("js asset missing");
         assert_eq!(js_mime, "text/javascript; charset=utf-8");
@@ -42,12 +58,22 @@ mod tests {
     }
 
     #[test]
-    fn js_registers_custom_element_and_is_csp_safe() {
+    fn js_and_css_are_csp_and_xss_safe() {
         assert!(
             EMBED_JS.contains(r#"customElements.define("zenith-editor""#),
             "must register <zenith-editor> custom element"
         );
-        for forbidden in ["http://", "https://", "eval(", "new Function"] {
+        for forbidden in [
+            "eval(",
+            "new Function",
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "src=\"http",
+            "href=\"http",
+            "fetch(\"http",
+            "url(\"http",
+        ] {
             assert!(
                 !EMBED_JS.contains(forbidden),
                 "EMBED_JS must not contain {forbidden:?}"

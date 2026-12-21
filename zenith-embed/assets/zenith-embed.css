@@ -1,42 +1,36 @@
-/* zenith-embed.css - Theme-aware styling for <zenith-editor> */
+/* zenith-embed.css - Theme-aware styling for <zenith-editor> (v0.2) */
 
 zenith-editor {
-  --ze-bg: #f8fafc;
-  --ze-surface: #ffffff;
-  --ze-border: #cbd5e1;
-  --ze-text: #0f172a;
-  --ze-muted: #64748b;
+  --ze-bg: #ffffff;
+  --ze-surface: #f8fafc;
+  --ze-border: #e2e8f0;
+  --ze-ink: #0f172a;
+  --ze-muted: #475569;
   --ze-accent: #2563eb;
   --ze-accent-fg: #ffffff;
-  --ze-danger: #dc2626;
-  --ze-warn: #d97706;
-  --ze-ok: #16a34a;
-  --ze-radius: 8px;
-  --ze-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --ze-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
+  --ze-ok: #15803d;
+  --ze-warn: #b45309;
+  --ze-danger: #b91c1c;
   display: block;
-  font-family: var(--ze-font-sans);
-  color: var(--ze-text);
-  background: var(--ze-surface);
   border: 1px solid var(--ze-border);
-  border-radius: var(--ze-radius);
+  border-radius: 10px;
+  background: var(--ze-bg);
+  color: var(--ze-ink);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
   overflow: hidden;
-  box-sizing: border-box;
 }
 
 @media (prefers-color-scheme: dark) {
-  zenith-editor {
+  zenith-editor:not([data-theme="light"]) {
     --ze-bg: #0f172a;
     --ze-surface: #1e293b;
     --ze-border: #334155;
-    --ze-text: #f1f5f9;
+    --ze-ink: #f1f5f9;
     --ze-muted: #94a3b8;
-    --ze-accent: #3b82f6;
-    --ze-accent-fg: #0f172a;
-    --ze-danger: #f87171;
-    --ze-warn: #fbbf24;
     --ze-ok: #4ade80;
+    --ze-warn: #fbbf24;
+    --ze-danger: #f87171;
   }
 }
 
@@ -45,13 +39,11 @@ zenith-editor[data-theme="dark"] {
   --ze-bg: #0f172a;
   --ze-surface: #1e293b;
   --ze-border: #334155;
-  --ze-text: #f1f5f9;
+  --ze-ink: #f1f5f9;
   --ze-muted: #94a3b8;
-  --ze-accent: #3b82f6;
-  --ze-accent-fg: #0f172a;
-  --ze-danger: #f87171;
-  --ze-warn: #fbbf24;
   --ze-ok: #4ade80;
+  --ze-warn: #fbbf24;
+  --ze-danger: #f87171;
 }
 
 zenith-editor *,
@@ -64,46 +56,51 @@ zenith-editor *::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  background: var(--ze-bg);
+  background: var(--ze-surface);
   border-bottom: 1px solid var(--ze-border);
 }
 
 .ze-tabs,
-.ze-widths {
-  display: inline-flex;
+.ze-widths,
+.ze-toolbar-actions {
+  display: flex;
   align-items: center;
   gap: 4px;
 }
 
+.ze-widths {
+  margin-left: auto;
+}
+
 .ze-tab,
-.ze-width-btn {
-  appearance: none;
-  background: transparent;
-  color: var(--ze-muted);
-  border: 1px solid transparent;
+.ze-width-btn,
+.ze-btn-sm,
+.ze-icon-btn,
+.ze-btn-add,
+.ze-preset-select {
+  border: 1px solid var(--ze-border);
+  background: var(--ze-bg);
+  color: var(--ze-ink);
   border-radius: 6px;
   padding: 4px 10px;
-  font: inherit;
   font-size: 12px;
-  font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
 .ze-tab:hover,
-.ze-width-btn:hover {
-  color: var(--ze-text);
-  background: var(--ze-surface);
-  border-color: var(--ze-border);
+.ze-width-btn:hover,
+.ze-btn-sm:hover,
+.ze-icon-btn:hover,
+.ze-btn-add:hover {
+  border-color: var(--ze-accent);
 }
 
 .ze-tab[aria-selected="true"],
 .ze-width-btn[aria-pressed="true"] {
-  color: var(--ze-accent-fg);
   background: var(--ze-accent);
+  color: var(--ze-accent-fg);
   border-color: var(--ze-accent);
 }
 
@@ -113,34 +110,38 @@ zenith-editor *::after {
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  background: var(--ze-bg);
   border-bottom: 1px solid var(--ze-border);
+  background: var(--ze-surface);
 }
 
 .ze-vars-label {
   font-size: 11px;
-  font-weight: 600;
   color: var(--ze-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-right: 2px;
+  font-weight: 600;
 }
 
 .ze-var-pill {
-  appearance: none;
-  font-family: var(--ze-font-mono);
-  font-size: 11px;
-  color: var(--ze-accent);
-  background: var(--ze-surface);
   border: 1px solid var(--ze-border);
+  background: var(--ze-bg);
+  color: var(--ze-accent);
   border-radius: 999px;
   padding: 2px 8px;
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .ze-var-pill:hover {
   border-color: var(--ze-accent);
+}
+
+.ze-syntax-banner {
+  padding: 8px 12px;
+  background: #fef2f2;
+  color: var(--ze-danger);
+  border-bottom: 1px solid #fecaca;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .ze-body {
@@ -151,10 +152,63 @@ zenith-editor *::after {
   display: none;
 }
 
-.ze-form {
+.ze-block-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ze-block-card {
+  border: 1px solid var(--ze-border);
+  border-radius: 8px;
+  background: var(--ze-surface);
+  padding: 10px;
+}
+
+.ze-block-card.ze-dragging {
+  opacity: 0.5;
+  border-style: dashed;
+}
+
+.ze-block-hdr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ze-drag-handle {
+  cursor: grab;
+  color: var(--ze-muted);
+  user-select: none;
+}
+
+.ze-block-type {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ze-ink);
+}
+
+.ze-block-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.ze-icon-btn {
+  padding: 2px 7px;
+  font-size: 12px;
+}
+
+.ze-icon-btn[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ze-block-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
 }
 
 .ze-field {
@@ -163,153 +217,188 @@ zenith-editor *::after {
   gap: 4px;
 }
 
-.ze-field--full {
-  grid-column: 1 / -1;
-}
-
 .ze-label {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11px;
   color: var(--ze-muted);
+  font-weight: 600;
 }
 
 .ze-input,
 .ze-textarea,
 .ze-code {
   width: 100%;
-  font-family: var(--ze-font-sans);
-  font-size: 13px;
-  color: var(--ze-text);
-  background: var(--ze-bg);
   border: 1px solid var(--ze-border);
   border-radius: 6px;
+  background: var(--ze-bg);
+  color: var(--ze-ink);
   padding: 6px 8px;
-  outline: none;
+  font-family: inherit;
+  font-size: 13px;
 }
 
 .ze-input:focus,
 .ze-textarea:focus,
 .ze-code:focus {
+  outline: none;
   border-color: var(--ze-accent);
 }
 
-.ze-color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.ze-color-picker {
-  width: 34px;
-  height: 30px;
-  padding: 1px;
-  border: 1px solid var(--ze-border);
-  border-radius: 6px;
-  background: var(--ze-bg);
-  cursor: pointer;
-}
-
 .ze-textarea {
-  min-height: 76px;
   resize: vertical;
 }
 
 .ze-code {
-  font-family: var(--ze-font-mono);
+  min-height: 300px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 1.5;
-  min-height: 260px;
   resize: vertical;
-  tab-size: 2;
 }
 
-.ze-preview-wrap {
+.ze-raw-kdl {
+  margin: 0;
+  padding: 8px;
   background: var(--ze-bg);
   border: 1px solid var(--ze-border);
   border-radius: 6px;
-  padding: 12px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
   overflow-x: auto;
 }
 
-.ze-preview-iframe {
-  display: block;
+.ze-add-row {
+  margin-top: 10px;
+}
+
+.ze-btn-add {
   width: 100%;
-  min-height: 320px;
-  margin: 0 auto;
+  padding: 8px;
+  border-style: dashed;
+  color: var(--ze-muted);
+  font-weight: 600;
+}
+
+.ze-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--ze-muted);
+  border: 1px dashed var(--ze-border);
+  border-radius: 8px;
+}
+
+.ze-preview-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  background: var(--ze-surface);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.ze-preview-wrap.ze-preview-dark {
+  background: #0b1120;
+}
+
+.ze-preview-iframe {
+  max-width: 100%;
+  min-height: 440px;
   border: 1px solid var(--ze-border);
-  border-radius: 4px;
+  border-radius: 6px;
   background: #ffffff;
-  transition: max-width 180ms ease;
 }
 
 .ze-text-preview {
   margin: 0;
   padding: 12px;
-  font-family: var(--ze-font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--ze-text);
-  background: var(--ze-bg);
+  background: var(--ze-surface);
   border: 1px solid var(--ze-border);
   border-radius: 6px;
-  min-height: 160px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
 }
 
 .ze-status {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 6px 12px;
-  font-size: 12px;
-  color: var(--ze-muted);
-  background: var(--ze-bg);
+  background: var(--ze-surface);
   border-top: 1px solid var(--ze-border);
+  font-size: 12px;
 }
 
 .ze-diagnostics {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .ze-diag-ok {
   color: var(--ze-ok);
+  font-weight: 600;
 }
 
 .ze-diag-warn {
   color: var(--ze-warn);
+  font-weight: 600;
 }
 
 .ze-diag-error {
   color: var(--ze-danger);
+  font-weight: 600;
 }
 
 .ze-clip-badge {
-  font-family: var(--ze-font-mono);
+  font-family: ui-monospace, monospace;
   font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--ze-border);
-  background: var(--ze-surface);
   color: var(--ze-muted);
 }
 
 .ze-clip-badge--warn {
   color: var(--ze-warn);
-  border-color: var(--ze-warn);
+  font-weight: 700;
 }
 
 .ze-clip-badge--over {
   color: var(--ze-danger);
-  border-color: var(--ze-danger);
+  font-weight: 700;
+}
+
+.ze-popover {
+  position: absolute;
+  z-index: 9999;
+  min-width: 180px;
+  background: var(--ze-bg, #ffffff);
+  border: 1px solid var(--ze-border, #e2e8f0);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ze-popover-item {
+  border: 0;
+  background: transparent;
+  color: var(--ze-ink, #0f172a);
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ze-popover-item:hover {
+  background: var(--ze-surface, #f1f5f9);
 }
 
 @media (max-width: 640px) {
-  .ze-form {
-    grid-template-columns: minmax(0, 1fr);
+  .ze-widths {
+    margin-left: 0;
+  }
+  .ze-block-fields {
+    grid-template-columns: 1fr;
   }
 }
