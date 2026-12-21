@@ -1,4 +1,4 @@
-# Agentic workflow — candidates, history, MCP
+# Agentic workflow — candidates, history, AXP / MCP
 
 Takes a vague brief to a finished, auditable design. The `.zen` holds only final content.
 
@@ -58,9 +58,18 @@ Critique method: `references/design-critique.md`.
 
 Name a checkpoint before risky steps such as promotion.
 
-## 6. MCP
+## 6. AXP (native) and MCP (deprecated legacy)
 
-Prefer the CLI when it can run. Use `zenith mcp` for remote, CI, sandboxed, or hosted agents.
+Prefer the CLI when it can run. For protocol-driven, remote, CI, sandboxed, or hosted agents, use **`zenith axp`** — the native AXP 1.0 runtime with a built-in `/mcp` Streamable-HTTP edge:
+
+- **6 meta-tools** for progressive discovery and invocation across all 20 `zenith.*` capabilities (no full schema bloat upfront).
+- **Lazy `state://` URIs** (`state://project/summary`, `state://document/source`, `state://document/diagnostics`, `state://document/outline`, `state://document/tokens`, `state://document/history`, `state://selection/active`, `state://editor/sessions`, `state://workspace/files`) with monotonic revision tracking.
+- **Content-addressed `ArtifactStore`** for binary and large outputs (`png`, `pdf`, `svg`, `scene`, `html`, `email` with separate `text_artifact` and CID attachment artifacts — never base64-inlined).
+- **Workspace-confined lifecycle** (`zenith.workspace.scratch`, `zenith.workspace.candidate`, `zenith.workspace.promote`, `zenith.workspace.finalize` supporting `finalize` | `bundle` | `unbundle`).
+
+### Legacy MCP (`zenith mcp` — deprecated)
+
+`zenith mcp` (stdio / Streamable-HTTP) is **deprecated** in favor of `zenith axp`. It remains available for backwards compatibility with existing clients:
 
 - A `doc` argument accepts a path or the 26-character `doc-id`.
 - Schema, fonts, theme creation, and workspace `unbundle` do not require `doc`.

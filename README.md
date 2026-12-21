@@ -721,7 +721,24 @@ zenith plugin install --force
 
 `--force` overwrites differing installed files, including user changes. Without it, differing files remain untouched. Remove installs with `zenith plugin uninstall`.
 
-### MCP server (remote / CI / hosted agents)
+### AXP server (native protocol + `/mcp` edge)
+
+For protocol-driven, remote, CI, or hosted agents, **`zenith axp`** runs the native AXP 1.0 host
+runtime with a built-in `/mcp` Streamable-HTTP edge:
+
+- **6 meta-tools** for progressive discovery and execution over all 20 `zenith.*` capabilities
+  (`doc.*`, `render.page` including `html` and `email`, `perceive.page`, `editor.*`, and
+  `workspace.{scratch,candidate,promote,finalize}`).
+- **Lazy `state://` URIs** with monotonic revisions instead of eagerly stuffing full documents
+  into tool replies.
+- **Content-addressed `ArtifactStore`** for binary and large outputs (PNG, PDF, SVG, scene JSON,
+  HTML decks, and email bundles with separate `text/plain` and CID attachment artifacts — never
+  base64-inlined).
+
+### MCP server (deprecated legacy stdio / HTTP)
+
+> **Deprecated:** `zenith mcp` is deprecated in favor of `zenith axp`, which natively serves
+> AXP 1.0 and the `/mcp` edge. `zenith mcp` remains available for backwards compatibility.
 
 For agents that discover capabilities through the Model Context Protocol — or for CI and
 hosted/SaaS pipelines — Zenith runs as a first-class MCP server. It is **not** a thin CLI

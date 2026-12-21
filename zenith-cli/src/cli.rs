@@ -283,6 +283,10 @@ pub enum Command {
     /// drive the full scratch/candidate/promote/finalize workspace loop by doc-id.
     /// Defaults to the stdio transport; pass `--http <ADDR>` for native Streamable-HTTP
     /// (requires the `http` build feature).
+    ///
+    /// Deprecated: prefer `zenith axp`, which natively serves AXP 1.0 and the `/mcp`
+    /// Streamable-HTTP edge with 6 meta-tools, lazy `state://` URIs, and content-addressed
+    /// `ArtifactStore` handles.
     Mcp(McpArgs),
 
     /// List fonts available to the renderer, or inspect OpenType features/alternates.
