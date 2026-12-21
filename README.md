@@ -650,16 +650,7 @@ The build job reads repository and workflow metadata. The deploy job alone gets 
 
 ### Agents and MCP
 
-Agents drive the same session the page shows. Over HTTP, `POST /api/cmd` runs an editor command (`{"command":"commands.list"}` lists them). Edits from an agent appear live in the page. A server holds at most 16 sessions: a new one evicts the least recently used session without unsaved edits.
-
-| Tool | Purpose |
-| --- | --- |
-| `zenith_editor_open` | Open a `.zen` file in an editor session. Returns the session id. A dirty session needs `discard=true` to reopen. |
-| `zenith_editor_command` | Run one editor command on a session (`select.hit`, `gesture.commit`, `tx.apply`, `history.undo`, `file.save`, and more). Text edits need the session `version`. |
-| `zenith_editor_render` | Render a session page to PNG. Renders the last valid text while the text has errors (`stale: true`). |
-| `zenith_editor_sessions` | List the sessions: id, kind (local or attached), path, version, dirty, valid, conflict. |
-| `zenith_editor_close` | Close a session. Unsaved edits need `discard=true`. Closing an attached session only forgets it. |
-| `zenith_editor_attach` | Attach to a running `zenith edit` on this machine, so the person watching the page sees the agent's edits. Pass the URL it printed. |
+Agents drive the same session the page shows. Over HTTP, `POST /api/cmd` runs an editor command (`{"command":"commands.list"}` lists them). Edits from an agent appear live in the page. For protocol-driven agents, start `zenith edit --axp-bind 127.0.0.1:<port> --axp-token <token>` or run `zenith axp` (see [AXP server](#axp-server-native-protocol--mcp-edge) below).
 
 </details>
 
@@ -726,7 +717,7 @@ zenith plugin install --force
 For protocol-driven, remote, CI, or hosted agents, **`zenith axp`** runs the native AXP 1.0 host
 runtime with a built-in `/mcp` Streamable-HTTP edge:
 
-- **6 meta-tools** for progressive discovery and execution over all 20 `zenith.*` capabilities
+- **6 meta-tools** for progressive discovery and execution over all 21 `zenith.*` capabilities
   (`doc.*`, `render.page` including `html` and `email`, `perceive.page`, `editor.*`, and
   `workspace.{scratch,candidate,promote,finalize}`).
 - **Lazy `state://` URIs** with monotonic revisions instead of eagerly stuffing full documents
