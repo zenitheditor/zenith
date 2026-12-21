@@ -25,6 +25,8 @@ pub(super) fn dispatch_edit(args: EditArgs) -> ExitCode {
         host: args.host,
         port: args.port.unwrap_or(0),
         allow_remote: args.allow_remote,
+        axp_bind: args.axp_bind,
+        axp_token: args.axp_token,
     };
     let server = match EditServer::start(&options) {
         Ok(server) => server,
@@ -62,20 +64,24 @@ pub(super) fn dispatch_edit(args: EditArgs) -> ExitCode {
         ));
     }
     if json {
-        println!(
-            "{}",
-            json!({
-                "schema": "zenith-edit-v1",
-                "url": server.url(),
-                "host": addr.ip().to_string(),
-                "port": addr.port(),
-                "token": server.token(),
-                "path": path,
-            })
-        );
+        let mut out = json!({
+            "schema": "zenith-edit-v1",
+            "url": server.url(),
+            "host": addr.ip().to_string(),
+            "port": addr.port(),
+            "token": server.token(),
+            "path": path,
+        });
+        if let (Some(axp_addr), Some(obj)) = (server.axp_addr(), out.as_object_mut()) {
+            obj.insert("axp_addr".into(), json!(axp_addr.to_string()));
+        }
+        println!("{out}");
     } else {
         println!("zenith edit: serving '{}'", path.display());
         println!("  {}", server.url());
+        if let Some(axp_addr) = server.axp_addr() {
+            println!("  AXP: http://{axp_addr}");
+        }
         println!("Stop with Ctrl-C or POST /api/shutdown.");
     }
     if !args.no_open

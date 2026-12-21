@@ -184,6 +184,16 @@ impl DocState {
         &self.target.path
     }
 
+    /// The canonical project root directory.
+    pub(crate) fn root(&self) -> &Path {
+        &self.target.root
+    }
+
+    /// The last saved document text.
+    pub(crate) fn saved_text(&self) -> &str {
+        &self.saved_text
+    }
+
     /// `true` while the session text differs from the saved text.
     pub(crate) fn dirty(&self) -> bool {
         self.session.text != self.saved_text

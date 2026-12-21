@@ -8,7 +8,9 @@ use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use axp_transport::AppState;
 use serde_json::json;
+use zenith_axp::{ActivityBus, PathConfinement, ZenithAxpHost, build_loopback_policy};
 use zenith_editor::EditorError;
 
 use super::events::Hub;
@@ -49,6 +51,24 @@ pub struct EditOptions {
     pub port: u16,
     /// Allow a non-loopback `host`.
     pub allow_remote: bool,
+    /// Optional loopback address for the co-hosted AXP endpoint.
+    pub axp_bind: Option<SocketAddr>,
+    /// Bootstrap bearer token required when `axp_bind` is `Some`.
+    pub axp_token: Option<String>,
+}
+
+impl Default for EditOptions {
+    fn default() -> Self {
+        Self {
+            path: PathBuf::new(),
+            root: None,
+            host: "127.0.0.1".to_owned(),
+            port: 0,
+            allow_remote: false,
+            axp_bind: None,
+            axp_token: None,
+        }
+    }
 }
 
 /// A running editor server.
@@ -61,6 +81,8 @@ pub struct EditServer {
     path: PathBuf,
     /// The read-only state at start.
     readonly: bool,
+    /// The bound address of the optional co-hosted AXP endpoint.
+    axp_addr: Option<SocketAddr>,
 }
 
 /// What a stop signal (Ctrl-C, `SIGTERM`) did. See
@@ -142,12 +164,15 @@ impl EditServer {
     /// - `edit.start_failed` when a thread or the token cannot be made.
     pub fn start(options: &EditOptions) -> Result<EditServer, EditorError> {
         let ip = bind_ip(&options.host, options.allow_remote)?;
+        let axp_cfg = validate_axp_options(options)?;
         let target = Target::resolve(&options.path, options.root.as_deref())?;
         // Read now, open in the engine on a thread: the URL prints before
         // the first validation of a large document. Requests wait on the
         // document lock, which the load holds until the document is open.
         let doc = DocState::read(target)?;
         let (path, readonly) = (doc.path().to_path_buf(), doc.readonly());
+        let saved_text = axp_cfg.as_ref().map(|_| doc.saved_text().to_owned());
+        let workspace_root = axp_cfg.as_ref().map(|_| doc.root().to_path_buf());
         let listener = TcpListener::bind(SocketAddr::new(ip, options.port)).map_err(|e| {
             EditorError::new(
                 "edit.bind_failed",
@@ -184,12 +209,31 @@ impl EditServer {
         threads.push(spawn("zenith-edit-accept", move || {
             accept(&accept_shared, &listener);
         })?);
+        let axp_addr = match (axp_cfg, saved_text, workspace_root) {
+            (Some((bind_addr, axp_token)), Some(source), Some(root)) => {
+                match start_axp_thread(&shared, bind_addr, axp_token, source, root) {
+                    Ok((addr, axp_thread)) => {
+                        threads.push(axp_thread);
+                        Some(addr)
+                    }
+                    Err(e) => {
+                        shared.request_stop();
+                        for thread in threads {
+                            let _ = thread.join();
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            _ => None,
+        };
         Ok(EditServer {
             shared,
             threads,
             url,
             path,
             readonly,
+            axp_addr,
         })
     }
 
@@ -197,6 +241,18 @@ impl EditServer {
     #[must_use]
     pub fn addr(&self) -> SocketAddr {
         self.shared.addr
+    }
+
+    /// The bound address of the co-hosted AXP endpoint, if enabled.
+    #[must_use]
+    pub fn axp_addr(&self) -> Option<SocketAddr> {
+        self.axp_addr
+    }
+
+    /// The shared activity bus backing `state://host/presence` and `state://studio/*`.
+    #[must_use]
+    pub fn activity(&self) -> Arc<ActivityBus> {
+        Arc::clone(&self.shared.activity)
     }
 
     /// The per-run token.
@@ -365,9 +421,146 @@ fn watch(shared: &Shared) {
         std::thread::sleep(POLL);
         let mut doc = shared.doc();
         let events = doc.poll_disk(true);
+        let reloaded = !events.is_empty();
         shared.note_clean(doc.dirty());
         shared.hub.send(events);
+        if reloaded {
+            let studio_state = Shared::snapshot_studio_state(&doc, Some("file.reload".into()));
+            drop(doc);
+            shared.activity.set_studio_state(studio_state);
+        }
     }
+}
+
+fn validate_axp_options(
+    options: &EditOptions,
+) -> Result<Option<(SocketAddr, String)>, EditorError> {
+    let Some(addr) = options.axp_bind else {
+        return Ok(None);
+    };
+    if !addr.ip().is_loopback() {
+        return Err(EditorError::new(
+            "edit.axp_remote_refused",
+            format!("--axp-bind '{addr}' must be a loopback address (127.0.0.1 or ::1)"),
+        ));
+    }
+    let token = options
+        .axp_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| {
+            EditorError::new(
+                "edit.axp_missing_token",
+                "--axp-token is required and must not be empty when --axp-bind is set",
+            )
+        })?;
+    Ok(Some((addr, token.to_owned())))
+}
+
+fn start_axp_thread(
+    shared: &Arc<Shared>,
+    bind_addr: SocketAddr,
+    token: String,
+    source: String,
+    workspace_root: PathBuf,
+) -> Result<(SocketAddr, JoinHandle<()>), EditorError> {
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    shared.set_axp_shutdown(shutdown_tx);
+    let (bound_tx, bound_rx) = std::sync::mpsc::channel::<Result<SocketAddr, EditorError>>();
+    let axp_shared = Arc::clone(shared);
+    let thread = spawn("zenith-edit-axp", move || {
+        let rt = match tokio::runtime::Runtime::new() {
+            Ok(rt) => rt,
+            Err(e) => {
+                let _ = bound_tx.send(Err(EditorError::new(
+                    "edit.axp_start_failed",
+                    format!("cannot start tokio runtime for AXP: {e}"),
+                )));
+                return;
+            }
+        };
+        let confinement = PathConfinement {
+            read_root: Some(workspace_root.clone()),
+            write_root: Some(workspace_root.clone()),
+        };
+        let host = match ZenithAxpHost::with_path_confinement(source, confinement) {
+            Ok(host) => host,
+            Err(e) => {
+                let _ = bound_tx.send(Err(EditorError::new(
+                    "edit.axp_start_failed",
+                    format!("cannot initialize AXP host: {e}"),
+                )));
+                return;
+            }
+        };
+        host.attach_activity_bus(Arc::clone(&axp_shared.activity));
+        let policy = match build_loopback_policy(&token, &workspace_root) {
+            Ok(policy) => policy,
+            Err(e) => {
+                let _ = bound_tx.send(Err(EditorError::new(
+                    "edit.axp_start_failed",
+                    format!("cannot build AXP policy: {e}"),
+                )));
+                return;
+            }
+        };
+        let state = match AppState::with_runtime(host.runtime().clone()).try_with_policy(policy) {
+            Ok(state) => state,
+            Err(e) => {
+                let _ = bound_tx.send(Err(EditorError::new(
+                    "edit.axp_start_failed",
+                    format!("cannot configure AXP transport: {e}"),
+                )));
+                return;
+            }
+        };
+        rt.block_on(async move {
+            let listener = match tokio::net::TcpListener::bind(bind_addr).await {
+                Ok(listener) => listener,
+                Err(e) => {
+                    let _ = bound_tx.send(Err(EditorError::new(
+                        "edit.axp_bind_failed",
+                        format!("cannot bind AXP listener on {bind_addr}: {e}"),
+                    )));
+                    return;
+                }
+            };
+            let local_addr = match listener.local_addr() {
+                Ok(addr) => addr,
+                Err(e) => {
+                    let _ = bound_tx.send(Err(EditorError::new(
+                        "edit.axp_bind_failed",
+                        format!("cannot read bound AXP address: {e}"),
+                    )));
+                    return;
+                }
+            };
+            let _ = bound_tx.send(Ok(local_addr));
+            if let Err(e) = axp_transport::serve_with_shutdown(listener, state, async {
+                let _ = shutdown_rx.await;
+            })
+            .await
+            {
+                eprintln!("warning[edit.axp_serve_failed]: AXP server error on {local_addr}: {e}");
+            }
+        });
+    })?;
+    let addr = match bound_rx.recv() {
+        Ok(Ok(addr)) => addr,
+        Ok(Err(e)) => {
+            let _ = thread.join();
+            return Err(e);
+        }
+        Err(_) => {
+            let _ = thread.join();
+            return Err(EditorError::new(
+                "edit.axp_start_failed",
+                "AXP thread exited before reporting its bound address",
+            ));
+        }
+    };
+    Ok((addr, thread))
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, EditorError> {

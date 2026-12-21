@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use zenith_axp::{ActivityBus, ActivityPhase, StudioAutomationState, ZenithActor};
+
 use super::events::Hub;
 use super::guard::Guard;
 use super::images::ImageCache;
@@ -25,6 +27,9 @@ pub(crate) struct Shared {
     pub(crate) slots: Arc<Slots>,
     /// The browser redirect file, until the first authenticated request.
     pub(crate) launch: Mutex<Option<LaunchFile>>,
+    /// Shared activity bus backing `state://host/presence` and `state://studio/*`.
+    pub(crate) activity: Arc<ActivityBus>,
+    axp_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// A stop signal arrived while the session had unsaved edits. The next
     /// one discards them. Cleared when the session is clean again.
     pub(crate) stop_armed: AtomicBool,
@@ -48,9 +53,46 @@ impl Shared {
             addr,
             slots,
             launch: Mutex::new(None),
+            activity: Arc::new(ActivityBus::new()),
+            axp_shutdown: Mutex::new(None),
             stop_armed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         }
+    }
+
+    /// Register the oneshot sender that stops the optional AXP listener.
+    pub(crate) fn set_axp_shutdown(&self, tx: tokio::sync::oneshot::Sender<()>) {
+        *self
+            .axp_shutdown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    }
+
+    /// Build a [`StudioAutomationState`] snapshot from the currently locked document.
+    pub(crate) fn snapshot_studio_state(
+        doc: &DocState,
+        status: Option<String>,
+    ) -> StudioAutomationState {
+        StudioAutomationState {
+            doc_path: doc.path().display().to_string(),
+            revision: doc.session().version,
+            active_page: 1,
+            editor_session_count: 1,
+            status,
+        }
+    }
+
+    /// Record an activity event and update the `state://studio/state` snapshot.
+    /// Callers must not hold [`Shared::doc`] across this call.
+    pub(crate) fn record_activity(
+        &self,
+        actor: ZenithActor,
+        phase: ActivityPhase,
+        detail: Option<String>,
+        state: StudioAutomationState,
+    ) {
+        self.activity.publish(actor, phase, detail);
+        self.activity.set_studio_state(state);
     }
 
     /// A request proved it holds the token: the browser redirect file has
@@ -102,6 +144,14 @@ impl Shared {
     pub(crate) fn request_stop(&self) {
         if self.stop.swap(true, Ordering::SeqCst) {
             return;
+        }
+        if let Some(tx) = self
+            .axp_shutdown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = tx.send(());
         }
         self.hub.stop();
         let wake = match self.addr {
