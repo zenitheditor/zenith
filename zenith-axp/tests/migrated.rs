@@ -612,3 +612,185 @@ async fn symlink_escape_outside_workspace_is_rejected() {
         }
     }
 }
+
+#[tokio::test]
+async fn run_tx_expected_revision_conflict_is_rejected() {
+    let (_dir, host, sid) = setup_host(VALID_DOC).await;
+
+    let tx = json!({
+        "ops": [
+            {
+                "op": "set_geometry",
+                "node": "box1",
+                "w": 150.0
+            }
+        ]
+    });
+
+    // Stale expected_revision (99 != 1) must be rejected with RevisionConflict.
+    let stale_err = host.engine().run_tx(tx.clone(), false, Some(99)).await;
+    assert!(
+        matches!(
+            stale_err,
+            Err(zenith_axp::ZenithAxpError::RevisionConflict {
+                expected: 99,
+                actual: 1
+            })
+        ),
+        "expected RevisionConflict(99, 1), got: {stale_err:?}"
+    );
+
+    // Matching expected_revision (1) succeeds and advances revision to 2.
+    let ok_res = host
+        .run_tool(
+            &sid,
+            "zenith.doc.tx",
+            json!({
+                "transaction": tx,
+                "dry_run": false,
+                "expected_revision": 1
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("tx apply")
+        .result
+        .expect("tx result");
+    assert_eq!(ok_res["committed"], true);
+    assert_eq!(ok_res["revision"], 2);
+
+    // Replaying with old expected_revision (1) now conflicts with actual 2.
+    let replay_err = host.engine().run_tx(tx, false, Some(1)).await;
+    assert!(
+        matches!(
+            replay_err,
+            Err(zenith_axp::ZenithAxpError::RevisionConflict {
+                expected: 1,
+                actual: 2
+            })
+        ),
+        "expected RevisionConflict(1, 2), got: {replay_err:?}"
+    );
+}
+
+#[tokio::test]
+async fn editor_command_stale_version_conflict_is_rejected() {
+    let (_dir, host, sid) = setup_host(VALID_DOC).await;
+
+    let open = host
+        .run_tool(
+            &sid,
+            "zenith.editor.open",
+            json!({ "label": "stale-check" }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("editor.open")
+        .result
+        .expect("open result");
+    let ed_id = open["session_id"].as_str().expect("session_id").to_owned();
+
+    let err = host
+        .engine()
+        .editor_command(ed_id, "doc.outline".to_owned(), json!({}), Some(999))
+        .await;
+    assert!(
+        matches!(
+            err,
+            Err(zenith_axp::ZenithAxpError::RevisionConflict { .. })
+        ),
+        "expected RevisionConflict for stale editor version, got: {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn workspace_fresh_scratch_list_empty_and_canonical_doc_id() {
+    let (dir, host, sid) = setup_host(VALID_DOC).await;
+    std::fs::write(dir.path().join("doc.zen"), VALID_DOC).expect("write doc.zen");
+
+    let list_plain = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.scratch",
+            json!({ "action": "list", "path": "doc.zen" }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("scratch list doc.zen")
+        .result
+        .expect("list plain result");
+    assert_eq!(list_plain["candidates"], json!([]));
+
+    let list_dot = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.scratch",
+            json!({ "action": "list", "path": "./doc.zen" }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("scratch list ./doc.zen")
+        .result
+        .expect("list dot result");
+    assert_eq!(list_dot["candidates"], json!([]));
+    assert_eq!(
+        list_plain["doc_id"], list_dot["doc_id"],
+        "expected canonical doc_id for doc.zen and ./doc.zen"
+    );
+}
+
+#[tokio::test]
+async fn stdio_recovers_from_malformed_json_line() {
+    use std::io::{Cursor, Write};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = std::sync::Arc::new(ZenithAxpHost::new(VALID_DOC).expect("host"));
+    let input = b"{not valid json\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n";
+    let out = SharedBuf::default();
+
+    zenith_axp::serve_stdio_io(host, dir.path(), Cursor::new(input.to_vec()), out.clone())
+        .await
+        .expect("serve_stdio_io");
+
+    let text = String::from_utf8(
+        out.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+    )
+    .expect("utf8 output");
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("valid json response line"))
+        .collect();
+    assert_eq!(lines.len(), 2, "expected 2 response lines, got: {lines:?}");
+    assert_eq!(lines[0]["error"]["code"], -32700);
+    assert_eq!(lines[1]["id"], 7);
+    assert_eq!(lines[1]["result"], json!({}));
+}

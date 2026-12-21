@@ -35,7 +35,7 @@ pub(crate) fn register(
                 let resolved =
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
                 Box::pin(async move {
-                    let (src, dir) = resolved?;
+                    let (src, dir) = resolved?.load().await?;
                     let out = st
                         .engine
                         .editor_open(src, dir, label)

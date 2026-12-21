@@ -48,6 +48,7 @@ pub const STATE_URI_EDITOR_SESSIONS: &str = "state://editor/sessions";
 pub const STATE_URI_WORKSPACE_FILES: &str = "state://workspace/files";
 
 const MAX_HISTORY_ENTRIES: usize = 256;
+const MAX_EDITOR_SESSIONS: usize = 16;
 
 #[derive(Debug, Clone)]
 pub(crate) struct HistoryEntry {
@@ -116,12 +117,15 @@ pub struct EditorCommandOutput {
     pub version: u64,
 }
 
+type OnCommitHook = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Authoritative thread-safe session engine backing the `"zenith"` AXP provider.
 #[derive(Clone)]
 pub struct ZenithSessionEngine {
     inner: Arc<RwLock<SessionInner>>,
     state_store: HostStateStore,
     read_root: Option<PathBuf>,
+    on_commit: Arc<RwLock<Option<OnCommitHook>>>,
 }
 
 impl std::fmt::Debug for ZenithSessionEngine {
@@ -166,7 +170,17 @@ impl ZenithSessionEngine {
             inner,
             state_store,
             read_root,
+            on_commit: Arc::new(RwLock::new(None)),
         })
+    }
+
+    /// Registers a callback invoked after each internal commit releases the write lock.
+    pub fn set_on_commit(&self, hook: OnCommitHook) {
+        let mut guard = self
+            .on_commit
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        *guard = Some(hook);
     }
 
     fn scoped_host(&self, fallback_root: Option<&PathBuf>) -> ScopedHost {
@@ -209,26 +223,59 @@ impl ZenithSessionEngine {
         self.notify_uris(updates);
     }
 
+    fn apply_source_update_locked(
+        guard: &mut SessionInner,
+        next_source: String,
+        label: String,
+        op_count: usize,
+    ) -> (u64, Vec<(&'static str, &'static str, u64)>) {
+        guard.revision = guard.revision.saturating_add(1);
+        let rev = guard.revision;
+        let hash = sha256_hex(next_source.as_bytes());
+        guard.source = next_source;
+        guard.history.push(HistoryEntry {
+            revision: rev,
+            label,
+            op_count,
+            sha256: hash,
+        });
+        if guard.history.len() > MAX_HISTORY_ENTRIES {
+            let drop_count = guard.history.len() - MAX_HISTORY_ENTRIES;
+            guard.history.drain(0..drop_count);
+        }
+        let updates = guard.uri_revs.bump_many(DOC_MUTATION_URIS);
+        (rev, updates)
+    }
+
     /// Replaces the authoritative document source and notifies all document state URIs.
     pub(crate) fn commit_source(&self, next_source: String, label: String, op_count: usize) -> u64 {
+        let hook = self
+            .on_commit
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let hook_source = hook.as_ref().map(|_| next_source.clone());
         let (rev, updates) = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-            guard.revision = guard.revision.saturating_add(1);
-            let rev = guard.revision;
-            let hash = sha256_hex(next_source.as_bytes());
-            guard.source = next_source;
-            guard.history.push(HistoryEntry {
-                revision: rev,
-                label,
-                op_count,
-                sha256: hash,
-            });
-            if guard.history.len() > MAX_HISTORY_ENTRIES {
-                let drop_count = guard.history.len() - MAX_HISTORY_ENTRIES;
-                guard.history.drain(0..drop_count);
-            }
-            let updates = guard.uri_revs.bump_many(DOC_MUTATION_URIS);
-            (rev, updates)
+            Self::apply_source_update_locked(&mut guard, next_source, label, op_count)
+        };
+        self.notify_uris(updates);
+        if let (Some(hook), Some(src)) = (hook, hook_source) {
+            hook(&src);
+        }
+        rev
+    }
+
+    /// Synchronizes an externally committed source snapshot into session state without
+    /// firing the `on_commit` hook (preventing echo loops).
+    pub async fn sync_external_source(
+        &self,
+        next_source: String,
+        summary: impl Into<String>,
+    ) -> u64 {
+        let (rev, updates) = {
+            let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+            Self::apply_source_update_locked(&mut guard, next_source, summary.into(), 0)
         };
         self.notify_uris(updates);
         rev
@@ -404,19 +451,17 @@ impl ZenithSessionEngine {
     ) -> Result<Value, ZenithAxpError> {
         let is_override = override_source.is_some();
         let (src, _dir) = self.resolve_source_and_dir(override_source, None);
-        let formatted = tokio::task::spawn_blocking(move || -> Result<String, ZenithAxpError> {
-            let doc = KdlAdapter.parse(src.as_bytes())?;
-            let bytes =
-                format_document(&doc).map_err(|e| ZenithAxpError::InvalidInput(e.to_string()))?;
-            let out = String::from_utf8(bytes)
-                .map_err(|e| ZenithAxpError::InvalidInput(e.to_string()))?;
-            Ok(out)
-        })
-        .await??;
-        let changed = {
-            let current = self.current_source().await;
-            formatted != current
-        };
+        let (formatted, changed) =
+            tokio::task::spawn_blocking(move || -> Result<(String, bool), ZenithAxpError> {
+                let doc = KdlAdapter.parse(src.as_bytes())?;
+                let bytes = format_document(&doc)
+                    .map_err(|e| ZenithAxpError::InvalidInput(e.to_string()))?;
+                let out = String::from_utf8(bytes)
+                    .map_err(|e| ZenithAxpError::InvalidInput(e.to_string()))?;
+                let changed = out != src;
+                Ok((out, changed))
+            })
+            .await??;
         let revision = if apply && !is_override && changed {
             Some(self.commit_source(formatted.clone(), "doc.fmt".to_owned(), 1))
         } else {
@@ -511,11 +556,34 @@ impl ZenithSessionEngine {
             TxStatus::Accepted | TxStatus::AcceptedWithWarnings
         );
         let committed_rev = if apply && accepted {
-            Some(self.commit_source(
-                tx_result.source_after.clone(),
-                "doc.tx".to_owned(),
-                op_count,
-            ))
+            let hook = self
+                .on_commit
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let hook_source = hook.as_ref().map(|_| tx_result.source_after.clone());
+            let (rev, updates) = {
+                let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+                if let Some(exp) = expected_revision
+                    && guard.revision != exp
+                {
+                    return Err(ZenithAxpError::RevisionConflict {
+                        expected: exp,
+                        actual: guard.revision,
+                    });
+                }
+                Self::apply_source_update_locked(
+                    &mut guard,
+                    tx_result.source_after.clone(),
+                    "doc.tx".to_owned(),
+                    op_count,
+                )
+            };
+            self.notify_uris(updates);
+            if let (Some(hook), Some(src)) = (hook, hook_source) {
+                hook(&src);
+            }
+            Some(rev)
         } else {
             None
         };
@@ -716,6 +784,7 @@ impl ZenithSessionEngine {
         label: Option<String>,
     ) -> Result<Value, ZenithAxpError> {
         let (src, dir) = self.resolve_source_and_dir(override_source, project_dir);
+        let dir_for_entry = dir.clone();
         let scoped = self.scoped_host(dir.as_ref());
         let (session, reply) = tokio::task::spawn_blocking(move || {
             let host = scoped.as_host();
@@ -735,6 +804,11 @@ impl ZenithSessionEngine {
 
         let (id, updates) = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+            if guard.editor_sessions.len() >= MAX_EDITOR_SESSIONS {
+                return Err(ZenithAxpError::InvalidInput(format!(
+                    "maximum open editor sessions reached ({MAX_EDITOR_SESSIONS})"
+                )));
+            }
             let id = format!("ed-{}", guard.next_editor_id);
             guard.next_editor_id = guard.next_editor_id.saturating_add(1);
             guard.active_selection.clone_from(&session.selection);
@@ -742,7 +816,7 @@ impl ZenithSessionEngine {
                 id.clone(),
                 EditorSessionEntry {
                     session,
-                    project_dir: self.read_root.clone(),
+                    project_dir: dir_for_entry,
                     label,
                 },
             );
@@ -772,6 +846,7 @@ impl ZenithSessionEngine {
             ZenithAxpError::InvalidInput(format!("unknown editor session `{session_id}`"))
         })?;
 
+        let expected_session_version = entry.session.version;
         let scoped = self.scoped_host(entry.project_dir.as_ref());
         let dir = entry.project_dir.clone();
         let req = Request {
@@ -803,10 +878,18 @@ impl ZenithSessionEngine {
         let next_version = next_session.version;
         let updates = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-            guard.active_selection.clone_from(&next_session.selection);
-            if let Some(slot) = guard.editor_sessions.get_mut(&session_id) {
-                slot.session = next_session;
+            let slot = guard.editor_sessions.get_mut(&session_id).ok_or_else(|| {
+                ZenithAxpError::InvalidInput(format!("unknown editor session `{session_id}`"))
+            })?;
+            if slot.session.version != expected_session_version {
+                return Err(ZenithAxpError::RevisionConflict {
+                    expected: expected_session_version,
+                    actual: slot.session.version,
+                });
             }
+            let next_selection = next_session.selection.clone();
+            slot.session = next_session;
+            guard.active_selection = next_selection;
             guard.uri_revs.bump_many(EDITOR_MUTATION_URIS)
         };
         self.notify_uris(updates);

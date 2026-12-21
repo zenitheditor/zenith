@@ -8,7 +8,7 @@ mod engine;
 #[cfg(not(target_arch = "wasm32"))]
 mod error;
 #[cfg(not(target_arch = "wasm32"))]
-mod host_io;
+pub mod host_io;
 #[cfg(not(target_arch = "wasm32"))]
 mod meta_tools;
 #[cfg(not(target_arch = "wasm32"))]

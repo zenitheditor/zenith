@@ -33,19 +33,33 @@ pub(crate) fn register(
                 let scale = optional_f64(params, "scale").unwrap_or(1.0);
                 let resolved =
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
+                let cancel_token = ctx.cancel_token.clone();
                 let emitter = ctx.emitter;
                 Box::pin(async move {
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
+                    }
                     let page = page_res?.unwrap_or(1);
-                    let (src, dir) = resolved?;
+                    let (src, dir) = resolved?.load().await?;
+                    if let Some(em) = &emitter {
+                        em.emit_progress(10.0, format!("rendering page {page} as {format}"), None);
+                    }
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
+                    }
                     let rendered = st
                         .engine
                         .render_page(format, page, scale, src, dir)
                         .await
                         .map_err(ZenithAxpError::into_axp_error)?;
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
+                    }
                     let emitter = emitter.ok_or_else(|| AxpError::JobSpawn {
                         reason: "render requires an active job emitter to store artifacts"
                             .to_owned(),
                     })?;
+                    emitter.emit_progress(90.0, "emitting render artifacts", None);
                     let meta =
                         emitter.emit_artifact(rendered.media_type, Bytes::from(rendered.bytes))?;
                     let mut payload = json!({
@@ -107,9 +121,17 @@ pub(crate) fn register(
                 let page_res = optional_usize(params, "page");
                 let resolved =
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
+                let cancel_token = ctx.cancel_token.clone();
+                let emitter = ctx.emitter;
                 Box::pin(async move {
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
+                    }
                     let page = page_res?;
-                    let (src, dir) = resolved?;
+                    let (src, dir) = resolved?.load().await?;
+                    if let Some(em) = &emitter {
+                        em.emit_progress(15.0, "analyzing page perception metrics", None);
+                    }
                     let out = st
                         .engine
                         .perceive_page(page, src, dir)

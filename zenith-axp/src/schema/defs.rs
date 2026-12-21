@@ -1,4 +1,4 @@
-//! Strict JSON Schema 2020-12 definitions for all 20 Zenith capabilities.
+//! Strict JSON Schema 2020-12 definitions for all 21 Zenith capabilities.
 
 use serde_json::{Value, json};
 
@@ -113,14 +113,14 @@ pub(crate) fn doc_theme_new_schema() -> Value {
         "properties": {
             "name": { "type": "string", "minLength": 1 },
             "scheme": { "type": "string", "enum": ["light", "dark"] },
-            "primary": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "secondary": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "accent": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "neutral": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "info": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "success": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "warning": { "type": "string", "minLength": 7, "maxLength": 7 },
-            "error": { "type": "string", "minLength": 7, "maxLength": 7 }
+            "primary": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "secondary": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "accent": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "neutral": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "info": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "success": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "warning": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "error": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" }
         },
         "required": ["name", "primary"],
         "additionalProperties": false
@@ -277,7 +277,7 @@ pub(crate) fn merge_run_schema() -> Value {
             "out_dir": { "type": "string" },
             "name_by": { "type": "string" },
             "format": { "type": "string", "enum": ["png", "svg", "pdf"] },
-            "raster_scale": { "type": "number", "exclusiveMinimum": 0 },
+            "raster_scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 8.0 },
             "cmyk": { "type": "boolean" },
             "combine": { "type": "boolean" }
         },

@@ -19,6 +19,7 @@ use crate::meta_tools::ZenithAxpHost;
 const DESCRIBE_BATCH_SIZE: usize = 32;
 const WAIT_CHUNK_MS: u64 = 5_000;
 const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
+const MAX_STDIO_LINE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Serve AXP/MCP JSON-RPC 2.0 over process `stdin` / `stdout` until EOF.
 pub async fn serve_stdio(host: Arc<ZenithAxpHost>, workspace: &Path) -> Result<(), ZenithAxpError> {
@@ -41,20 +42,53 @@ where
         .await?;
     let cap_token_str = cap_token.expose().to_owned();
 
-    let (line_tx, mut line_rx) = mpsc::channel::<String>(128);
+    let (line_tx, mut line_rx) = mpsc::channel::<Result<String, String>>(128);
     let reader_handle = std::thread::spawn(move || {
         let mut buf_reader = BufReader::new(reader);
-        let mut line = String::new();
+        let mut buf = Vec::new();
         loop {
-            line.clear();
-            match buf_reader.read_line(&mut line) {
+            buf.clear();
+            let limit = (MAX_STDIO_LINE_BYTES as u64).saturating_add(1);
+            match (&mut buf_reader).take(limit).read_until(b'\n', &mut buf) {
                 Ok(0) => break,
                 Ok(_) => {
+                    if buf.len() > MAX_STDIO_LINE_BYTES && !buf.ends_with(b"\n") {
+                        // Drain the remainder of the oversized line up to '\n' or EOF.
+                        loop {
+                            let (found, consumed) = match buf_reader.fill_buf() {
+                                Ok([]) | Err(_) => break,
+                                Ok(chunk) => match chunk.iter().position(|&b| b == b'\n') {
+                                    Some(idx) => (true, idx + 1),
+                                    None => (false, chunk.len()),
+                                },
+                            };
+                            buf_reader.consume(consumed);
+                            if found {
+                                break;
+                            }
+                        }
+                        if line_tx
+                            .blocking_send(Err(format!(
+                                "request line exceeds maximum size ({MAX_STDIO_LINE_BYTES} bytes)"
+                            )))
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    let line = match std::str::from_utf8(&buf) {
+                        Ok(s) => s,
+                        Err(err) => {
+                            let _ = line_tx.blocking_send(Err(format!("invalid UTF-8: {err}")));
+                            continue;
+                        }
+                    };
                     let trimmed = line.trim();
                     if trimmed.is_empty() {
                         continue;
                     }
-                    if line_tx.blocking_send(trimmed.to_string()).is_err() {
+                    if line_tx.blocking_send(Ok(trimmed.to_owned())).is_err() {
                         break;
                     }
                 }
@@ -81,7 +115,15 @@ where
     let active_jobs: Arc<Mutex<BTreeMap<String, JobId>>> = Arc::new(Mutex::new(BTreeMap::new()));
     let mut in_flight = Vec::new();
 
-    while let Some(raw_line) = line_rx.recv().await {
+    while let Some(line_res) = line_rx.recv().await {
+        let raw_line = match line_res {
+            Ok(line) => line,
+            Err(reason) => {
+                let resp = jsonrpc_error(Value::Null, -32600, reason);
+                send_json(&out_tx, &resp);
+                continue;
+            }
+        };
         let msg: Value = match serde_json::from_str(&raw_line) {
             Ok(v) => v,
             Err(err) => {

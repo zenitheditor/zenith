@@ -64,20 +64,27 @@ impl ScopedHost {
 #[derive(Debug, Clone, Default)]
 pub struct NativeFs {
     read_root: Option<PathBuf>,
+    cwd: Option<PathBuf>,
 }
 
 impl NativeFs {
     /// Creates an unconfined [`NativeFs`].
     #[must_use]
     pub const fn unconfined() -> Self {
-        Self { read_root: None }
+        Self {
+            read_root: None,
+            cwd: None,
+        }
     }
 
-    /// Creates a [`NativeFs`] confining reads to `root`.
+    /// Creates a [`NativeFs`] confining reads to `root` (canonicalized once at construction).
     #[must_use]
     pub fn confined(root: PathBuf) -> Self {
+        let canonical = std::fs::canonicalize(&root).unwrap_or(root);
+        let cwd = std::env::current_dir().ok();
         Self {
-            read_root: Some(root),
+            read_root: Some(canonical),
+            cwd,
         }
     }
 
@@ -87,6 +94,8 @@ impl NativeFs {
         };
         let absolute = if path.is_absolute() {
             path.to_path_buf()
+        } else if let Some(cwd) = &self.cwd {
+            cwd.join(path)
         } else {
             std::env::current_dir()
                 .map_err(|e| FsError::other(e.to_string()))?

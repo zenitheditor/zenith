@@ -220,13 +220,39 @@ pub(crate) fn require_fs_grant(
     })
 }
 
+/// Deferred source resolution so blocking file reads run on `spawn_blocking`.
+pub(crate) enum ResolvedSourceParam {
+    Ready(Option<String>, Option<PathBuf>),
+    ReadFile { path: PathBuf, dir: Option<PathBuf> },
+}
+
+impl ResolvedSourceParam {
+    pub(crate) async fn load(self) -> Result<(Option<String>, Option<PathBuf>), AxpError> {
+        match self {
+            Self::Ready(src, dir) => Ok((src, dir)),
+            Self::ReadFile { path, dir } => {
+                let text = tokio::task::spawn_blocking(move || {
+                    std::fs::read_to_string(&path)
+                        .map_err(|err| format!("failed to read `{}`: {err}", path.display()))
+                })
+                .await
+                .map_err(|e| AxpError::JobSpawn {
+                    reason: format!("worker task failed: {e}"),
+                })?
+                .map_err(|reason| AxpError::JobSpawn { reason })?;
+                Ok((Some(text), dir))
+            }
+        }
+    }
+}
+
 /// Resolves optional `source` or confined `path` parameter into source text + optional dir.
 pub(crate) fn resolve_source_param(
     params: &Value,
     confinement: &PathConfinement,
     enforce_fs_grants: bool,
     ctx: &InvocationContext,
-) -> Result<(Option<String>, Option<PathBuf>), AxpError> {
+) -> Result<ResolvedSourceParam, AxpError> {
     if let Some(source) = params.get("source").and_then(Value::as_str) {
         let project_dir = match optional_str(params, "project_dir") {
             Some(raw_dir) => {
@@ -237,17 +263,20 @@ pub(crate) fn resolve_source_param(
             }
             None => None,
         };
-        return Ok((Some(source.to_owned()), project_dir));
+        return Ok(ResolvedSourceParam::Ready(
+            Some(source.to_owned()),
+            project_dir,
+        ));
     }
     if let Some(raw_path) = optional_str(params, "path") {
         let root = resolve_read_root(confinement, ctx)?;
         let resolved = resolve_workspace_input_path(&root, raw_path)?;
         require_fs_grant(enforce_fs_grants, ctx, &resolved, false)?;
-        let text = std::fs::read_to_string(&resolved).map_err(|err| AxpError::JobSpawn {
-            reason: format!("failed to read `{}`: {err}", resolved.display()),
-        })?;
         let dir = resolved.parent().map(PathBuf::from);
-        return Ok((Some(text), dir));
+        return Ok(ResolvedSourceParam::ReadFile {
+            path: resolved,
+            dir,
+        });
     }
     let project_dir = match optional_str(params, "project_dir") {
         Some(raw_dir) => {
@@ -258,7 +287,7 @@ pub(crate) fn resolve_source_param(
         }
         None => None,
     };
-    Ok((None, project_dir))
+    Ok(ResolvedSourceParam::Ready(None, project_dir))
 }
 
 #[derive(Clone)]

@@ -1,13 +1,14 @@
 //! Lazy AXP [`StateProvider`] and URI revision tracking for [`ZenithSessionEngine`].
 
 use std::path::{Path, PathBuf};
-use std::sync::{PoisonError, RwLock, Weak};
+use std::sync::{Mutex, PoisonError, RwLock, Weak};
 
 use axp_core::StateProvider;
 use axp_proto::{StateEntry, StateSummary};
 use serde_json::{Value, json};
 use zenith_core::{
-    KdlAdapter, KdlSource, Node, ResolvedValue, Severity, TokenType, Unit, resolve_tokens, validate,
+    Document, KdlAdapter, KdlSource, Node, ResolvedValue, Severity, TokenType, Unit,
+    ValidationReport, resolve_tokens, validate,
 };
 
 use crate::engine::{
@@ -183,14 +184,62 @@ impl UriRevisions {
     }
 }
 
+struct CachedDocEval {
+    doc_rev: u64,
+    doc: Option<Document>,
+    report: Option<ValidationReport>,
+    parse_error: Option<String>,
+}
+
 /// Lazy [`StateProvider`] backed by a [`Weak`] handle to [`SessionInner`].
 pub(crate) struct ZenithStateProvider {
     inner: Weak<RwLock<SessionInner>>,
+    cached_eval: Mutex<Option<CachedDocEval>>,
 }
 
 impl ZenithStateProvider {
     pub(crate) fn new(inner: Weak<RwLock<SessionInner>>) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            cached_eval: Mutex::new(None),
+        }
+    }
+
+    fn with_cached_eval<R>(
+        &self,
+        doc_rev: u64,
+        source: &str,
+        f: impl FnOnce(Option<&Document>, Option<&ValidationReport>, Option<&str>) -> R,
+    ) -> R {
+        let mut cache = self
+            .cached_eval
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let stale = cache.as_ref().is_none_or(|c| c.doc_rev != doc_rev);
+        if stale {
+            let entry = match KdlAdapter.parse(source.as_bytes()) {
+                Ok(doc) => {
+                    let report = validate(&doc);
+                    CachedDocEval {
+                        doc_rev,
+                        doc: Some(doc),
+                        report: Some(report),
+                        parse_error: None,
+                    }
+                }
+                Err(err) => CachedDocEval {
+                    doc_rev,
+                    doc: None,
+                    report: None,
+                    parse_error: Some(err.message),
+                },
+            };
+            *cache = Some(entry);
+        }
+        match cache.as_ref() {
+            Some(c) => f(c.doc.as_ref(), c.report.as_ref(), c.parse_error.as_deref()),
+            None => f(None, None, None),
+        }
     }
 }
 
@@ -221,8 +270,29 @@ impl StateProvider for ZenithStateProvider {
                         guard.editor_sessions.len(),
                     )
                 };
-                let (parsed, page_count, token_count, error_count, warning_count) =
-                    summarize_source(&source);
+                let (parsed, page_count, token_count, error_count, warning_count) = self
+                    .with_cached_eval(doc_rev, &source, |doc, report, _| {
+                        let (Some(doc), Some(report)) = (doc, report) else {
+                            return (false, 0, 0, 1, 0);
+                        };
+                        let errors = report
+                            .diagnostics
+                            .iter()
+                            .filter(|d| d.severity == Severity::Error)
+                            .count();
+                        let warnings = report
+                            .diagnostics
+                            .iter()
+                            .filter(|d| d.severity == Severity::Warning)
+                            .count();
+                        (
+                            true,
+                            doc.body.pages.len(),
+                            doc.tokens.tokens.len(),
+                            errors,
+                            warnings,
+                        )
+                    });
                 let val = json!({
                     "revision": doc_rev,
                     "revision_tag": format!("rev-{doc_rev}"),
@@ -255,7 +325,9 @@ impl StateProvider for ZenithStateProvider {
                         guard.source.clone(),
                     )
                 };
-                let val = build_diagnostics_json(doc_rev, &source);
+                let val = self.with_cached_eval(doc_rev, &source, |doc, report, parse_err| {
+                    build_diagnostics_json(doc_rev, doc, report, parse_err)
+                });
                 (JSON_CONTENT_TYPE, rev, val)
             }
             STATE_URI_DOCUMENT_OUTLINE => {
@@ -267,7 +339,9 @@ impl StateProvider for ZenithStateProvider {
                         guard.source.clone(),
                     )
                 };
-                let val = build_outline_json(doc_rev, &source);
+                let val = self.with_cached_eval(doc_rev, &source, |doc, _, _| {
+                    build_outline_json(doc_rev, doc)
+                });
                 (JSON_CONTENT_TYPE, rev, val)
             }
             STATE_URI_DOCUMENT_TOKENS => {
@@ -279,7 +353,9 @@ impl StateProvider for ZenithStateProvider {
                         guard.source.clone(),
                     )
                 };
-                let val = build_tokens_json(doc_rev, &source);
+                let val = self.with_cached_eval(doc_rev, &source, |doc, _, _| {
+                    build_tokens_json(doc_rev, doc)
+                });
                 (JSON_CONTENT_TYPE, rev, val)
             }
             STATE_URI_DOCUMENT_HISTORY => {
@@ -349,7 +425,27 @@ impl StateProvider for ZenithStateProvider {
                     (guard.uri_revs.workspace_files, guard.workspace_root.clone())
                 };
                 let val = match root {
-                    Some(root_dir) => scan_workspace_zen_files(&root_dir),
+                    Some(root_dir) => match tokio::runtime::Handle::try_current() {
+                        Ok(handle)
+                            if handle.runtime_flavor()
+                                == tokio::runtime::RuntimeFlavor::MultiThread =>
+                        {
+                            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                            handle.spawn_blocking(move || {
+                                let _ = tx.send(scan_workspace_zen_files(&root_dir));
+                            });
+                            rx.recv().unwrap_or_else(|_| {
+                                json!({
+                                    "root": null,
+                                    "count": 0,
+                                    "truncated": false,
+                                    "max_entries": MAX_WORKSPACE_FILES,
+                                    "files": [],
+                                })
+                            })
+                        }
+                        _ => scan_workspace_zen_files(&root_dir),
+                    },
                     None => json!({
                         "root": null,
                         "count": 0,
@@ -497,63 +593,47 @@ pub(crate) fn node_kind_str(node: &Node) -> &'static str {
     }
 }
 
-fn summarize_source(source: &str) -> (bool, usize, usize, usize, usize) {
-    let Ok(doc) = KdlAdapter.parse(source.as_bytes()) else {
-        return (false, 0, 0, 1, 0);
-    };
-    let report = validate(&doc);
-    let errors = report
-        .diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Error)
-        .count();
-    let warnings = report
-        .diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Warning)
-        .count();
-    let token_count = doc.tokens.tokens.len();
-    (true, doc.body.pages.len(), token_count, errors, warnings)
-}
-
-fn build_diagnostics_json(doc_rev: u64, source: &str) -> Value {
-    match KdlAdapter.parse(source.as_bytes()) {
-        Ok(doc) => {
-            let report = validate(&doc);
-            let diags: Vec<Value> = report
-                .diagnostics
-                .iter()
-                .map(|d| {
-                    json!({
-                        "code": d.code,
-                        "severity": severity_str(d.severity),
-                        "message": d.message,
-                        "subject_id": d.subject_id,
-                    })
+fn build_diagnostics_json(
+    doc_rev: u64,
+    doc: Option<&Document>,
+    report: Option<&ValidationReport>,
+    parse_error: Option<&str>,
+) -> Value {
+    if let (Some(_doc), Some(report)) = (doc, report) {
+        let diags: Vec<Value> = report
+            .diagnostics
+            .iter()
+            .map(|d| {
+                json!({
+                    "code": d.code,
+                    "severity": severity_str(d.severity),
+                    "message": d.message,
+                    "subject_id": d.subject_id,
                 })
-                .collect();
-            let valid = !report
-                .diagnostics
-                .iter()
-                .any(|d| d.severity == Severity::Error);
-            json!({
-                "revision": doc_rev,
-                "parsed": true,
-                "valid": valid,
-                "diagnostics": diags,
             })
-        }
-        Err(err) => json!({
+            .collect();
+        let valid = !report
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error);
+        json!({
+            "revision": doc_rev,
+            "parsed": true,
+            "valid": valid,
+            "diagnostics": diags,
+        })
+    } else {
+        json!({
             "revision": doc_rev,
             "parsed": false,
             "valid": false,
             "diagnostics": [{
                 "code": "parse.error",
                 "severity": "error",
-                "message": err.message,
+                "message": parse_error.unwrap_or("parse failed"),
                 "subject_id": null,
             }],
-        }),
+        })
     }
 }
 
@@ -570,8 +650,8 @@ fn node_outline_json(node: &Node) -> Value {
     })
 }
 
-fn build_outline_json(doc_rev: u64, source: &str) -> Value {
-    let Ok(doc) = KdlAdapter.parse(source.as_bytes()) else {
+fn build_outline_json(doc_rev: u64, doc: Option<&Document>) -> Value {
+    let Some(doc) = doc else {
         return json!({
             "revision": doc_rev,
             "parsed": false,
@@ -603,8 +683,8 @@ fn build_outline_json(doc_rev: u64, source: &str) -> Value {
     })
 }
 
-fn build_tokens_json(doc_rev: u64, source: &str) -> Value {
-    let Ok(doc) = KdlAdapter.parse(source.as_bytes()) else {
+fn build_tokens_json(doc_rev: u64, doc: Option<&Document>) -> Value {
+    let Some(doc) = doc else {
         return json!({
             "revision": doc_rev,
             "parsed": false,

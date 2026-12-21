@@ -49,6 +49,7 @@ pub(crate) fn register(
             } else {
                 None
             };
+            let cancel_token = ctx.cancel_token.clone();
             let emitter = ctx.emitter.clone();
 
             // Resolve input paths & fs.read / fs.write grants synchronously before async block.
@@ -76,17 +77,13 @@ pub(crate) fn register(
                     .map_err(|reason| AxpError::InvalidParams { reason })?;
 
                 let read_root = read_root_res?;
-                let (doc_src, inferred_dir) = match (doc_source, doc_path) {
-                    (Some(src), _) => (src, None),
+                let (doc_inline, doc_file, inferred_dir) = match (doc_source, doc_path) {
+                    (Some(src), _) => (Some(src), None, None),
                     (None, Some(raw)) => {
                         let resolved = resolve_workspace_input_path(&read_root, &raw)?;
                         require_fs_grant(st.enforce_fs_grants, &ctx, &resolved, false)?;
-                        let text = std::fs::read_to_string(&resolved).map_err(|err| {
-                            AxpError::JobSpawn {
-                                reason: format!("failed to read `{}`: {err}", resolved.display()),
-                            }
-                        })?;
-                        (text, resolved.parent().map(PathBuf::from))
+                        let dir = resolved.parent().map(PathBuf::from);
+                        (None, Some(resolved), dir)
                     }
                     (None, None) => {
                         return Err(AxpError::InvalidParams {
@@ -95,14 +92,12 @@ pub(crate) fn register(
                     }
                 };
 
-                let csv_src = match (data_csv, data_path) {
-                    (Some(csv), _) => csv,
+                let (csv_inline, csv_file) = match (data_csv, data_path) {
+                    (Some(csv), _) => (Some(csv), None),
                     (None, Some(raw)) => {
                         let resolved = resolve_workspace_input_path(&read_root, &raw)?;
                         require_fs_grant(st.enforce_fs_grants, &ctx, &resolved, false)?;
-                        std::fs::read_to_string(&resolved).map_err(|err| AxpError::JobSpawn {
-                            reason: format!("failed to read `{}`: {err}", resolved.display()),
-                        })?
+                        (None, Some(resolved))
                     }
                     (None, None) => {
                         return Err(AxpError::InvalidParams {
@@ -131,8 +126,10 @@ pub(crate) fn register(
                 };
 
                 Ok((
-                    doc_src,
-                    csv_src,
+                    doc_inline,
+                    doc_file,
+                    csv_inline,
+                    csv_file,
                     project_dir,
                     out_dir,
                     options,
@@ -142,143 +139,231 @@ pub(crate) fn register(
             })();
 
             Box::pin(async move {
-                let (doc_src, csv_src, project_dir, out_dir, options, combine, read_root) =
-                    inputs_res?;
-
-                let scoped_host = ScopedHost::confined(read_root);
-                let host = scoped_host.as_host();
-
-                let mut artifacts: Vec<Value> = Vec::new();
-                let mut written_paths: Vec<String> = Vec::new();
-
-                if let Some(dir) = &out_dir {
-                    std::fs::create_dir_all(dir).map_err(|err| AxpError::JobSpawn {
-                        reason: format!(
-                            "failed to create output directory `{}`: {err}",
-                            dir.display()
-                        ),
-                    })?;
+                if cancel_token.is_cancelled() {
+                    return Err(AxpError::JobCancelled);
                 }
+                let (
+                    doc_inline,
+                    doc_file,
+                    csv_inline,
+                    csv_file,
+                    project_dir,
+                    out_dir,
+                    options,
+                    combine,
+                    read_root,
+                ) = inputs_res?;
 
-                let mut sink = |out: RowOutput| -> Result<(), String> {
-                    if let Some(dir) = &out_dir {
-                        let path = dir.join(&out.filename);
-                        std::fs::write(&path, &out.bytes).map_err(|err| {
-                            format!("failed to write `{}`: {err}", path.display())
-                        })?;
-                        written_paths.push(path.display().to_string());
-                        Ok(())
-                    } else {
-                        let emitter = emitter.as_ref().ok_or_else(|| {
-                            "merge without out_dir requires an active job emitter to store artifacts"
-                                .to_owned()
-                        })?;
-                        let meta = emitter
-                            .emit_artifact(options.format.media_type(), Bytes::from(out.bytes))
-                            .map_err(|err| err.to_string())?;
-                        artifacts.push(json!({
-                            "row": out.row,
-                            "key": out.key,
-                            "filename": out.filename,
-                            "artifact_id": meta.id,
-                            "media_type": meta.media_type,
-                            "byte_len": meta.byte_len,
-                        }));
-                        Ok(())
+                let payload = tokio::task::spawn_blocking(move || -> Result<Value, AxpError> {
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
                     }
-                };
+                    let doc_src = match (doc_inline, doc_file) {
+                        (Some(src), _) => src,
+                        (None, Some(path)) => std::fs::read_to_string(&path).map_err(|err| {
+                            AxpError::JobSpawn {
+                                reason: format!("failed to read `{}`: {err}", path.display()),
+                            }
+                        })?,
+                        (None, None) => {
+                            return Err(AxpError::InvalidParams {
+                                reason: "provide either doc_source or doc_path".to_owned(),
+                            });
+                        }
+                    };
+                    let csv_src = match (csv_inline, csv_file) {
+                        (Some(csv), _) => csv,
+                        (None, Some(path)) => std::fs::read_to_string(&path).map_err(|err| {
+                            AxpError::JobSpawn {
+                                reason: format!("failed to read `{}`: {err}", path.display()),
+                            }
+                        })?,
+                        (None, None) => {
+                            return Err(AxpError::InvalidParams {
+                                reason: "provide either data_csv or data_path".to_owned(),
+                            });
+                        }
+                    };
 
-                let report = run_merge_with_combine(
-                    host,
-                    MergeInput {
-                        doc_src: &doc_src,
-                        csv_src: &csv_src,
-                        project_dir: project_dir.as_deref(),
-                        name_by: name_by.as_deref(),
-                        options,
-                        combine,
-                    },
-                    &mut sink,
-                )
-                .map_err(|err| AxpError::InvalidParams {
-                    reason: err.message,
-                })?;
+                    if let Some(em) = &emitter {
+                        em.emit_progress(5.0, "starting mail-merge", None);
+                    }
 
-                let combined_json = match report.combined {
-                    Some(Ok(c)) => {
+                    let scoped_host = ScopedHost::confined(read_root);
+                    let host = scoped_host.as_host();
+
+                    let mut artifacts: Vec<Value> = Vec::new();
+                    let mut written_paths: Vec<String> = Vec::new();
+                    let mut processed_rows: usize = 0;
+
+                    if let Some(dir) = &out_dir {
+                        std::fs::create_dir_all(dir).map_err(|err| AxpError::JobSpawn {
+                            reason: format!(
+                                "failed to create output directory `{}`: {err}",
+                                dir.display()
+                            ),
+                        })?;
+                    }
+
+                    let mut sink = |out: RowOutput| -> Result<(), String> {
+                        if cancel_token.is_cancelled() {
+                            return Err("operation cancelled".to_owned());
+                        }
+                        processed_rows = processed_rows.saturating_add(1);
+                        if let Some(em) = &emitter {
+                            em.emit_progress(
+                                10.0,
+                                format!("merging row {processed_rows}"),
+                                Some(json!({ "row": out.row, "key": out.key })),
+                            );
+                        }
                         if let Some(dir) = &out_dir {
-                            let path = dir.join("combined.pdf");
-                            std::fs::write(&path, &c.bytes).map_err(|err| AxpError::JobSpawn {
-                                reason: format!("failed to write `{}`: {err}", path.display()),
+                            let path = dir.join(&out.filename);
+                            std::fs::write(&path, &out.bytes).map_err(|err| {
+                                format!("failed to write `{}`: {err}", path.display())
                             })?;
-                            json!({
-                                "status": "ok",
-                                "path": path.display().to_string(),
-                                "pages": c.pages,
-                                "rows": c.rows,
-                                "excluded_rows": c.excluded,
-                            })
+                            written_paths.push(path.display().to_string());
+                            Ok(())
                         } else {
-                            let emitter = emitter.as_ref().ok_or_else(|| AxpError::JobSpawn {
-                                reason: "merge combine requires an active job emitter".to_owned(),
+                            let emitter = emitter.as_ref().ok_or_else(|| {
+                                "merge without out_dir requires an active job emitter to store artifacts"
+                                    .to_owned()
                             })?;
-                            let meta =
-                                emitter.emit_artifact("application/pdf", Bytes::from(c.bytes))?;
-                            json!({
-                                "status": "ok",
+                            let meta = emitter
+                                .emit_artifact(options.format.media_type(), Bytes::from(out.bytes))
+                                .map_err(|err| err.to_string())?;
+                            artifacts.push(json!({
+                                "row": out.row,
+                                "key": out.key,
+                                "filename": out.filename,
                                 "artifact_id": meta.id,
                                 "media_type": meta.media_type,
                                 "byte_len": meta.byte_len,
-                                "pages": c.pages,
-                                "rows": c.rows,
-                                "excluded_rows": c.excluded,
+                            }));
+                            Ok(())
+                        }
+                    };
+
+                    let report = run_merge_with_combine(
+                        host,
+                        MergeInput {
+                            doc_src: &doc_src,
+                            csv_src: &csv_src,
+                            project_dir: project_dir.as_deref(),
+                            name_by: name_by.as_deref(),
+                            options,
+                            combine,
+                        },
+                        &mut sink,
+                    )
+                    .map_err(|err| {
+                        if cancel_token.is_cancelled() {
+                            AxpError::JobCancelled
+                        } else {
+                            AxpError::InvalidParams {
+                                reason: err.message,
+                            }
+                        }
+                    })?;
+
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
+                    }
+
+                    let combined_json = match report.combined {
+                        Some(Ok(c)) => {
+                            if let Some(dir) = &out_dir {
+                                let path = dir.join("combined.pdf");
+                                std::fs::write(&path, &c.bytes).map_err(|err| {
+                                    AxpError::JobSpawn {
+                                        reason: format!(
+                                            "failed to write `{}`: {err}",
+                                            path.display()
+                                        ),
+                                    }
+                                })?;
+                                json!({
+                                    "status": "ok",
+                                    "path": path.display().to_string(),
+                                    "pages": c.pages,
+                                    "rows": c.rows,
+                                    "excluded_rows": c.excluded,
+                                })
+                            } else {
+                                let emitter = emitter.as_ref().ok_or_else(|| {
+                                    AxpError::JobSpawn {
+                                        reason: "merge combine requires an active job emitter"
+                                            .to_owned(),
+                                    }
+                                })?;
+                                let meta = emitter
+                                    .emit_artifact("application/pdf", Bytes::from(c.bytes))?;
+                                json!({
+                                    "status": "ok",
+                                    "artifact_id": meta.id,
+                                    "media_type": meta.media_type,
+                                    "byte_len": meta.byte_len,
+                                    "pages": c.pages,
+                                    "rows": c.rows,
+                                    "excluded_rows": c.excluded,
+                                })
+                            }
+                        }
+                        Some(Err(reason)) => json!({
+                            "status": "failed",
+                            "error": reason,
+                        }),
+                        None => Value::Null,
+                    };
+
+                    if let Some(em) = &emitter {
+                        em.emit_progress(100.0, "mail-merge complete", None);
+                    }
+
+                    let written = report.rows.iter().filter(|r| r.failure.is_none()).count();
+                    let failed = report.rows.iter().filter(|r| r.failure.is_some()).count();
+                    let rows_json: Vec<Value> = report
+                        .rows
+                        .iter()
+                        .map(|r| {
+                            json!({
+                                "row": r.row,
+                                "key": r.key,
+                                "status": if r.failure.is_none() { "ok" } else { "failed" },
+                                "outputs": r.outputs,
+                                "error": r.failure,
                             })
+                        })
+                        .collect();
+
+                    let mut payload = json!({
+                        "schema": "zenith-merge-v1",
+                        "format": options.format.extension(),
+                        "total_rows": report.rows.len(),
+                        "written": written,
+                        "failed": failed,
+                        "rows": rows_json,
+                    });
+                    if let Some(obj) = payload.as_object_mut() {
+                        if out_dir.is_some() {
+                            obj.insert(
+                                "outputs".to_owned(),
+                                Value::Array(written_paths.into_iter().map(Value::String).collect()),
+                            );
+                        } else {
+                            obj.insert("artifacts".to_owned(), Value::Array(artifacts));
+                        }
+                        if !combined_json.is_null() {
+                            obj.insert("combined".to_owned(), combined_json);
                         }
                     }
-                    Some(Err(reason)) => json!({
-                        "status": "failed",
-                        "error": reason,
-                    }),
-                    None => Value::Null,
-                };
+                    Ok(payload)
+                })
+                .await
+                .map_err(|e| AxpError::JobSpawn {
+                    reason: format!("worker task failed: {e}"),
+                })??;
 
-                let written = report.rows.iter().filter(|r| r.failure.is_none()).count();
-                let failed = report.rows.iter().filter(|r| r.failure.is_some()).count();
-                let rows_json: Vec<Value> = report
-                    .rows
-                    .iter()
-                    .map(|r| {
-                        json!({
-                            "row": r.row,
-                            "key": r.key,
-                            "status": if r.failure.is_none() { "ok" } else { "failed" },
-                            "outputs": r.outputs,
-                            "error": r.failure,
-                        })
-                    })
-                    .collect();
-
-                let mut payload = json!({
-                    "schema": "zenith-merge-v1",
-                    "format": options.format.extension(),
-                    "total_rows": report.rows.len(),
-                    "written": written,
-                    "failed": failed,
-                    "rows": rows_json,
-                });
-                if let Some(obj) = payload.as_object_mut() {
-                    if out_dir.is_some() {
-                        obj.insert(
-                            "outputs".to_owned(),
-                            Value::Array(written_paths.into_iter().map(Value::String).collect()),
-                        );
-                    } else {
-                        obj.insert("artifacts".to_owned(), Value::Array(artifacts));
-                    }
-                    if !combined_json.is_null() {
-                        obj.insert("combined".to_owned(), combined_json);
-                    }
-                }
                 InProcessOutput::json(&payload)
             })
         }

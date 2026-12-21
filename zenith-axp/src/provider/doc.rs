@@ -6,7 +6,7 @@ use axp_core::{InProcessOutput, InProcessProviderBuilder};
 use serde_json::{Value, json};
 use zenith_core::color::{parse_rgb, rgb_to_hex};
 use zenith_core::theme::{PaletteSpec, Scheme, synth_palette};
-use zenith_core::{default_provider, filter_wanted_families, scan_font_dirs};
+use zenith_core::{default_provider, scan_font_dirs};
 
 use crate::engine::{
     STATE_URI_DOCUMENT_DIAGNOSTICS, STATE_URI_DOCUMENT_HISTORY, STATE_URI_DOCUMENT_OUTLINE,
@@ -95,8 +95,6 @@ pub(crate) fn register(
                     let bundled: Vec<String> = bundled_set.iter().cloned().collect();
                     let local: Vec<String> = if include_local {
                         let entries = scan_font_dirs(&os_font_dirs(), font_index_path().as_deref());
-                        let empty_wanted = BTreeSet::new();
-                        let _ = filter_wanted_families(Vec::new(), &empty_wanted);
                         let mut fams = BTreeSet::new();
                         for entry in entries {
                             if !bundled_set
@@ -138,7 +136,7 @@ pub(crate) fn register(
                 let resolved =
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
                 Box::pin(async move {
-                    let (src, dir) = resolved?;
+                    let (src, dir) = resolved?.load().await?;
                     let out = st
                         .engine
                         .validate_doc(src, dir)
@@ -167,7 +165,7 @@ pub(crate) fn register(
                 let resolved =
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
                 Box::pin(async move {
-                    let (src, _dir) = resolved?;
+                    let (src, _dir) = resolved?.load().await?;
                     let out = st
                         .engine
                         .inspect_doc(src, node_id)
@@ -196,7 +194,7 @@ pub(crate) fn register(
                 let resolved =
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
                 Box::pin(async move {
-                    let (src, _dir) = resolved?;
+                    let (src, _dir) = resolved?.load().await?;
                     let out = st
                         .engine
                         .tokens_doc(src, type_filter)
@@ -226,7 +224,7 @@ pub(crate) fn register(
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
                 Box::pin(async move {
                     let apply = apply?.unwrap_or(false);
-                    let (src, _dir) = resolved?;
+                    let (src, _dir) = resolved?.load().await?;
                     let out = st
                         .engine
                         .format_doc(src, apply)
@@ -256,7 +254,7 @@ pub(crate) fn register(
                     resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
                 Box::pin(async move {
                     let apply = apply?.unwrap_or(false);
-                    let (src, dir) = resolved?;
+                    let (src, dir) = resolved?.load().await?;
                     let out = st
                         .engine
                         .fix_doc(src, dir, apply)
