@@ -11,6 +11,7 @@ use clap::Parser;
 use crate::cli::{Cli, Command};
 
 mod asset;
+mod axp;
 mod batch;
 mod document;
 mod edit;
@@ -60,5 +61,6 @@ pub fn run() -> ExitCode {
         Command::Fonts(args) => tools::dispatch_fonts(args),
         Command::Schema(args) => tools::dispatch_schema(args),
         Command::Workspace(args) => workspace::dispatch_workspace(args),
+        Command::Axp(args) => axp::dispatch_axp(args),
     }
 }

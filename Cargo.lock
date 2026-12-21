@@ -3820,6 +3820,7 @@ dependencies = [
 name = "zenith-tool"
 version = "0.4.0"
 dependencies = [
+ "axp-transport",
  "clap",
  "csv",
  "ctrlc",
@@ -3832,7 +3833,9 @@ dependencies = [
  "sha2",
  "tempfile",
  "tiny-skia",
+ "tokio",
  "vidr",
+ "zenith-axp",
  "zenith-core",
  "zenith-editor",
  "zenith-fonts-fallback",

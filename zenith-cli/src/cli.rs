@@ -8,6 +8,7 @@
 //!
 //! Submodules:
 //! - `asset` — `AssetArgs`, `AssetSub`, `AssetImportArgs`, `AssetZpxBakeArgs`.
+//! - `axp` — `AxpArgs`.
 //! - `edit` — `EditArgs`.
 //! - `fix` — `FixArgs`.
 //! - `library` — `LibraryArgs`, `LibrarySub`, and library item arg types.
@@ -17,6 +18,7 @@
 //! - `workspace` — `WorkspaceArgs`, `WorkspaceSub`, scratch, candidate, and promote arg types.
 
 mod asset;
+mod axp;
 mod batch;
 mod edit;
 mod fix;
@@ -31,6 +33,7 @@ mod tx;
 mod workspace;
 
 pub use asset::{AssetArgs, AssetImportArgs, AssetSub, AssetZpxBakeArgs};
+pub use axp::AxpArgs;
 pub use batch::{MergeArgs, VariantArgs};
 pub use edit::EditArgs;
 pub use fix::FixArgs;
@@ -333,6 +336,9 @@ zenith fonts features ./MyFont.ttf")]
     /// inspect candidates; use `zenith workspace candidate` to transition their
     /// lifecycle status (draft → selected | rejected).
     Workspace(WorkspaceArgs),
+
+    /// Run the headless AXP host server over loopback HTTP or Unix socket.
+    Axp(AxpArgs),
 }
 
 /// Arguments for `zenith mcp`.
