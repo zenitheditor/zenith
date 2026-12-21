@@ -557,17 +557,29 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       const seq = ++this._seq; if (this._abort) this._abort.abort(); this._abort = new AbortController();
       const headers = { "content-type": "application/json", accept: "application/json" };
       const csrf = document.querySelector('meta[name="csrf-token"]'); if (csrf && csrf.content) headers["X-CSRF-Token"] = csrf.content;
+      const showErr = (msg) => {
+        if (this._errBanner) { this._errBanner.textContent = msg; this._errBanner.removeAttribute("hidden"); }
+        this.dispatchEvent(new CustomEvent("zenith-preview", { bubbles: true, detail: { ok: false, error: msg } }));
+      };
       try {
         const res = await fetch(this._cfg.endpoint, { method: "POST", credentials: "same-origin", headers, body: JSON.stringify({ zenith_source: this._source, sample_email: this._hostSample ? this._hostSample.value : "" }), signal: this._abort.signal });
         if (seq !== this._seq) return;
+        if (!res.ok) { showErr(`Preview failed (HTTP ${res.status})`); return; }
         const data = await res.json(); if (seq !== this._seq) return;
         if (data && data.ok) {
           this._lastHtml = data.html || ""; this._lastHtmlBytes = Number(data.html_bytes) || this._lastHtml.length;
           this._renderPreview(this._lastHtml); this._textEl.textContent = data.text || ""; if (this._hostText) this._hostText.textContent = data.text || "";
+          if (!this._syntaxError && this._errBanner) { this._errBanner.textContent = ""; this._errBanner.setAttribute("hidden", ""); }
+          this._lint();
+          this.dispatchEvent(new CustomEvent("zenith-preview", { bubbles: true, detail: { ok: true, htmlBytes: this._lastHtmlBytes, warnings: (data && data.warnings) || [] } }));
+        } else {
+          this._lint();
+          showErr(`Preview error: ${(data && data.error) || "invalid response"}`);
         }
-        this._lint();
-        this.dispatchEvent(new CustomEvent("zenith-preview", { bubbles: true, detail: { ok: Boolean(data && data.ok), htmlBytes: this._lastHtmlBytes, warnings: (data && data.warnings) || [] } }));
-      } catch (err) { if (err && err.name === "AbortError") return; }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        showErr(`Preview request failed: ${(err && err.message) || String(err)}`);
+      }
     }
   }
   if (!customElements.get("zenith-editor")) customElements.define("zenith-editor", ZenithEditorElement);
