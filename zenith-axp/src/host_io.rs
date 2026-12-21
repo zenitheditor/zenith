@@ -42,11 +42,12 @@ impl ScopedHost {
     /// Creates a native host bundle whose project reads are confined to `root`.
     #[must_use]
     pub fn confined(root: PathBuf) -> Self {
+        let raw_root = lexical_root(&root);
         let canonical = canonicalize_root(root);
         Self {
-            fs: NativeFs::from_canonical(canonical.clone()),
+            fs: NativeFs::from_roots(canonical.clone(), raw_root.clone()),
             config: NativeConfig {
-                fs: NativeFs::from_canonical(canonical),
+                fs: NativeFs::from_roots(canonical, raw_root),
             },
         }
     }
@@ -66,6 +67,7 @@ impl ScopedHost {
 #[derive(Debug, Clone, Default)]
 pub struct NativeFs {
     read_root: Option<PathBuf>,
+    raw_root: Option<PathBuf>,
     cwd: Option<PathBuf>,
 }
 
@@ -75,6 +77,7 @@ impl NativeFs {
     pub const fn unconfined() -> Self {
         Self {
             read_root: None,
+            raw_root: None,
             cwd: None,
         }
     }
@@ -82,13 +85,15 @@ impl NativeFs {
     /// Creates a [`NativeFs`] confining reads to `root` (canonicalized once at construction).
     #[must_use]
     pub fn confined(root: PathBuf) -> Self {
-        Self::from_canonical(canonicalize_root(root))
+        let raw_root = lexical_root(&root);
+        Self::from_roots(canonicalize_root(root), raw_root)
     }
 
-    fn from_canonical(canonical: PathBuf) -> Self {
+    fn from_roots(canonical: PathBuf, raw_root: PathBuf) -> Self {
         let cwd = std::env::current_dir().ok();
         Self {
             read_root: Some(canonical),
+            raw_root: Some(raw_root),
             cwd,
         }
     }
@@ -108,7 +113,12 @@ impl NativeFs {
         };
         let lexical = zenith_pipeline::path::normalize_lexically(&absolute);
         let canonical = std::fs::canonicalize(&lexical).map_err(fs_error)?;
-        if lexical.starts_with(root) && canonical.starts_with(root) {
+        let lexical_ok = lexical.starts_with(root)
+            || self
+                .raw_root
+                .as_ref()
+                .is_some_and(|raw| lexical.starts_with(raw));
+        if lexical_ok && canonical.starts_with(root) {
             Ok(Cow::Owned(canonical))
         } else {
             Err(FsError::other(format!(
@@ -161,18 +171,20 @@ impl SourceFs for UserFs {
     }
 }
 
+fn lexical_root(root: &Path) -> PathBuf {
+    let abs = if root.is_absolute() {
+        root.to_path_buf()
+    } else {
+        std::env::current_dir().map_or_else(|_| root.to_path_buf(), |cwd| cwd.join(root))
+    };
+    zenith_pipeline::path::normalize_lexically(&abs)
+}
+
 /// Canonicalizes `root`, falling back to lexical normalization against the
 /// current working directory when the path does not exist on disk.
 #[must_use]
 pub fn canonicalize_root(root: PathBuf) -> PathBuf {
-    std::fs::canonicalize(&root).unwrap_or_else(|_| {
-        let abs = if root.is_absolute() {
-            root
-        } else {
-            std::env::current_dir().map_or_else(|_| root.clone(), |cwd| cwd.join(&root))
-        };
-        zenith_pipeline::path::normalize_lexically(&abs)
-    })
+    std::fs::canonicalize(&root).unwrap_or_else(|_| lexical_root(&root))
 }
 
 fn fs_error(e: std::io::Error) -> FsError {
