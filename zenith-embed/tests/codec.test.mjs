@@ -6,7 +6,7 @@ const core = globalThis.__ZenithEmbedCore;
 const api = globalThis.ZenithEmbed;
 
 function wrapCard(body) {
-  return `zenith version=1 {\n  project name="T" mode="email"\n  tokens {\n    token id="color.accent" value="#2563eb"\n    token id="color.border" value="#e2e8f0"\n  }\n  styles {}\n  document id="d" {\n    page id="p" w=(px)600 h=(px)640 {\n      frame id="card" {\n${body}\n      }\n    }\n  }\n}\n`;
+  return `zenith version=1 {\n  project id="proj_1" name="T" mode="email"\n  tokens format="zenith-token-v1" {\n    token id="color.accent" type="color" value="#2563eb"\n    token id="color.border" type="color" value="#e2e8f0"\n  }\n  styles {}\n  document id="d" {\n    page id="p" w=(px)600 h=(px)640 {\n      frame id="card" {\n${body}\n      }\n    }\n  }\n}\n`;
 }
 
 test("KDL lexer handles braces in strings, escapes, raw strings, multiline, comments, and slashdash", () => {
@@ -123,4 +123,35 @@ test("registerBlock and registerPreset validate plugins safely", () => {
   assert.equal(api.registerPreset({ id: "" }), false);
   assert.equal(api.registerPreset({ id: "p1", label: "P1", source: wrapCard("") }), true);
   assert.ok(api.getPresets().some((p) => p.id === "p1"));
+});
+
+test("classifyNode handles order-independent image attrs and falls back to raw on extra attrs", () => {
+  const img = '        image id="img_1" name="Banner" asset="https://cdn.example.com/b.png"';
+  const extra = '        text id="p_1" font-size=(token)"type.body" fill=(token)"color.muted" { span "Click" link="https://example.com" }';
+  const extraProp = '        image id="img_2" asset="https://cdn.example.com/a.png" width=(px)100';
+  const parsed = core.parseZenBlocks(wrapCard(`${img}\n${extra}\n${extraProp}`));
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.blocks[0], { type: "image", asset: "https://cdn.example.com/b.png", name: "Banner" });
+  assert.equal(parsed.blocks[1].type, "raw");
+  assert.equal(parsed.blocks[1].source, extra);
+  assert.equal(parsed.blocks[2].type, "raw");
+  assert.equal(parsed.blocks[2].source, extraProp);
+});
+
+test("defaultEnvelope allowlists and escapes mode and emits typed tokens", () => {
+  const injected = core.emitZen([], { mode: 'email" bad=1' });
+  assert.ok(injected.includes('project id="proj_1" name="Document" mode="email"'));
+  assert.ok(injected.includes('tokens format="zenith-token-v1"'));
+  assert.ok(injected.includes('type="color"'));
+  assert.ok(injected.includes('token id="type.h1" type="dimension" value=(px)24'));
+});
+
+test("checkUrl rejects empty payloads and C1 controls; unescapeKdl decodes unicode/b/f/slash", () => {
+  for (const bad of ["https://", "cid:", "mailto:", "https://example.com/\x80x", "https://example.com/\x9f"]) {
+    assert.equal(core.isValidLinkUrl(bad), false, `should reject ${JSON.stringify(bad)}`);
+    assert.equal(core.safeLinkUrl(bad), "");
+  }
+  assert.equal(core.isValidImageUrl("https://"), false);
+  assert.equal(core.isValidImageUrl("cid:"), false);
+  assert.equal(core.unescapeKdl("a\\u{41}\\u{1F600}\\b\\f\\/b"), "aA\u{1F600}\b\f/b");
 });

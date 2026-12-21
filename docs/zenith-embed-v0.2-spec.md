@@ -12,7 +12,7 @@ Ship a **zero-dependency, CSP-safe, configurable `<zenith-editor>` Web Component
 
 | Constraint | Hard Budget / Rule |
 | --- | --- |
-| **Bundle size** | `<= 55 KB` uncompressed (`zenith-embed.js` + `zenith-embed.css`, currently 25.1 KB), `<= 16 KB` brotli/gzip. Zero npm runtime dependencies. |
+| **Bundle size** | `<= 55 KB` uncompressed (`zenith-embed.js` + `zenith-embed.css`, currently 54.8 KB), `<= 16 KB` brotli/gzip. Zero npm runtime dependencies. |
 | **Security / CSP** | `zenith-embed.js` uses zero `eval`, zero `new Function`, zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`, and zero external CDN fetches (compatible with strict `script-src 'self'`). Preview renders exclusively inside `<iframe sandbox="">` with `srcdoc`. |
 | **Progressive enhancement** | Always syncs bidirectionally with the host `<textarea>` (`target-textarea` CSS selector) so native HTML `<form>` submission works even if JS is disabled. |
 | **Lossless KDL round-trip** | Every unrecognized KDL node, comment, token, or nested container inside `frame id="card"` MUST survive `Code → Visual → Code` byte-for-byte via preserved `[start, end)` source spans as opaque `raw` blocks — NEVER silently dropped. |
