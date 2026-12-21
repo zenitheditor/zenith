@@ -329,7 +329,9 @@ mod tests {
         let path = dir.path().join("d.zen");
         std::fs::write(&path, DOC).expect("write");
         let target = Target::resolve(&path, None).expect("target");
-        (dir, DocState::open(target).expect("open").0)
+        let mut state = DocState::read(target).expect("read");
+        state.load().expect("load");
+        (dir, state)
     }
 
     #[test]

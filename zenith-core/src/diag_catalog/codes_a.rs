@@ -100,7 +100,7 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "asset.read_failed",
         Severity::Error,
         "A declared asset file cannot be read: a locked render cannot read it, or the host \
-         refuses the path (a file outside the `zenith mcp --root` or `zenith edit` root).",
+         refuses the path (a file outside the `zenith axp` or `zenith edit` root).",
     ),
     info(
         "asset.sha256_missing",

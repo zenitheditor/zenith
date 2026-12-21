@@ -183,7 +183,6 @@
 //! engine stay in force for every text-changing command.
 
 mod browser;
-pub(crate) mod client;
 pub(crate) mod doc;
 mod http;
 mod server;

@@ -1,11 +1,10 @@
 //! `zenith inspect` resolved boxes: every node reports its final
 //! page-absolute `box` after auto-layout and group offsets, next to its
-//! authored `geometry`. MCP `zenith_inspect` reports the same boxes. Also
-//! checks that the `zenith schema node frame` layout example validates.
+//! authored `geometry`. Also checks that the `zenith schema node frame`
+//! layout example validates.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use zenith_cli::commands::inspect::run;
-use zenith_cli::mcp::handle_message;
 use zenith_pipeline::PolicyFlags;
 
 /// A row frame with two flow chips and an absolute badge, a free rect, and a
@@ -130,37 +129,6 @@ fn human_output_shows_the_final_box_of_every_compiled_node() {
         line("inner")
     );
     assert!(line("free").contains("box="), "{}", line("free"));
-}
-
-#[test]
-fn mcp_inspect_reports_the_same_boxes() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("d.zen");
-    std::fs::write(&path, DOC).expect("write doc");
-    let req = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {
-            "name": "zenith_inspect",
-            "arguments": { "doc": path.to_str().expect("utf-8 path"), "depth": 4, "detail": true }
-        }
-    });
-    let resp = handle_message(&req.to_string()).expect("response");
-    let mcp = &resp["result"]["structuredContent"];
-    let cli = inspect_json(None);
-    for id in ["row", "a", "b", "badge", "free", "col", "c1", "c2", "inner"] {
-        assert_eq!(bx(node(mcp, id)), bx(node(&cli, id)), "{id}");
-    }
-    // Without detail, no geometry and no box.
-    let shallow = json!({
-        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-        "params": {
-            "name": "zenith_inspect",
-            "arguments": { "doc": path.to_str().expect("utf-8 path"), "depth": 4 }
-        }
-    });
-    let resp = handle_message(&shallow.to_string()).expect("response");
-    let a = node(&resp["result"]["structuredContent"], "a");
-    assert!(a["box"].is_null(), "{a}");
 }
 
 #[test]

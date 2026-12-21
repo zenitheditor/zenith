@@ -24,7 +24,6 @@ mod edit_io;
 pub mod history;
 pub mod json_types;
 pub mod library;
-pub mod mcp;
 pub mod native;
 pub mod selfupdate;
 

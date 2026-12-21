@@ -57,7 +57,6 @@ pub fn run() -> ExitCode {
         Command::Update(args) => tools::dispatch_update(args),
         Command::Theme(args) => edit::dispatch_theme(args),
         Command::Plugin(args) => tools::dispatch_plugin(args),
-        Command::Mcp(args) => tools::dispatch_mcp(args),
         Command::Fonts(args) => tools::dispatch_fonts(args),
         Command::Schema(args) => tools::dispatch_schema(args),
         Command::Workspace(args) => workspace::dispatch_workspace(args),

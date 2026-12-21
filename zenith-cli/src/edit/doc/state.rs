@@ -117,19 +117,6 @@ pub(crate) struct DocState {
 }
 
 impl DocState {
-    /// Open the document at `target` in a fresh session. Returns the state
-    /// and the `doc.open` reply.
-    ///
-    /// # Errors
-    ///
-    /// `edit.missing_file` or `edit.read_failed` when the file cannot be
-    /// read as UTF-8 text, or the `doc.open` error.
-    pub(crate) fn open(target: Target) -> Result<(Self, Value), EditorError> {
-        let mut state = Self::read(target)?;
-        let reply = state.load()?;
-        Ok((state, reply))
-    }
-
     /// Read the document from disk without opening it in the engine: the
     /// session holds the text, not yet validated. [`DocState::load`] opens
     /// it. A server reads first, so it can print its URL before a large
@@ -137,7 +124,8 @@ impl DocState {
     ///
     /// # Errors
     ///
-    /// As [`DocState::open`], except engine errors.
+    /// `edit.missing_file` or `edit.read_failed` when the file cannot be
+    /// read as UTF-8 text.
     pub(crate) fn read(target: Target) -> Result<Self, EditorError> {
         let path = target.path.clone();
         let (text, stamp) = match disk::read(&path) {
@@ -197,12 +185,6 @@ impl DocState {
     /// `true` while the session text differs from the saved text.
     pub(crate) fn dirty(&self) -> bool {
         self.session.text != self.saved_text
-    }
-
-    /// `true` while a disk change waits for `file.reload` or an
-    /// overwriting `file.save`.
-    pub(crate) fn conflict(&self) -> bool {
-        self.conflict.is_some()
     }
 
     /// `true` while the file is read-only, so a save would fail.
@@ -520,7 +502,9 @@ mod tests {
         let path = dir.path().join("d.zen");
         std::fs::write(&path, DOC).expect("write");
         let target = Target::resolve(&path, None).expect("target");
-        (dir, DocState::open(target).expect("open").0)
+        let mut state = DocState::read(target).expect("read");
+        state.load().expect("load");
+        (dir, state)
     }
 
     #[test]
@@ -577,7 +561,7 @@ mod tests {
         assert_eq!(events[0].data["conflict"], true);
         assert_eq!(events[0].data["text"], theirs.as_str());
         assert_eq!(doc.session().text, ours);
-        assert!(doc.conflict());
+        assert!(doc.conflict.is_some());
         assert!(
             doc.poll_disk(false).is_empty(),
             "the same conflict is not sent twice"
@@ -600,7 +584,7 @@ mod tests {
         assert_eq!(events[0].name, "external_change");
         assert_eq!(events[0].data["conflict"], false);
         assert_eq!(events[0].data["reloaded"], false);
-        assert!(!doc.conflict());
+        assert!(doc.conflict.is_none());
         assert!(doc.dirty(), "the session keeps its edits");
         let save = doc.execute(&Request::new("file.save", json!({})), None);
         assert!(save.result.is_ok(), "{:?}", save.result);
