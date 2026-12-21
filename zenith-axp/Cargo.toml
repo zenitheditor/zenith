@@ -6,7 +6,7 @@ rust-version.workspace = true
 description = "In-process AXP host runtime, deterministic design capabilities, and loopback router for Zenith"
 license.workspace = true
 repository.workspace = true
-publish = false
+publish.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
