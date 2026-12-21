@@ -19,9 +19,13 @@ pub struct AxpArgs {
     #[arg(long, default_value = "127.0.0.1:7777")]
     pub bind: String,
 
-    /// Bootstrap bearer token required for AXP clients (must not be empty).
+    /// Serve AXP/MCP JSON-RPC 2.0 over stdin/stdout until EOF.
     #[arg(long)]
-    pub token: String,
+    pub stdio: bool,
+
+    /// Bootstrap bearer token required for AXP clients (must not be empty).
+    #[arg(long, required_unless_present = "stdio")]
+    pub token: Option<String>,
 
     /// Optional minimum AXP protocol version required from clients.
     #[arg(long)]

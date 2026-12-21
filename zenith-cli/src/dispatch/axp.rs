@@ -25,9 +25,16 @@ pub(super) fn dispatch_axp(args: AxpArgs) -> ExitCode {
 }
 
 fn run_axp(args: AxpArgs) -> Result<(), CliError> {
-    if args.token.trim().is_empty() {
-        return Err(CliError::usage("AXP bootstrap token must not be empty"));
-    }
+    let token = if args.stdio {
+        None
+    } else {
+        let tok = args
+            .token
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .ok_or_else(|| CliError::usage("AXP bootstrap token must not be empty"))?;
+        Some(tok.to_string())
+    };
 
     let source = match args.file.as_deref() {
         Some(path) => std::fs::read_to_string(path).map_err(|err| {
@@ -65,8 +72,26 @@ fn run_axp(args: AxpArgs) -> Result<(), CliError> {
     )
     .map_err(|err| CliError::new("axp.host_failed", err.to_string(), 1))?;
 
+    let rt = tokio::runtime::Runtime::new().map_err(|err| {
+        CliError::new(
+            "axp.runtime_failed",
+            format!("failed to start tokio runtime: {err}"),
+            1,
+        )
+    })?;
+
+    if args.stdio {
+        let host = std::sync::Arc::new(host);
+        return rt.block_on(async move {
+            zenith_axp::serve_stdio(host, &workspace_root)
+                .await
+                .map_err(|err| CliError::new("axp.stdio_failed", err.to_string(), 1))
+        });
+    }
+
+    let token = token.ok_or_else(|| CliError::usage("AXP bootstrap token must not be empty"))?;
     let policy = build_loopback_policy_with_min_version(
-        &args.token,
+        &token,
         &workspace_root,
         args.min_protocol_version.as_deref(),
     )
@@ -75,14 +100,6 @@ fn run_axp(args: AxpArgs) -> Result<(), CliError> {
     let state = AppState::with_runtime(host.runtime().clone())
         .try_with_policy(policy)
         .map_err(|err| CliError::usage(err.to_string()))?;
-
-    let rt = tokio::runtime::Runtime::new().map_err(|err| {
-        CliError::new(
-            "axp.runtime_failed",
-            format!("failed to start tokio runtime: {err}"),
-            1,
-        )
-    })?;
 
     if let Some(sock_path) = args.socket {
         #[cfg(unix)]
