@@ -1,7 +1,7 @@
 //! [`Shared`]: the state every server thread reaches.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zenith_axp::{ActivityBus, ActivityPhase, StudioAutomationState, ZenithActor};
@@ -30,7 +30,8 @@ pub(crate) struct Shared {
     /// Shared activity bus backing `state://host/presence` and `state://studio/*`.
     pub(crate) activity: Arc<ActivityBus>,
     axp_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    axp_source_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, String)>>>,
+    axp_source_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(u64, String, String)>>>,
+    axp_sync_seq: AtomicU64,
     /// A stop signal arrived while the session had unsaved edits. The next
     /// one discards them. Cleared when the session is clean again.
     pub(crate) stop_armed: AtomicBool,
@@ -57,6 +58,7 @@ impl Shared {
             activity: Arc::new(ActivityBus::new()),
             axp_shutdown: Mutex::new(None),
             axp_source_tx: Mutex::new(None),
+            axp_sync_seq: AtomicU64::new(0),
             stop_armed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         }
@@ -73,7 +75,7 @@ impl Shared {
     /// Register the channel sender used to push live edits to the co-hosted AXP host.
     pub(crate) fn set_axp_source_tx(
         &self,
-        tx: tokio::sync::mpsc::UnboundedSender<(String, String)>,
+        tx: tokio::sync::mpsc::UnboundedSender<(u64, String, String)>,
     ) {
         *self
             .axp_source_tx
@@ -89,6 +91,16 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner) = None;
     }
 
+    /// Advance the AXP bidirectional sync sequence and return the new value.
+    pub(crate) fn bump_axp_sync_seq(&self) -> u64 {
+        self.axp_sync_seq.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Current AXP bidirectional sync sequence.
+    pub(crate) fn current_axp_sync_seq(&self) -> u64 {
+        self.axp_sync_seq.load(Ordering::Acquire)
+    }
+
     /// Push a live document source update to the co-hosted AXP host, if enabled.
     /// Callers must hold [`Shared::doc`] across this call (`doc -> axp_source_tx` lock order).
     pub(crate) fn push_axp_source(&self, source: String, summary: impl Into<String>) {
@@ -98,7 +110,8 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         if let Some(tx) = tx {
-            let _ = tx.send((source, summary.into()));
+            let seq = self.bump_axp_sync_seq();
+            let _ = tx.send((seq, source, summary.into()));
         }
     }
 

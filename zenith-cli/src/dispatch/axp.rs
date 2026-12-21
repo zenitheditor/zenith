@@ -47,7 +47,7 @@ fn run_axp(args: AxpArgs) -> Result<(), CliError> {
         None => DEFAULT_AXP_DOCUMENT.to_string(),
     };
 
-    let workspace_root = match args.file.as_deref().and_then(Path::parent) {
+    let raw_workspace_root = match args.file.as_deref().and_then(Path::parent) {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => std::env::current_dir().map_err(|err| {
             CliError::new(
@@ -57,6 +57,7 @@ fn run_axp(args: AxpArgs) -> Result<(), CliError> {
             )
         })?,
     };
+    let workspace_root = zenith_axp::host_io::canonicalize_root(raw_workspace_root);
 
     let confinement = PathConfinement {
         read_root: Some(workspace_root.clone()),

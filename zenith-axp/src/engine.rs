@@ -249,6 +249,17 @@ impl ZenithSessionEngine {
 
     /// Replaces the authoritative document source and notifies all document state URIs.
     pub(crate) fn commit_source(&self, next_source: String, label: String, op_count: usize) -> u64 {
+        self.commit_source_inner(None, next_source, label, op_count)
+            .unwrap_or(0)
+    }
+
+    fn commit_source_inner(
+        &self,
+        expected_rev: Option<u64>,
+        next_source: String,
+        label: String,
+        op_count: usize,
+    ) -> Result<u64, ZenithAxpError> {
         let hook = self
             .on_commit
             .read()
@@ -257,13 +268,21 @@ impl ZenithSessionEngine {
         let hook_source = hook.as_ref().map(|_| next_source.clone());
         let (rev, updates) = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+            if let Some(exp) = expected_rev
+                && guard.revision != exp
+            {
+                return Err(ZenithAxpError::RevisionConflict {
+                    expected: exp,
+                    actual: guard.revision,
+                });
+            }
             Self::apply_source_update_locked(&mut guard, next_source, label, op_count)
         };
         self.notify_uris(updates);
         if let (Some(hook), Some(src)) = (hook, hook_source) {
             hook(&src);
         }
-        rev
+        Ok(rev)
     }
 
     /// Synchronizes an externally committed source snapshot into session state without
@@ -273,19 +292,36 @@ impl ZenithSessionEngine {
         next_source: String,
         summary: impl Into<String>,
     ) -> u64 {
+        self.sync_external_source_if(next_source, summary, || true)
+            .await
+            .unwrap_or(0)
+    }
+
+    /// Synchronizes an externally committed source snapshot into session state if
+    /// `allow()` returns `true` while holding the write lock, without firing the
+    /// `on_commit` hook (preventing echo loops).
+    pub async fn sync_external_source_if(
+        &self,
+        next_source: String,
+        summary: impl Into<String>,
+        allow: impl FnOnce() -> bool,
+    ) -> Option<u64> {
         let (rev, updates) = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+            if !allow() {
+                return None;
+            }
             Self::apply_source_update_locked(&mut guard, next_source, summary.into(), 0)
         };
         self.notify_uris(updates);
-        rev
+        Some(rev)
     }
 
-    fn resolve_source_and_dir(
+    fn resolve_source_and_dir_with_rev(
         &self,
         override_source: Option<String>,
         override_dir: Option<PathBuf>,
-    ) -> (String, Option<PathBuf>) {
+    ) -> (String, Option<PathBuf>, u64) {
         let guard = self.inner.read().unwrap_or_else(PoisonError::into_inner);
         let src = override_source.unwrap_or_else(|| guard.source.clone());
         let dir = override_dir
@@ -296,6 +332,15 @@ impl ZenithSessionEngine {
                     .and_then(|p| p.parent().map(PathBuf::from))
             })
             .or_else(|| guard.workspace_root.clone());
+        (src, dir, guard.revision)
+    }
+
+    fn resolve_source_and_dir(
+        &self,
+        override_source: Option<String>,
+        override_dir: Option<PathBuf>,
+    ) -> (String, Option<PathBuf>) {
+        let (src, dir, _rev) = self.resolve_source_and_dir_with_rev(override_source, override_dir);
         (src, dir)
     }
 
@@ -311,18 +356,7 @@ impl ZenithSessionEngine {
             let host = scoped.as_host();
             let flags = PolicyFlags::default();
             let validation = validate_source(host, &src, dir.as_deref(), &flags);
-            let diags: Vec<Value> = validation
-                .diagnostics
-                .iter()
-                .map(|d| {
-                    json!({
-                        "code": d.code,
-                        "severity": severity_str(d.severity),
-                        "message": d.message,
-                        "subject_id": d.subject_id,
-                    })
-                })
-                .collect();
+            let diags: Vec<Value> = validation.diagnostics.iter().map(diag_json).collect();
             let error_count = validation
                 .diagnostics
                 .iter()
@@ -423,18 +457,7 @@ impl ZenithSessionEngine {
                     })
                 })
                 .collect();
-            let diagnostics: Vec<Value> = resolution
-                .diagnostics
-                .iter()
-                .map(|d| {
-                    json!({
-                        "code": d.code,
-                        "severity": severity_str(d.severity),
-                        "message": d.message,
-                        "subject_id": d.subject_id,
-                    })
-                })
-                .collect();
+            let diagnostics: Vec<Value> = resolution.diagnostics.iter().map(diag_json).collect();
             Ok(json!({
                 "tokens": tokens,
                 "diagnostics": diagnostics,
@@ -450,7 +473,7 @@ impl ZenithSessionEngine {
         apply: bool,
     ) -> Result<Value, ZenithAxpError> {
         let is_override = override_source.is_some();
-        let (src, _dir) = self.resolve_source_and_dir(override_source, None);
+        let (src, _dir, base_rev) = self.resolve_source_and_dir_with_rev(override_source, None);
         let (formatted, changed) =
             tokio::task::spawn_blocking(move || -> Result<(String, bool), ZenithAxpError> {
                 let doc = KdlAdapter.parse(src.as_bytes())?;
@@ -463,7 +486,12 @@ impl ZenithSessionEngine {
             })
             .await??;
         let revision = if apply && !is_override && changed {
-            Some(self.commit_source(formatted.clone(), "doc.fmt".to_owned(), 1))
+            Some(self.commit_source_inner(
+                Some(base_rev),
+                formatted.clone(),
+                "doc.fmt".to_owned(),
+                1,
+            )?)
         } else {
             None
         };
@@ -483,7 +511,8 @@ impl ZenithSessionEngine {
         apply: bool,
     ) -> Result<Value, ZenithAxpError> {
         let is_override = override_source.is_some();
-        let (src, dir) = self.resolve_source_and_dir(override_source, project_dir);
+        let (src, dir, base_rev) =
+            self.resolve_source_and_dir_with_rev(override_source, project_dir);
         let scoped = self.scoped_host(dir.as_ref());
         let (after, applied_json, diff) = tokio::task::spawn_blocking(move || {
             let host = scoped.as_host();
@@ -508,7 +537,12 @@ impl ZenithSessionEngine {
         })
         .await??;
         let revision = if apply && !is_override && !applied_json.is_empty() {
-            Some(self.commit_source(after.clone(), "doc.fix".to_owned(), applied_json.len()))
+            Some(self.commit_source_inner(
+                Some(base_rev),
+                after.clone(),
+                "doc.fix".to_owned(),
+                applied_json.len(),
+            )?)
         } else {
             None
         };
@@ -556,34 +590,12 @@ impl ZenithSessionEngine {
             TxStatus::Accepted | TxStatus::AcceptedWithWarnings
         );
         let committed_rev = if apply && accepted {
-            let hook = self
-                .on_commit
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
-            let hook_source = hook.as_ref().map(|_| tx_result.source_after.clone());
-            let (rev, updates) = {
-                let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-                if let Some(exp) = expected_revision
-                    && guard.revision != exp
-                {
-                    return Err(ZenithAxpError::RevisionConflict {
-                        expected: exp,
-                        actual: guard.revision,
-                    });
-                }
-                Self::apply_source_update_locked(
-                    &mut guard,
-                    tx_result.source_after.clone(),
-                    "doc.tx".to_owned(),
-                    op_count,
-                )
-            };
-            self.notify_uris(updates);
-            if let (Some(hook), Some(src)) = (hook, hook_source) {
-                hook(&src);
-            }
-            Some(rev)
+            Some(self.commit_source_inner(
+                Some(current_rev),
+                tx_result.source_after.clone(),
+                "doc.tx".to_owned(),
+                op_count,
+            )?)
         } else {
             None
         };
@@ -599,18 +611,7 @@ impl ZenithSessionEngine {
             TxStatus::AcceptedWithWarnings => "accepted_with_warnings",
             TxStatus::Rejected => "rejected",
         };
-        let diagnostics: Vec<Value> = tx_result
-            .diagnostics
-            .iter()
-            .map(|d| {
-                json!({
-                    "code": d.code,
-                    "severity": severity_str(d.severity),
-                    "message": d.message,
-                    "subject_id": d.subject_id,
-                })
-            })
-            .collect();
+        let diagnostics: Vec<Value> = tx_result.diagnostics.iter().map(diag_json).collect();
         Ok(json!({
             "status": status,
             "revision": committed_rev.unwrap_or(current_rev),
@@ -640,10 +641,10 @@ impl ZenithSessionEngine {
             match format.as_str() {
                 "png" => {
                     let art = render_png(host, &src, dir.as_deref(), page, opts)?;
-                    Ok(RenderedArtifact {
-                        bytes: art.png,
-                        media_type: "image/png",
-                        metadata: json!({
+                    Ok(render_artifact(
+                        art.png,
+                        "image/png",
+                        json!({
                             "format": "png",
                             "page": page,
                             "page_count": art.page_count,
@@ -652,68 +653,58 @@ impl ZenithSessionEngine {
                             "scale": scale,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
-                        text_bytes: None,
-                        attachments: Vec::new(),
-                    })
+                    ))
                 }
                 "pdf" => {
                     let art = render_pdf(host, &src, dir.as_deref(), page, opts)?;
-                    Ok(RenderedArtifact {
-                        bytes: art.pdf,
-                        media_type: "application/pdf",
-                        metadata: json!({
+                    Ok(render_artifact(
+                        art.pdf,
+                        "application/pdf",
+                        json!({
                             "format": "pdf",
                             "page": page,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
-                        text_bytes: None,
-                        attachments: Vec::new(),
-                    })
+                    ))
                 }
                 "svg" => {
                     let art = render_svg(host, &src, dir.as_deref(), page, opts)?;
-                    Ok(RenderedArtifact {
-                        bytes: art.svg,
-                        media_type: "image/svg+xml",
-                        metadata: json!({
+                    Ok(render_artifact(
+                        art.svg,
+                        "image/svg+xml",
+                        json!({
                             "format": "svg",
                             "page": art.page,
                             "width": art.width,
                             "height": art.height,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
-                        text_bytes: None,
-                        attachments: Vec::new(),
-                    })
+                    ))
                 }
                 "scene" => {
                     let art = render_scene_json(host, &src, dir.as_deref(), page, opts)?;
-                    Ok(RenderedArtifact {
-                        bytes: art.json.into_bytes(),
-                        media_type: "application/json",
-                        metadata: json!({
+                    Ok(render_artifact(
+                        art.json.into_bytes(),
+                        "application/json",
+                        json!({
                             "format": "scene",
                             "page": page,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
-                        text_bytes: None,
-                        attachments: Vec::new(),
-                    })
+                    ))
                 }
                 "html" => {
                     let art = render_html(host, &src, dir.as_deref(), Some(page), opts)?;
-                    Ok(RenderedArtifact {
-                        bytes: art.html,
-                        media_type: "text/html; charset=utf-8",
-                        metadata: json!({
+                    Ok(render_artifact(
+                        art.html,
+                        "text/html; charset=utf-8",
+                        json!({
                             "format": "html",
                             "page": page,
                             "pages": art.pages,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
-                        text_bytes: None,
-                        attachments: Vec::new(),
-                    })
+                    ))
                 }
                 "email" => {
                     let art = render_email(host, &src, dir.as_deref(), Some(page), opts)?;
@@ -945,6 +936,25 @@ impl ZenithSessionEngine {
             "session_id": session_id,
             "closed": true,
         }))
+    }
+}
+
+fn diag_json(d: &zenith_core::Diagnostic) -> Value {
+    json!({
+        "code": d.code,
+        "severity": severity_str(d.severity),
+        "message": d.message,
+        "subject_id": d.subject_id,
+    })
+}
+
+fn render_artifact(bytes: Vec<u8>, media_type: &'static str, metadata: Value) -> RenderedArtifact {
+    RenderedArtifact {
+        bytes,
+        media_type,
+        metadata,
+        text_bytes: None,
+        attachments: Vec::new(),
     }
 }
 

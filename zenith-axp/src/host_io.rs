@@ -42,10 +42,12 @@ impl ScopedHost {
     /// Creates a native host bundle whose project reads are confined to `root`.
     #[must_use]
     pub fn confined(root: PathBuf) -> Self {
-        let canonical = std::fs::canonicalize(&root).unwrap_or(root);
+        let canonical = canonicalize_root(root);
         Self {
-            fs: NativeFs::confined(canonical.clone()),
-            config: NativeConfig::confined(canonical),
+            fs: NativeFs::from_canonical(canonical.clone()),
+            config: NativeConfig {
+                fs: NativeFs::from_canonical(canonical),
+            },
         }
     }
 
@@ -80,7 +82,10 @@ impl NativeFs {
     /// Creates a [`NativeFs`] confining reads to `root` (canonicalized once at construction).
     #[must_use]
     pub fn confined(root: PathBuf) -> Self {
-        let canonical = std::fs::canonicalize(&root).unwrap_or(root);
+        Self::from_canonical(canonicalize_root(root))
+    }
+
+    fn from_canonical(canonical: PathBuf) -> Self {
         let cwd = std::env::current_dir().ok();
         Self {
             read_root: Some(canonical),
@@ -125,11 +130,11 @@ impl SourceFs for NativeFs {
     }
 
     fn exists(&self, path: &Path) -> bool {
-        path.exists()
+        self.allowed(path).is_ok_and(|p| p.exists())
     }
 
     fn is_file(&self, path: &Path) -> bool {
-        path.is_file()
+        self.allowed(path).is_ok_and(|p| p.is_file())
     }
 
     fn refusal(&self, path: &Path) -> Option<FsError> {
@@ -154,6 +159,20 @@ impl SourceFs for UserFs {
     fn is_file(&self, path: &Path) -> bool {
         path.is_file()
     }
+}
+
+/// Canonicalizes `root`, falling back to lexical normalization against the
+/// current working directory when the path does not exist on disk.
+#[must_use]
+pub fn canonicalize_root(root: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&root).unwrap_or_else(|_| {
+        let abs = if root.is_absolute() {
+            root
+        } else {
+            std::env::current_dir().map_or_else(|_| root.clone(), |cwd| cwd.join(&root))
+        };
+        zenith_pipeline::path::normalize_lexically(&abs)
+    })
 }
 
 fn fs_error(e: std::io::Error) -> FsError {

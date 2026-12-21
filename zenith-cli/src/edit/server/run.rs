@@ -475,7 +475,8 @@ fn start_axp_thread(
 ) -> Result<(SocketAddr, JoinHandle<()>), EditorError> {
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     shared.set_axp_shutdown(shutdown_tx);
-    let (source_tx, mut source_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    let (source_tx, mut source_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(u64, String, String)>();
     shared.set_axp_source_tx(source_tx);
     let (bound_tx, bound_rx) = std::sync::mpsc::channel::<Result<SocketAddr, EditorError>>();
     let axp_shared = Arc::clone(shared);
@@ -518,6 +519,7 @@ fn start_axp_thread(
                             return None;
                         }
                     };
+                    commit_shared.bump_axp_sync_seq();
                     commit_shared.note_clean(doc.dirty());
                     let studio_state =
                         Shared::snapshot_studio_state(&doc, Some("axp.commit".into()));
@@ -576,9 +578,18 @@ fn start_axp_thread(
             };
             let _ = bound_tx.send(Ok(local_addr));
             let sync_engine = host.engine().clone();
+            let sync_shared = Arc::clone(&axp_shared);
             let sync_task = tokio::spawn(async move {
-                while let Some((src, summary)) = source_rx.recv().await {
-                    sync_engine.sync_external_source(src, summary).await;
+                while let Some(mut item) = source_rx.recv().await {
+                    while let Ok(newer) = source_rx.try_recv() {
+                        item = newer;
+                    }
+                    let (seq, src, summary) = item;
+                    sync_engine
+                        .sync_external_source_if(src, summary, || {
+                            sync_shared.current_axp_sync_seq() == seq
+                        })
+                        .await;
                 }
             });
             if let Err(e) = axp_transport::serve_with_shutdown(listener, state, async {
