@@ -14,6 +14,8 @@ use crate::edit::browser::LaunchFile;
 use crate::edit::doc::DocState;
 use crate::edit::http::Limits;
 
+pub(crate) type AxpSourceTx = tokio::sync::watch::Sender<Option<(u64, String, String)>>;
+
 /// One server's document, image cache, event hub, and request checks.
 pub(crate) struct Shared {
     pub(crate) doc: Mutex<DocState>,
@@ -30,8 +32,9 @@ pub(crate) struct Shared {
     /// Shared activity bus backing `state://host/presence` and `state://studio/*`.
     pub(crate) activity: Arc<ActivityBus>,
     axp_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    axp_source_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(u64, String, String)>>>,
+    axp_source_tx: Mutex<Option<AxpSourceTx>>,
     axp_sync_seq: AtomicU64,
+    last_applied_axp_rev: AtomicU64,
     /// A stop signal arrived while the session had unsaved edits. The next
     /// one discards them. Cleared when the session is clean again.
     pub(crate) stop_armed: AtomicBool,
@@ -59,6 +62,7 @@ impl Shared {
             axp_shutdown: Mutex::new(None),
             axp_source_tx: Mutex::new(None),
             axp_sync_seq: AtomicU64::new(0),
+            last_applied_axp_rev: AtomicU64::new(0),
             stop_armed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         }
@@ -73,10 +77,7 @@ impl Shared {
     }
 
     /// Register the channel sender used to push live edits to the co-hosted AXP host.
-    pub(crate) fn set_axp_source_tx(
-        &self,
-        tx: tokio::sync::mpsc::UnboundedSender<(u64, String, String)>,
-    ) {
+    pub(crate) fn set_axp_source_tx(&self, tx: AxpSourceTx) {
         *self
             .axp_source_tx
             .lock()
@@ -101,6 +102,17 @@ impl Shared {
         self.axp_sync_seq.load(Ordering::Acquire)
     }
 
+    /// Accept an incoming AXP commit revision if newer than the last applied one.
+    /// Callers must hold [`Shared::doc`] across this call.
+    pub(crate) fn accept_axp_rev(&self, rev: u64) -> bool {
+        let last = self.last_applied_axp_rev.load(Ordering::Acquire);
+        if rev <= last {
+            return false;
+        }
+        self.last_applied_axp_rev.store(rev, Ordering::Release);
+        true
+    }
+
     /// Push a live document source update to the co-hosted AXP host, if enabled.
     /// Callers must hold [`Shared::doc`] across this call (`doc -> axp_source_tx` lock order).
     pub(crate) fn push_axp_source(&self, source: String, summary: impl Into<String>) {
@@ -111,7 +123,7 @@ impl Shared {
             .clone();
         if let Some(tx) = tx {
             let seq = self.bump_axp_sync_seq();
-            let _ = tx.send((seq, source, summary.into()));
+            let _ = tx.send(Some((seq, source, summary.into())));
         }
     }
 

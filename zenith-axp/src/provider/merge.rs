@@ -17,6 +17,25 @@ use crate::provider::registry::{
 };
 use crate::schema::merge_run_schema;
 
+const MAX_MERGE_INPUT_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_bounded_utf8(path: &std::path::Path, label: &str) -> Result<String, AxpError> {
+    let meta = std::fs::metadata(path).map_err(|err| AxpError::JobSpawn {
+        reason: format!("failed to stat `{}`: {err}", path.display()),
+    })?;
+    if meta.len() > MAX_MERGE_INPUT_BYTES {
+        return Err(AxpError::InvalidParams {
+            reason: format!(
+                "{label} `{}` exceeds maximum size ({MAX_MERGE_INPUT_BYTES} bytes)",
+                path.display()
+            ),
+        });
+    }
+    std::fs::read_to_string(path).map_err(|err| AxpError::JobSpawn {
+        reason: format!("failed to read `{}`: {err}", path.display()),
+    })
+}
+
 pub(crate) fn register(
     mut b: InProcessProviderBuilder,
     state: &ProviderState,
@@ -160,11 +179,7 @@ pub(crate) fn register(
                     }
                     let doc_src = match (doc_inline, doc_file) {
                         (Some(src), _) => src,
-                        (None, Some(path)) => std::fs::read_to_string(&path).map_err(|err| {
-                            AxpError::JobSpawn {
-                                reason: format!("failed to read `{}`: {err}", path.display()),
-                            }
-                        })?,
+                        (None, Some(path)) => read_bounded_utf8(&path, "doc_path")?,
                         (None, None) => {
                             return Err(AxpError::InvalidParams {
                                 reason: "provide either doc_source or doc_path".to_owned(),
@@ -173,11 +188,7 @@ pub(crate) fn register(
                     };
                     let csv_src = match (csv_inline, csv_file) {
                         (Some(csv), _) => csv,
-                        (None, Some(path)) => std::fs::read_to_string(&path).map_err(|err| {
-                            AxpError::JobSpawn {
-                                reason: format!("failed to read `{}`: {err}", path.display()),
-                            }
-                        })?,
+                        (None, Some(path)) => read_bounded_utf8(&path, "data_path")?,
                         (None, None) => {
                             return Err(AxpError::InvalidParams {
                                 reason: "provide either data_csv or data_path".to_owned(),

@@ -22,6 +22,7 @@ pub(crate) const ENGINE_STATE_PROVIDER_ID: &str = "zenith-engine";
 const JSON_CONTENT_TYPE: &str = "application/json";
 const TEXT_CONTENT_TYPE: &str = "text/plain";
 const MAX_WORKSPACE_FILES: usize = 200;
+const MAX_WALK_DEPTH: usize = 16;
 
 pub(crate) const DOC_MUTATION_URIS: &[&str] = &[
     STATE_URI_PROJECT_SUMMARY,
@@ -727,7 +728,7 @@ fn build_tokens_json(doc_rev: u64, doc: Option<&Document>) -> Value {
 fn scan_workspace_zen_files(root: &Path) -> Value {
     let mut files = Vec::new();
     let mut truncated = false;
-    collect_zen_files(root, root, &mut files, &mut truncated);
+    collect_zen_files(root, root, 0, &mut files, &mut truncated);
     files.sort();
     json!({
         "root": root.display().to_string(),
@@ -738,8 +739,14 @@ fn scan_workspace_zen_files(root: &Path) -> Value {
     })
 }
 
-fn collect_zen_files(root: &Path, dir: &Path, out: &mut Vec<String>, truncated: &mut bool) {
-    if out.len() >= MAX_WORKSPACE_FILES {
+fn collect_zen_files(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<String>,
+    truncated: &mut bool,
+) {
+    if depth > MAX_WALK_DEPTH || out.len() >= MAX_WORKSPACE_FILES {
         *truncated = true;
         return;
     }
@@ -769,7 +776,7 @@ fn collect_zen_files(root: &Path, dir: &Path, out: &mut Vec<String>, truncated: 
             if matches!(name, "target" | "node_modules" | "conformance") {
                 continue;
             }
-            collect_zen_files(root, &path, out, truncated);
+            collect_zen_files(root, &path, depth + 1, out, truncated);
         } else if path.extension().and_then(|e| e.to_str()) == Some("zen")
             && let Ok(rel) = path.strip_prefix(root)
         {

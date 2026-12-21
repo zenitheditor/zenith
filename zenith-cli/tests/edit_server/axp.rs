@@ -94,9 +94,8 @@ fn cohosted_axp_discovery_and_activity_updates() {
     assert_eq!(state.editor_session_count, 1);
 
     let presence = activity.host_presence();
-    assert_eq!(presence.actor, zenith_axp::HostActor::Human);
-    assert!(presence.busy);
-    assert!(presence.reason.is_some());
+    assert_eq!(presence.actor, zenith_axp::HostActor::Idle);
+    assert!(!presence.busy);
 
     server.shutdown();
     server.wait();

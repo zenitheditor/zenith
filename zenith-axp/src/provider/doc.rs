@@ -84,10 +84,9 @@ pub(crate) fn register(
         None,
         read_only_annotations(),
         move |params, _ctx| {
-            let include_local = optional_bool(params, "include_local")
-                .unwrap_or(None)
-                .unwrap_or(false);
+            let include_local_res = optional_bool(params, "include_local");
             Box::pin(async move {
+                let include_local = include_local_res?.unwrap_or(false);
                 let result = tokio::task::spawn_blocking(move || {
                     let provider = default_provider();
                     let bundled_set: BTreeSet<String> =
@@ -309,9 +308,16 @@ pub(crate) fn register(
             let params_owned = params.clone();
             Box::pin(async move {
                 let name = required_string(&params_owned, "name")?;
-                let scheme = match optional_str(&params_owned, "scheme").unwrap_or("light") {
-                    "dark" => Scheme::Dark,
-                    _ => Scheme::Light,
+                let scheme = match optional_str(&params_owned, "scheme") {
+                    None | Some("light") => Scheme::Light,
+                    Some("dark") => Scheme::Dark,
+                    Some(other) => {
+                        return Err(axp_core::Error::InvalidParams {
+                            reason: format!(
+                                "invalid `scheme`: `{other}`; expected `light` or `dark`"
+                            ),
+                        });
+                    }
                 };
                 let parse_opt = |field: &str| -> Result<Option<(u8, u8, u8)>, axp_core::Error> {
                     let Some(raw) = optional_str(&params_owned, field) else {

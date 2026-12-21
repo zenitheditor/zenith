@@ -117,7 +117,7 @@ pub struct EditorCommandOutput {
     pub version: u64,
 }
 
-type OnCommitHook = Arc<dyn Fn(&str) + Send + Sync>;
+type OnCommitHook = Arc<dyn Fn(u64, &str) + Send + Sync>;
 
 /// Authoritative thread-safe session engine backing the `"zenith"` AXP provider.
 #[derive(Clone)]
@@ -211,6 +211,12 @@ impl ZenithSessionEngine {
         guard.source.clone()
     }
 
+    /// Returns a snapshot of the authoritative `.zen` source text and its revision.
+    pub(crate) async fn current_source_with_rev(&self) -> (String, u64) {
+        let guard = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+        (guard.source.clone(), guard.revision)
+    }
+
     /// Updates the workspace root and bumps `state://workspace/files` and `state://project/summary`.
     pub async fn set_workspace_root(&self, root: PathBuf) {
         let updates = {
@@ -247,15 +253,10 @@ impl ZenithSessionEngine {
         (rev, updates)
     }
 
-    /// Replaces the authoritative document source and notifies all document state URIs.
-    pub(crate) fn commit_source(&self, next_source: String, label: String, op_count: usize) -> u64 {
-        self.commit_source_inner(None, next_source, label, op_count)
-            .unwrap_or(0)
-    }
-
-    fn commit_source_inner(
+    /// Replaces the document source if the current revision matches `expected_rev`.
+    pub(crate) fn commit_source_checked(
         &self,
-        expected_rev: Option<u64>,
+        expected_rev: u64,
         next_source: String,
         label: String,
         op_count: usize,
@@ -268,11 +269,9 @@ impl ZenithSessionEngine {
         let hook_source = hook.as_ref().map(|_| next_source.clone());
         let (rev, updates) = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
-            if let Some(exp) = expected_rev
-                && guard.revision != exp
-            {
+            if guard.revision != expected_rev {
                 return Err(ZenithAxpError::RevisionConflict {
-                    expected: exp,
+                    expected: expected_rev,
                     actual: guard.revision,
                 });
             }
@@ -280,7 +279,7 @@ impl ZenithSessionEngine {
         };
         self.notify_uris(updates);
         if let (Some(hook), Some(src)) = (hook, hook_source) {
-            hook(&src);
+            hook(rev, &src);
         }
         Ok(rev)
     }
@@ -486,8 +485,8 @@ impl ZenithSessionEngine {
             })
             .await??;
         let revision = if apply && !is_override && changed {
-            Some(self.commit_source_inner(
-                Some(base_rev),
+            Some(self.commit_source_checked(
+                base_rev,
                 formatted.clone(),
                 "doc.fmt".to_owned(),
                 1,
@@ -537,8 +536,8 @@ impl ZenithSessionEngine {
         })
         .await??;
         let revision = if apply && !is_override && !applied_json.is_empty() {
-            Some(self.commit_source_inner(
-                Some(base_rev),
+            Some(self.commit_source_checked(
+                base_rev,
                 after.clone(),
                 "doc.fix".to_owned(),
                 applied_json.len(),
@@ -590,8 +589,8 @@ impl ZenithSessionEngine {
             TxStatus::Accepted | TxStatus::AcceptedWithWarnings
         );
         let committed_rev = if apply && accepted {
-            Some(self.commit_source_inner(
-                Some(current_rev),
+            Some(self.commit_source_checked(
+                current_rev,
                 tx_result.source_after.clone(),
                 "doc.tx".to_owned(),
                 op_count,

@@ -326,31 +326,31 @@ pub(crate) fn register(
                     let store_root = resolve_workspace_input_path(&read_root, WORKSPACE_STORE_DIR)?;
                     require_fs_grant(st.enforce_fs_grants, &ctx_clone, &store_root, false)?;
 
-                    let (read_target, write_target, inline_main) = match raw_path.as_deref() {
-                        Some(p) => {
-                            let resolved_in = resolve_workspace_input_path(&read_root, p)?;
-                            require_fs_grant(
-                                st.enforce_fs_grants,
-                                &ctx_clone,
-                                &resolved_in,
-                                false,
-                            )?;
-                            let write_root = write_root_res?;
-                            let resolved_out = resolve_workspace_output_path(&write_root, p)?;
-                            require_fs_grant(
-                                st.enforce_fs_grants,
-                                &ctx_clone,
-                                &resolved_out,
-                                true,
-                            )?;
-                            (Some(resolved_in), Some(resolved_out), None)
-                        }
-                        None => (
-                            None,
-                            None,
-                            Some(st.engine.current_source().await.into_bytes()),
-                        ),
-                    };
+                    let (read_target, write_target, inline_main, base_rev) =
+                        match raw_path.as_deref() {
+                            Some(p) => {
+                                let resolved_in = resolve_workspace_input_path(&read_root, p)?;
+                                require_fs_grant(
+                                    st.enforce_fs_grants,
+                                    &ctx_clone,
+                                    &resolved_in,
+                                    false,
+                                )?;
+                                let write_root = write_root_res?;
+                                let resolved_out = resolve_workspace_output_path(&write_root, p)?;
+                                require_fs_grant(
+                                    st.enforce_fs_grants,
+                                    &ctx_clone,
+                                    &resolved_out,
+                                    true,
+                                )?;
+                                (Some(resolved_in), Some(resolved_out), None, None)
+                            }
+                            None => {
+                                let (src, rev) = st.engine.current_source_with_rev().await;
+                                (None, None, Some(src.into_bytes()), Some(rev))
+                            }
+                        };
 
                     let doc_id_clone = doc_id.clone();
                     let cid_clone = cid.clone();
@@ -481,10 +481,19 @@ pub(crate) fn register(
                     .await
                     .map_err(|e| ZenithAxpError::TaskJoin(e.to_string()).into_axp_error())??;
 
-                    let revision = next_source.map(|src| {
-                        st.engine
-                            .commit_source(src, "workspace.promote".to_owned(), 1)
-                    });
+                    let revision = match (next_source, base_rev) {
+                        (Some(src), Some(expected_rev)) => Some(
+                            st.engine
+                                .commit_source_checked(
+                                    expected_rev,
+                                    src,
+                                    "workspace.promote".to_owned(),
+                                    1,
+                                )
+                                .map_err(ZenithAxpError::into_axp_error)?,
+                        ),
+                        _ => None,
+                    };
 
                     InProcessOutput::json(&json!({
                         "doc_id": doc_id,

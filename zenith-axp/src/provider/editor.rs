@@ -112,6 +112,13 @@ pub(crate) fn register(
                 let scale = optional_f64(params, "scale").unwrap_or(1.0);
                 let emitter = ctx.emitter;
                 Box::pin(async move {
+                    if !scale.is_finite() || !(0.1..=8.0).contains(&scale) {
+                        return Err(AxpError::InvalidParams {
+                            reason: format!(
+                                "invalid `scale` {scale}; expected a finite number in 0.1..=8.0"
+                            ),
+                        });
+                    }
                     let mut cmd_params = serde_json::Map::new();
                     if let Some(p) = page_res? {
                         cmd_params.insert("page".to_owned(), json!(p));

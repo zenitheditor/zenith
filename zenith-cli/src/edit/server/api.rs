@@ -217,10 +217,7 @@ fn run(shared: &Shared, request: &Request, client: Option<&str>, diff: bool) -> 
         Some(_) => ZenithActor::ExternalController,
     };
     let phase = if ok {
-        ActivityPhase::ToolRunning {
-            tool: request.command.clone(),
-            label: request.command.clone(),
-        }
+        ActivityPhase::Idle
     } else {
         ActivityPhase::Error {
             message: format!("{} failed", request.command),

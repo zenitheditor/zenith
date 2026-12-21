@@ -476,7 +476,7 @@ fn start_axp_thread(
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     shared.set_axp_shutdown(shutdown_tx);
     let (source_tx, mut source_rx) =
-        tokio::sync::mpsc::unbounded_channel::<(u64, String, String)>();
+        tokio::sync::watch::channel::<Option<(u64, String, String)>>(None);
     shared.set_axp_source_tx(source_tx);
     let (bound_tx, bound_rx) = std::sync::mpsc::channel::<Result<SocketAddr, EditorError>>();
     let axp_shared = Arc::clone(shared);
@@ -508,9 +508,12 @@ fn start_axp_thread(
         host.attach_activity_bus(Arc::clone(&axp_shared.activity));
         let commit_shared = Arc::clone(&axp_shared);
         host.engine()
-            .set_on_commit(Arc::new(move |next_source: &str| {
+            .set_on_commit(Arc::new(move |rev: u64, next_source: &str| {
                 let Some((summary, studio_state)) = tokio::task::block_in_place(|| {
                     let mut doc = commit_shared.doc();
+                    if !commit_shared.accept_axp_rev(rev) {
+                        return None;
+                    }
                     let summary = match doc.apply_external_source(next_source) {
                         Ok(Some(summary)) => summary,
                         Ok(None) => return None,
@@ -580,16 +583,15 @@ fn start_axp_thread(
             let sync_engine = host.engine().clone();
             let sync_shared = Arc::clone(&axp_shared);
             let sync_task = tokio::spawn(async move {
-                while let Some(mut item) = source_rx.recv().await {
-                    while let Ok(newer) = source_rx.try_recv() {
-                        item = newer;
+                while source_rx.changed().await.is_ok() {
+                    let item = source_rx.borrow_and_update().clone();
+                    if let Some((seq, src, summary)) = item {
+                        sync_engine
+                            .sync_external_source_if(src, summary, || {
+                                sync_shared.current_axp_sync_seq() == seq
+                            })
+                            .await;
                     }
-                    let (seq, src, summary) = item;
-                    sync_engine
-                        .sync_external_source_if(src, summary, || {
-                            sync_shared.current_axp_sync_seq() == seq
-                        })
-                        .await;
                 }
             });
             if let Err(e) = axp_transport::serve_with_shutdown(listener, state, async {

@@ -129,6 +129,9 @@ pub(crate) fn register(
                     }
                     let page = page_res?;
                     let (src, dir) = resolved?.load().await?;
+                    if cancel_token.is_cancelled() {
+                        return Err(AxpError::JobCancelled);
+                    }
                     if let Some(em) = &emitter {
                         em.emit_progress(15.0, "analyzing page perception metrics", None);
                     }
