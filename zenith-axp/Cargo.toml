@@ -1,0 +1,43 @@
+[package]
+name = "zenith-axp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "In-process AXP host runtime, deterministic design capabilities, and loopback router for Zenith"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+axp-core = { workspace = true }
+axp-proto = { workspace = true, features = ["rkyv"] }
+axp-studio = { workspace = true }
+axp-transport = { workspace = true, features = ["sonic"] }
+axum = "0.8"
+bytes = "1"
+rayon = "1.12"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+zenith-core = { workspace = true, default-features = false }
+zenith-editor = { workspace = true }
+zenith-layout = { workspace = true }
+zenith-perception = { workspace = true }
+zenith-pipeline = { workspace = true }
+zenith-render = { workspace = true }
+zenith-scene = { workspace = true }
+zenith-session = { workspace = true }
+zenith-tx = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["net"] }
+tower = "0.5"
+zenith-core = { workspace = true, features = ["bundled-fonts-extended"] }
+
+[lints]
+workspace = true

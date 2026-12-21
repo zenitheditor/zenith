@@ -527,7 +527,7 @@ Run `zenith <command> --help` for flags (each prints a description and an exampl
 | **Theme**     | `theme new` (synthesize a token pack from brand colours)                                                  |
 | **History**   | `history` · `undo` · `redo` · `version` · `restore` · `sync`                                              |
 | **Workspace** | `scratch new/list/show` · `candidate <status>` · `promote --into <page>` · `finalize` · `bundle/unbundle` |
-| **Agent**     | `plugin install` · `plugin uninstall` · `plugin list` · `mcp`                                             |
+| **Agent**     | `plugin install` · `plugin uninstall` · `plugin list` · `axp`                                             |
 
 </details>
 
@@ -650,16 +650,7 @@ The build job reads repository and workflow metadata. The deploy job alone gets 
 
 ### Agents and MCP
 
-Agents drive the same session the page shows. Over HTTP, `POST /api/cmd` runs an editor command (`{"command":"commands.list"}` lists them). Edits from an agent appear live in the page. Over MCP, six tools expose the engine. They open and save only `.zen` files. The read root is the document's directory (or `root`). `/` is refused as a read root unless the server runs with `zenith mcp --root /`. A server holds at most 16 sessions: a new one evicts the least recently used session without unsaved edits.
-
-| Tool | Purpose |
-| --- | --- |
-| `zenith_editor_open` | Open a `.zen` file in an editor session. Returns the session id. A dirty session needs `discard=true` to reopen. |
-| `zenith_editor_command` | Run one editor command on a session (`select.hit`, `gesture.commit`, `tx.apply`, `history.undo`, `file.save`, and more). Text edits need the session `version`. |
-| `zenith_editor_render` | Render a session page to PNG. Renders the last valid text while the text has errors (`stale: true`). |
-| `zenith_editor_sessions` | List the sessions: id, kind (local or attached), path, version, dirty, valid, conflict. |
-| `zenith_editor_close` | Close a session. Unsaved edits need `discard=true`. Closing an attached session only forgets it. |
-| `zenith_editor_attach` | Attach to a running `zenith edit` on this machine, so the person watching the page sees the agent's edits. Pass the URL it printed. |
+Agents drive the same session the page shows. Over HTTP, `POST /api/cmd` runs an editor command (`{"command":"commands.list"}` lists them). Edits from an agent appear live in the page. For protocol-driven agents, start `zenith edit --axp-bind 127.0.0.1:<port> --axp-token <token>` or run `zenith axp` (see [AXP server](#axp-server-native-protocol--mcp-edge) below).
 
 </details>
 
@@ -721,84 +712,20 @@ zenith plugin install --force
 
 `--force` overwrites differing installed files, including user changes. Without it, differing files remain untouched. Remove installs with `zenith plugin uninstall`.
 
-### MCP server (remote / CI / hosted agents)
+### AXP server (native protocol + `/mcp` edge)
 
-For agents that discover capabilities through the Model Context Protocol — or for CI and
-hosted/SaaS pipelines — Zenith runs as a first-class MCP server. It is **not** a thin CLI
-wrapper: tool results are trimmed structured JSON, schema detail is fetched on demand via a
-single `zenith_schema` tool (so the model never carries every node/op schema), large or binary
-artifacts (renders, big trees, diffs) come back as **resource links** into a content-addressed
-store instead of being inlined, and documents are addressable by `doc-id` so agents stop
-juggling paths. The full author loop is exposed — `zenith_schema`, `zenith_validate`,
-`zenith_inspect`, `zenith_tokens`, `zenith_tx`, `zenith_fix`, `zenith_render`, `zenith_perceive`, `zenith_fmt`, `zenith_merge`,
-`zenith_theme_new`, plus the scratch/candidate/promote/finalize workspace tools. Pointer-style editing (hit-test, drag, undo, live render) uses the `zenith_editor_*` tools described under [Browser editor](#agents-and-mcp).
+For protocol-driven, remote, CI, or hosted agents, **`zenith axp`** runs the native AXP 1.0 host
+runtime with a built-in `/mcp` Streamable-HTTP edge:
 
-| MCP render parameter | Contract |
-| --- | --- |
-| `format` | Required: `png`, `svg`, `pdf`, or `scene`. |
-| `page` | One-based. Defaults to every PDF page and page 1 for other formats. |
-| `raster_scale` | SVG/PDF fallback resolution. Finite `0 < F <= 4`, default 1. |
-| `scale` / `contact_sheet` | PNG only. |
-| `out` | Optional protected file write alongside the artifact resource link. |
-| `diagnostics` | Includes soft diagnostics. Fallback reports remain visible when false. |
+- **6 meta-tools** for progressive discovery and execution over all 21 `zenith.*` capabilities
+  (`doc.*`, `render.page` including `html` and `email`, `perceive.page`, `editor.*`, and
+  `workspace.{scratch,candidate,promote,finalize}`).
+- **Lazy `state://` URIs** with monotonic revisions instead of eagerly stuffing full documents
+  into tool replies.
+- **Content-addressed `ArtifactStore`** for binary and large outputs (PNG, PDF, SVG, scene JSON,
+  HTML decks, and email bundles with separate `text/plain` and CID attachment artifacts — never
+  base64-inlined).
 
-MCP `zenith_merge` supports `format: png|svg|pdf`, with PNG as the default. PDF writes one file per row with all its pages. SVG and PDF accept finite `raster_scale` values within `0 < F <= 4`, default 1. With PDF, `combine` also writes one PDF of every successful row's pages. Document, local, and global batch policy apply. Structured responses retain committed paths and partial rows. Manifest write errors retain row counts and mark the tool result as an error. There is no MCP variant tool.
-
-Run it over stdio (the default transport):
-
-```bash
-zenith mcp
-```
-
-Point any MCP-aware client at it:
-
-```json
-{
-  "mcpServers": {
-    "zenith": { "command": "zenith", "args": ["mcp"] }
-  }
-}
-```
-
-…or, for Claude Code: `claude mcp add zenith -- zenith mcp`.
-
-**Remote / hosted serving.** Build with the optional `http` feature and serve native
-Streamable-HTTP at a single `/mcp` endpoint. The transport runs on the same bounded `std::net`
-HTTP layer as `zenith edit` and adds no dependency:
-
-```bash
-cargo install --path zenith-cli --features http --locked
-zenith mcp --http 127.0.0.1:8080     # prints the token to stderr
-# test it:
-curl -s -XPOST http://127.0.0.1:8080/mcp \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
-
-The tools read and write files, so the HTTP transport checks every request before it reads the body:
-
-- **Bind.** Loopback only. `--allow-remote` allows another address. The traffic is plain HTTP: put a TLS reverse proxy in front.
-- **Token.** `Authorization: Bearer <token>`. The token is `ZENITH_MCP_TOKEN` (at least 32 characters), else a random one printed to stderr at start.
-- **Host and Origin.** `Host` must be `localhost`, an IP address, the `--http` host, or an `--allow-host` name. A browser `Origin` must name the same host.
-- **Body.** `Content-Type: application/json`, at most 8 MiB.
-- **Root.** Every tool path (documents, outputs, data, bundles) must lie under `--root`, by default the working directory. Over stdio, `--root` is optional. Under a root, every file a document reads (imports, assets, data, the local `.zenith.kdl`) is confined to the root. The user-level global config (`$HOME/.config/zenith/config.kdl`) and system fonts are not confined.
-
-The workspace store (scratch candidates, version history, rendered resource artifacts) lives
-under `$XDG_DATA_HOME/zenith` (`~/.local/share/zenith` by default); set `ZENITH_DATA_DIR` to
-relocate it for isolated/hosted deployments.
-
-> **Local agents should prefer the CLI + skill**, not MCP. Running `zenith` directly (taught by
-> `zenith plugin install`) is the fastest path when the environment can run the binary. Reach
-> for the MCP server when it can't — remote hosts, CI, sandboxes, or hosted/production services
-> where you want the full read+write surface behind a protocol. The server is first-class there.
-
-The repo ships a [`server.json`](./server.json) (MCP registry manifest). The manual
-**Publish MCP** workflow publishes the matching npm launcher and registry entry for a selected
-stable tag (via GitHub OIDC — no registry token needed), so Zenith stays discoverable from MCP
-directories and can be launched by clients through `npx -y @zenitheditor/zenith-mcp`.
-
-- MCP Registry name: `mcp-name: io.github.zenitheditor/zenith`
 
 </details>
 

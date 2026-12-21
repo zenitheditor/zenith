@@ -64,7 +64,8 @@ const OTHER_THEME: &str = "sunset";
 /// `<kind>.<theme>/<kind>.pdf`. `<theme>` is `default` or [`OTHER_THEME`].
 fn render_all() -> BTreeMap<String, String> {
     let config = NoConfig;
-    let host = Host::new(&NativeFs, &config)
+    let fs = NativeFs::unconfined();
+    let host = Host::new(&fs, &config)
         .with_local_fonts(&NoLocalFonts)
         .with_runner(&ThreadPoolRunner);
     let dir = Some(Path::new("."));

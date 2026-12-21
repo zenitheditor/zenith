@@ -5,6 +5,7 @@ use std::net::TcpStream;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use zenith_axp::{ActivityPhase, ZenithActor};
 use zenith_core::fix::unified_diff;
 use zenith_editor::Request;
 
@@ -181,8 +182,9 @@ fn run(shared: &Shared, request: &Request, client: Option<&str>, diff: bool) -> 
     } = ran;
     shared.note_clean(doc.dirty());
     shared.hub.send(events);
+    let ok = result.is_ok();
     let mut out = json!({
-        "ok": result.is_ok(),
+        "ok": ok,
         "command": request.command,
         "version": doc.session().version,
         "dirty": doc.dirty(),
@@ -210,6 +212,27 @@ fn run(shared: &Shared, request: &Request, client: Option<&str>, diff: bool) -> 
             obj.insert("diff".into(), Value::String(diff_text(&doc, change)));
         }
     }
+    let actor = match client {
+        None | Some("browser") => ZenithActor::Human,
+        Some(_) => ZenithActor::ExternalController,
+    };
+    let phase = if ok {
+        ActivityPhase::Idle
+    } else {
+        ActivityPhase::Error {
+            message: format!("{} failed", request.command),
+        }
+    };
+    let studio_state = Shared::snapshot_studio_state(&doc, Some(request.command.clone()));
+    let ui_tree = change.is_some().then(|| Shared::snapshot_ui_tree(&doc));
+    if change.is_some() {
+        shared.push_axp_source(doc.current_source(), request.command.clone());
+    }
+    drop(doc);
+    if let Some(tree) = ui_tree {
+        shared.activity.set_ui_tree(tree);
+    }
+    shared.record_activity(actor, phase, client.map(str::to_owned), studio_state);
     Response::json(200, &out)
 }
 

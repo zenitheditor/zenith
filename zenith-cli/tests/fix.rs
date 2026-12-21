@@ -306,37 +306,6 @@ fn parse_error_exits_two() {
 }
 
 #[test]
-fn mcp_fix_tool_dry_runs_then_applies() {
-    use zenith_cli::mcp::handle_message;
-
-    let env = Env::new();
-    env.draft();
-    let before = env.read();
-    let doc = env.doc().to_string_lossy().into_owned();
-    let call = |apply: bool| -> Value {
-        let line = serde_json::json!({
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "zenith_fix", "arguments": { "doc": doc, "apply": apply } }
-        });
-        handle_message(&line.to_string()).expect("response")
-    };
-
-    let dry = call(false);
-    let result = &dry["result"]["structuredContent"];
-    assert_eq!(dry["result"]["isError"], false, "{dry:#}");
-    assert_eq!(result["changed"], true, "{dry:#}");
-    assert_eq!(result["applied"].as_array().map(Vec::len), Some(6));
-    assert_eq!(result["error_count"], 1);
-    assert_eq!(env.read(), before, "dry-run writes nothing");
-
-    let applied = call(true);
-    assert_eq!(applied["result"]["isError"], false, "{applied:#}");
-    assert_ne!(env.read(), before);
-    let again = call(true);
-    assert_eq!(again["result"]["structuredContent"]["changed"], false);
-}
-
-#[test]
 fn clean_fix_reports_compile_stage_diagnostics_like_validate() {
     let env = Env::new();
     env.draft();

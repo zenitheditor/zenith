@@ -1,4 +1,4 @@
-# Agentic workflow — candidates, history, MCP
+# Agentic workflow — candidates, history, AXP / MCP
 
 Takes a vague brief to a finished, auditable design. The `.zen` holds only final content.
 
@@ -58,32 +58,14 @@ Critique method: `references/design-critique.md`.
 
 Name a checkpoint before risky steps such as promotion.
 
-## 6. MCP
+## 6. AXP (native) and MCP (deprecated legacy)
 
-Prefer the CLI when it can run. Use `zenith mcp` for remote, CI, sandboxed, or hosted agents.
+Prefer the CLI when it can run. For protocol-driven, remote, CI, sandboxed, or hosted agents, use **`zenith axp`** — the native AXP 1.0 runtime with a built-in `/mcp` Streamable-HTTP edge:
 
-- A `doc` argument accepts a path or the 26-character `doc-id`.
-- Schema, fonts, theme creation, and workspace `unbundle` do not require `doc`.
-- Check each tool schema and operation requirements before calling.
-- Large and binary results come back as resource links. Read them with `resources/read`.
-- Transport is stdio. `zenith mcp --http <ADDR>` serves Streamable-HTTP (needs the `http` build feature).
-- History commands (`history`, `undo`, `redo`, `version`, `restore`, `sync`) are CLI-only.
-
-| CLI | MCP tool |
-| --- | --- |
-| `schema` | `zenith_schema` |
-| `tx` | `zenith_tx` |
-| `validate` | `zenith_validate` |
-| `fix` | `zenith_fix` (`apply`) |
-| `render` | `zenith_render` (`format`, `page`, `raster_scale`, `out`, `diagnostics`, PNG `scale`/`contact_sheet`) |
-| `perceive page` | `zenith_perceive` (`page`, `all_pages`) |
-| `inspect` / `tokens` / `fmt` / `fonts` | `zenith_inspect` / `zenith_tokens` / `zenith_fmt` / `zenith_fonts` |
-| `workspace scratch` / `candidate` / `promote` | `zenith_workspace_scratch` / `zenith_workspace_candidate` / `zenith_workspace_promote` |
-| `workspace finalize` / `bundle` / `unbundle` | `zenith_workspace_finalize` |
-| `merge` / `theme new` | `zenith_merge` / `zenith_theme_new` |
-| `edit` | `zenith_editor_open` / `zenith_editor_command` / `zenith_editor_render` / `zenith_editor_sessions` / `zenith_editor_close` / `zenith_editor_attach` |
-
-Render parameters and fallback contracts: `export.md`. PDF defaults to every page. SVG defaults to page 1. Fallback diagnostics remain visible with `diagnostics=false`. MCP merge exports PNG by default or SVG with `format: svg`. SVG accepts `raster_scale`. Batch policy and partial output contracts match CLI merge. Structured reports retain committed paths after row or manifest errors. There is no MCP variant tool.
+- **6 meta-tools** for progressive discovery and invocation across all 20 `zenith.*` capabilities (no full schema bloat upfront).
+- **Lazy `state://` URIs** (`state://project/summary`, `state://document/source`, `state://document/diagnostics`, `state://document/outline`, `state://document/tokens`, `state://document/history`, `state://selection/active`, `state://editor/sessions`, `state://workspace/files`) with monotonic revision tracking.
+- **Content-addressed `ArtifactStore`** for binary and large outputs (`png`, `pdf`, `svg`, `scene`, `html`, `email` with separate `text_artifact` and CID attachment artifacts — never base64-inlined).
+- **Workspace-confined lifecycle** (`zenith.workspace.scratch`, `zenith.workspace.candidate`, `zenith.workspace.promote`, `zenith.workspace.finalize` supporting `finalize` | `bundle` | `unbundle`).
 
 ## Not implemented
 

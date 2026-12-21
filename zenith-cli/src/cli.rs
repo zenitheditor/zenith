@@ -8,6 +8,7 @@
 //!
 //! Submodules:
 //! - `asset` — `AssetArgs`, `AssetSub`, `AssetImportArgs`, `AssetZpxBakeArgs`.
+//! - `axp` — `AxpArgs`.
 //! - `edit` — `EditArgs`.
 //! - `fix` — `FixArgs`.
 //! - `library` — `LibraryArgs`, `LibrarySub`, and library item arg types.
@@ -17,6 +18,7 @@
 //! - `workspace` — `WorkspaceArgs`, `WorkspaceSub`, scratch, candidate, and promote arg types.
 
 mod asset;
+mod axp;
 mod batch;
 mod edit;
 mod fix;
@@ -31,6 +33,7 @@ mod tx;
 mod workspace;
 
 pub use asset::{AssetArgs, AssetImportArgs, AssetSub, AssetZpxBakeArgs};
+pub use axp::AxpArgs;
 pub use batch::{MergeArgs, VariantArgs};
 pub use edit::EditArgs;
 pub use fix::FixArgs;
@@ -43,7 +46,6 @@ pub use plugin::{
     AgentFlags, PluginArgs, PluginInstallArgs, PluginSub, PluginUninstallArgs, ScopeArg,
 };
 pub use reflow::ReflowArgs;
-pub(crate) use render::parse_bleed_dim_px;
 pub use render::{
     DuplexArg, ImposeArg, PdfColorspaceArg, RenderArgs, VideoCodecArg, VideoEncoderArg,
 };
@@ -266,22 +268,6 @@ pub enum Command {
     /// Install the Zenith agent skill into AI coding tools (Claude Code, Codex, OpenCode, …).
     Plugin(PluginArgs),
 
-    /// Run Zenith as an MCP server over stdio (for remote/CI/server agents).
-    ///
-    /// Run Zenith as a Model Context Protocol (MCP) server over stdio, exposing the
-    /// command surface (validate, inspect, tokens, fmt, render, tx, merge, theme) as MCP tools for any
-    /// MCP-aware client.
-    ///
-    /// For a LOCAL agent, prefer installing the CLI and the skill
-    /// (`zenith plugin install`) and running commands directly. This MCP server is for
-    /// environments where a local binary is not suitable (remote, CI, sandboxed, hosted agents) —
-    /// and it is a first-class surface there: tools return trimmed structured results, fetch schema
-    /// detail on demand (`zenith_schema`), hand back large/binary artifacts as resource links, and
-    /// drive the full scratch/candidate/promote/finalize workspace loop by doc-id.
-    /// Defaults to the stdio transport; pass `--http <ADDR>` for native Streamable-HTTP
-    /// (requires the `http` build feature).
-    Mcp(McpArgs),
-
     /// List fonts available to the renderer, or inspect OpenType features/alternates.
     ///
     /// Bare `zenith fonts` discovers fonts in two clearly-separated sections:
@@ -333,38 +319,9 @@ zenith fonts features ./MyFont.ttf")]
     /// inspect candidates; use `zenith workspace candidate` to transition their
     /// lifecycle status (draft → selected | rejected).
     Workspace(WorkspaceArgs),
-}
 
-/// Arguments for `zenith mcp`.
-#[derive(Debug, Args)]
-#[command(
-    after_help = "Configure your MCP client to launch `zenith mcp` (command: \"zenith\", args: \
-[\"mcp\"]). Logs go to stderr; stdout carries the JSON-RPC protocol."
-)]
-pub struct McpArgs {
-    /// Serve over native Streamable-HTTP at this address (e.g. 127.0.0.1:8080)
-    /// instead of stdio. Requires a build with the `http` feature. Every
-    /// request needs `Authorization: Bearer <token>`: the token is printed to
-    /// stderr at start, or read from `ZENITH_MCP_TOKEN`.
-    #[arg(long, value_name = "ADDR")]
-    pub http: Option<String>,
-
-    /// Directory every tool path must stay under (documents, outputs, data,
-    /// bundles). Default: none over stdio, the working directory over
-    /// `--http`. `/` (or a drive root) also allows the editor tools to read
-    /// the whole filesystem.
-    #[arg(long, value_name = "DIR")]
-    pub root: Option<PathBuf>,
-
-    /// Allow a non-loopback `--http` address. The traffic is plain HTTP: put
-    /// a TLS reverse proxy in front.
-    #[arg(long, requires = "http")]
-    pub allow_remote: bool,
-
-    /// Accept this name in the `Host` header of `--http` requests (for a
-    /// reverse proxy). Repeat for several names.
-    #[arg(long, value_name = "NAME", requires = "http")]
-    pub allow_host: Vec<String>,
+    /// Run the headless AXP host server over loopback HTTP or Unix socket.
+    Axp(AxpArgs),
 }
 
 /// Arguments for `zenith update`.

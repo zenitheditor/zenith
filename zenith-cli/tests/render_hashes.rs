@@ -97,7 +97,8 @@ fn assert_renders(name: &str, format: &str, diagnostics: &[Diagnostic]) {
 /// `<stem>/page-N.png`, `<stem>/page-N.svg`, and `<stem>/<stem>.pdf`.
 fn render_all() -> BTreeMap<String, String> {
     let config = NoConfig;
-    let host = Host::new(&NativeFs, &config)
+    let fs = NativeFs::unconfined();
+    let host = Host::new(&fs, &config)
         .with_local_fonts(&NoLocalFonts)
         .with_runner(&ThreadPoolRunner);
     let dir = Some(Path::new(EXAMPLES));

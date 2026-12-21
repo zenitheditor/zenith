@@ -183,13 +183,8 @@
 //! engine stay in force for every text-changing command.
 
 mod browser;
-pub(crate) mod client;
 pub(crate) mod doc;
 mod http;
 mod server;
 
-#[cfg(feature = "http")]
-pub(crate) use http::{HttpError, HttpRequest, Limits, Method, Response, read_body, read_head};
 pub use server::{EditOptions, EditServer, Interrupt, StopHandle};
-#[cfg(feature = "http")]
-pub(crate) use server::{Token, split_host};

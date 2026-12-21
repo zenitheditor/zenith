@@ -24,7 +24,8 @@ stable contract; `zenith-geometry` depends on no other Zenith crate; `zenith-cor
 - `zenith-editor/` — the editor engine: stateless `execute(env, session, request)` over a serializable `Session` (selection, gestures to tx ops, text-delta history, render). Shared by the browser module, `zenith edit`, and MCP; wasm-safe like `zenith-pipeline`.
 - `zenith-editor-wasm/` — `wasm32-wasip1` command module of the editor engine: one JSON request on stdin, one JSON response on stdout. Backs the static browser editor. `publish = false`.
 - `zenith-editor/benches/` — `zenith-editor-bench`: fluxbench benches of the editor loops. `publish = false`.
-- `zenith-cli/` — the `zenith` binary (crate package name `zenith-tool`): command dispatch, clap, JSON/human output, MCP; render/validate logic goes in `zenith-pipeline`, not here. `src/main.rs` is thin; logic lives in `src/lib.rs` and `src/commands/`.
+- `zenith-axp/` — native AXP 1.0 host runtime, session engine, capability providers, `state://` URIs, and `/mcp` edge.
+- `zenith-cli/` — the `zenith` binary (crate package name `zenith-tool`): command dispatch, clap, JSON/human output, AXP; render/validate logic goes in `zenith-pipeline`, not here. `src/main.rs` is thin; logic lives in `src/lib.rs` and `src/commands/`.
 - `examples/` — runnable `.zen` documents (keep them valid against the current parser).
 - `assets/` — bundled fonts (`zenith-core/assets/fonts/`) and embedded library presets (`assets/libraries/`). **Committed.**
 - `conformance/` — regenerable rendered proof of simulation scenarios. **Gitignored**; never stage it.

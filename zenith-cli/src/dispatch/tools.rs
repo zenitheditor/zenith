@@ -1,12 +1,12 @@
-//! Dispatch for the tool commands: `new`, `update`, `plugin`, `mcp`,
-//! `fonts`, and `schema`.
+//! Dispatch for the tool commands: `new`, `update`, `plugin`, `fonts`, and
+//! `schema`.
 
 use std::process::ExitCode;
 
-use crate::cli::{self, FontsArgs, McpArgs, NewArgs, PluginArgs, SchemaArgs, UpdateArgs};
+use crate::cli::{self, FontsArgs, NewArgs, PluginArgs, SchemaArgs, UpdateArgs};
 use crate::cli_helpers::{scope_from_arg, shell_word, targets_from_flags};
 use crate::report::CliError;
-use crate::{commands, mcp, selfupdate};
+use crate::{commands, selfupdate};
 
 use super::output::warn;
 
@@ -152,39 +152,6 @@ pub(super) fn dispatch_plugin(args: PluginArgs) -> ExitCode {
             a.dry_run,
         )),
         cli::PluginSub::List => ExitCode::from(commands::plugin::run_list(project_root)),
-    }
-}
-
-pub(super) fn dispatch_mcp(args: McpArgs) -> ExitCode {
-    // Over HTTP, tool paths stay under the working directory unless a root
-    // is given: a leaked token then cannot reach the rest of the disk.
-    let root = match (&args.root, &args.http) {
-        (Some(root), _) => Some(root.clone()),
-        (None, Some(_)) => match std::env::current_dir() {
-            Ok(dir) => Some(dir),
-            Err(e) => {
-                eprintln!("zenith mcp: cannot read the working directory ({e}); pass --root <DIR>");
-                return ExitCode::from(2);
-            }
-        },
-        (None, None) => None,
-    };
-    if let Some(root) = root {
-        match mcp::set_root(&root) {
-            Ok(root) => eprintln!("zenith mcp: tool paths stay under '{}'", root.display()),
-            Err(e) => {
-                eprintln!("zenith mcp: {e}");
-                return ExitCode::from(2);
-            }
-        }
-    }
-    match args.http {
-        Some(addr) => ExitCode::from(mcp::run_http(&mcp::HttpOptions {
-            addr,
-            allow_remote: args.allow_remote,
-            allow_hosts: args.allow_host,
-        })),
-        None => ExitCode::from(mcp::run()),
     }
 }
 

@@ -100,7 +100,7 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "asset.read_failed",
         Severity::Error,
         "A declared asset file cannot be read: a locked render cannot read it, or the host \
-         refuses the path (a file outside the `zenith mcp --root` or `zenith edit` root).",
+         refuses the path (a file outside the `zenith axp` or `zenith edit` root).",
     ),
     info(
         "asset.sha256_missing",
@@ -111,6 +111,46 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "asset.sha256_mismatch",
         Severity::Error,
         "Asset file bytes do not match the declared sha256.",
+    ),
+    info(
+        "axp.bind_failed",
+        Severity::Error,
+        "Failed to bind the AXP server TCP listener on the configured loopback address.",
+    ),
+    info(
+        "axp.host_failed",
+        Severity::Error,
+        "Failed to initialize the AXP host for the requested document and options.",
+    ),
+    info(
+        "axp.io_failed",
+        Severity::Error,
+        "Failed to determine the current working directory for the AXP workspace root.",
+    ),
+    info(
+        "axp.policy_failed",
+        Severity::Error,
+        "Failed to build the AXP loopback security policy.",
+    ),
+    info(
+        "axp.read_failed",
+        Severity::Error,
+        "Failed to read the input `.zen` document for `zenith axp`.",
+    ),
+    info(
+        "axp.runtime_failed",
+        Severity::Error,
+        "Failed to start the async runtime for `zenith axp`.",
+    ),
+    info(
+        "axp.serve_failed",
+        Severity::Error,
+        "The AXP server encountered a runtime error while serving connections.",
+    ),
+    info(
+        "axp.stdio_failed",
+        Severity::Error,
+        "The AXP stdio server encountered an error while handling requests.",
     ),
     info(
         "block.unknown_child",

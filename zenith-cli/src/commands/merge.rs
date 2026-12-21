@@ -1,7 +1,5 @@
 //! Variable-data merge command wiring.
 
-mod bindings;
-mod blocking;
 mod combine;
 mod names;
 mod output;

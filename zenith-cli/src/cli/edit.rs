@@ -1,6 +1,7 @@
 //! Argument types for `zenith edit`.
 
 use clap::Args;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 /// Arguments for `zenith edit`.
@@ -48,6 +49,14 @@ pub struct EditArgs {
     /// Do not open the browser.
     #[arg(long)]
     pub no_open: bool,
+
+    /// Optional loopback address for a co-hosted AXP endpoint (e.g. `127.0.0.1:0`).
+    #[arg(long, value_name = "ADDR")]
+    pub axp_bind: Option<SocketAddr>,
+
+    /// Bootstrap bearer token required when `--axp-bind` is set.
+    #[arg(long, value_name = "TOKEN")]
+    pub axp_token: Option<String>,
 
     /// Print the start line as JSON: {schema, url, host, port, token, path}.
     #[arg(long)]

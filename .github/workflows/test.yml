@@ -84,6 +84,9 @@ jobs:
       # required.
       - name: Run tests
         run: cargo test --workspace --features ${{ env.ZENITH_CI_FEATURES }} --locked
+      - name: Run zenith-embed JS tests
+        if: matrix.os == 'ubuntu-latest'
+        run: node --test zenith-embed/tests/codec.test.mjs
 
   render-hashes-macos-x64:
     name: Render hashes (macos-15-intel)

@@ -37,6 +37,9 @@ zenith-producers = { workspace = true }
 zenith-zpx = { workspace = true }
 zenith-pipeline = { workspace = true }
 zenith-editor = { workspace = true }
+zenith-axp = { workspace = true }
+axp-transport = { workspace = true, features = ["sonic"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 # Embeds the fallback chain (Arabic, Hebrew, CJK SC, emoji) in the binary.
 zenith-fonts-fallback = { workspace = true, features = ["embed"] }
 clap = { version = "4", features = ["derive"] }
@@ -63,9 +66,7 @@ numr = "1.0"
 
 [features]
 default = []
-# Enable the in-binary HTTP transport for `zenith mcp --http` (otherwise `--http`
-# reports it was built out). It runs on the bounded `std::net` HTTP layer of
-# `zenith edit`, so it adds no dependency.
+# Enable the in-binary bounded `std::net` HTTP layer used by `zenith edit`.
 http = []
 # NVIDIA NVENC for `--video --encoder nvenc`. Needs nvcc at build time.
 nvenc = ["vidr/nvenc", "numr/cuda"]

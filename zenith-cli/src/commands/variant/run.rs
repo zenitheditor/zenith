@@ -201,7 +201,7 @@ pub fn run_variant_with_output_constraints(
     let fonts = build_font_provider(native::host(), &doc, project_dir, false)
         .map_err(|e| VariantCmdErr::new(e.message))?;
     let template_assets = match project_dir {
-        Some(dir) => build_asset_provider(&NativeFs, &doc, dir, false)
+        Some(dir) => build_asset_provider(&NativeFs::unconfined(), &doc, dir, false)
             .map_err(|e| VariantCmdErr::new(e.message))?,
         None => BytesAssetProvider::new(),
     };
@@ -301,8 +301,11 @@ pub fn run_variant_with_output_constraints(
 
                 // ── 6c. Gate on hard asset diagnostics ────────────────────
                 if let Some(dir) = project_dir {
-                    let missing_diags =
-                        collect_missing_asset_diagnostics(&NativeFs, &materialized, dir);
+                    let missing_diags = collect_missing_asset_diagnostics(
+                        &NativeFs::unconfined(),
+                        &materialized,
+                        dir,
+                    );
                     let hard: Vec<String> = missing_diags
                         .iter()
                         .filter(|d| d.is_error())

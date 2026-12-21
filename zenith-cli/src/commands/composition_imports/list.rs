@@ -80,7 +80,7 @@ pub(crate) fn run(src: &str, document_path: &Path, json: bool) -> Result<String,
     })?;
 
     let project_dir = document_path.parent();
-    let graph = load_import_graph(&NativeFs, &doc, project_dir);
+    let graph = load_import_graph(&NativeFs::unconfined(), &doc, project_dir);
     let document_label = document_path.display().to_string();
 
     if json {

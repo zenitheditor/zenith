@@ -29,6 +29,4 @@ pub mod validate;
 pub mod variant;
 pub mod workspace;
 
-pub(crate) use format::{
-    format_diagnostic_line, format_located_diagnostic_line, serialize_compact, serialize_pretty,
-};
+pub(crate) use format::{format_diagnostic_line, format_located_diagnostic_line, serialize_pretty};

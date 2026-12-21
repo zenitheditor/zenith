@@ -48,7 +48,7 @@ Read a reference only when a step fails or the task is not covered above:
 | Wording on a page, cold read | `references/copy.md` |
 | Brand kit | `references/brand.md` |
 | Icons | `references/icons.md` |
-| Candidates, history, MCP | `references/agentic-workflow.md` |
+| Candidates, history, AXP / MCP | `references/agentic-workflow.md` |
 | Size variants, CSV mail-merge | `references/variants.md` |
 | Patterns | `references/pattern.md` |
 | Recipe provenance | `references/recipes-model.md` |

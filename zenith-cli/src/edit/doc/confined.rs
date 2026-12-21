@@ -62,7 +62,7 @@ impl<'a> ConfinedFs<'a> {
 impl SourceFs for ConfinedFs<'_> {
     fn read(&self, path: &Path) -> Result<Vec<u8>, FsError> {
         let canonical = self.check(path)?;
-        NativeFs.read(&canonical)
+        NativeFs::unconfined().read(&canonical)
     }
 
     fn exists(&self, path: &Path) -> bool {
