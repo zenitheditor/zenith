@@ -31,12 +31,6 @@ impl Token {
         Ok(Self(bytes.iter().map(|b| format!("{b:02x}")).collect()))
     }
 
-    /// A token with a configured `secret`.
-    #[cfg(feature = "http")]
-    pub(crate) fn from_secret(secret: String) -> Self {
-        Self(secret)
-    }
-
     /// The token text.
     pub(crate) fn as_str(&self) -> &str {
         &self.0

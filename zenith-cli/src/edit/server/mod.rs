@@ -21,6 +21,4 @@ mod run;
 mod shared;
 mod slots;
 
-#[cfg(feature = "http")]
-pub(crate) use guard::{Token, split_host};
 pub use run::{EditOptions, EditServer, Interrupt, StopHandle};
