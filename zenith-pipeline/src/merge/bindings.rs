@@ -2,8 +2,6 @@
 
 use super::run::MergeError;
 
-// ── Internal binding types ────────────────────────────────────────────────────
-
 /// Maps a node id to the CSV column that supplies its replacement text.
 pub(super) struct DataBinding {
     pub(super) node_id: String,
@@ -16,11 +14,7 @@ pub(super) struct AssetBinding {
     pub(super) column: String,
 }
 
-// ── collect_data_nodes ────────────────────────────────────────────────────────
-
 /// Return an error if `role` starts with `"data."` on a non-text, non-image node.
-///
-/// The error message and format live here exactly once.
 fn reject_data_role_on_non_text(role: Option<&str>, id: &str) -> Result<(), MergeError> {
     if let Some(role) = role
         && role.starts_with("data.")
@@ -37,7 +31,7 @@ fn reject_data_role_on_non_text(role: Option<&str>, id: &str) -> Result<(), Merg
 /// `role="data.<column>"` attribute.
 ///
 /// `Node::Text` bindings are collected into `out`; `Node::Image` bindings are
-/// collected into `asset_out`.  Any other variant with a `data.*` role is a
+/// collected into `asset_out`. Any other variant with a `data.*` role is a
 /// hard [`MergeError`].
 ///
 /// Recurses into `Node::Frame`, `Node::Group`, and `Node::Table` cell children.
@@ -135,10 +129,7 @@ pub(super) fn collect_data_nodes(
             zenith_core::Node::Mesh(n) => {
                 reject_data_role_on_non_text(n.role.as_deref(), &n.id)?;
             }
-            zenith_core::Node::Unknown(_n) => {
-                // UnknownNode has no id or role field; data.* roles cannot be
-                // placed on unknown nodes (the parser would not parse them).
-            }
+            zenith_core::Node::Unknown(_n) => {}
         }
     }
     Ok(())

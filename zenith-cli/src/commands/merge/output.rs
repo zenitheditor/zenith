@@ -14,40 +14,60 @@ pub fn build_manifest(
     name_by: Option<&str>,
     report: &MergeReport,
 ) -> crate::json_types::MergeManifest {
-    use sha2::{Digest, Sha256};
-    // Format version of the manifest schema itself. Bump ONLY when the manifest
-    // structure changes — never on a routine crate release (that would break
-    // CI byte-identical comparison).
-    const MANIFEST_FORMAT_VERSION: &str = "1";
-
-    let source_sha256 = format!("{:x}", Sha256::digest(doc_src.as_bytes()));
-    let data_sha256 = format!("{:x}", Sha256::digest(csv_src.as_bytes()));
-    let rows = report
-        .rows
-        .iter()
-        .filter(|r| !r.outputs.is_empty())
-        .map(|r| crate::json_types::ManifestRow {
-            row: r.row,
-            key: r.key.clone(),
-            outputs: r.outputs.clone(),
-            status: r.failure.as_ref().map(|_| "failed"),
-        })
-        .collect();
-    crate::json_types::MergeManifest {
-        schema: "zenith-merge-manifest-v1",
-        generator: MANIFEST_FORMAT_VERSION,
-        source_sha256,
-        data_sha256,
-        name_by: name_by.map(str::to_owned),
-        rows,
-        combined: report
-            .combined
-            .as_ref()
-            .filter(|combined| combined.failure.is_none())
-            .map(|combined| crate::json_types::ManifestCombined {
-                path: combined.path.display().to_string(),
-                rows: combined.rows.clone(),
+    use zenith_pipeline::merge::{MergeReport as PipelineReport, build_manifest_data};
+    let pipeline_report = PipelineReport {
+        rows: report
+            .rows
+            .iter()
+            .map(|r| zenith_pipeline::merge::RowResult {
+                row: r.row,
+                key: r.key.clone(),
+                outputs: r.outputs.clone(),
+                failure: r.failure.clone(),
+                diagnostics: Vec::new(),
+            })
+            .collect(),
+        combined: report.combined.as_ref().map(|c| match &c.failure {
+            None => Ok(zenith_pipeline::merge::CombinedBytes {
+                bytes: Vec::new(),
+                pages: c.pages,
+                rows: c.rows.clone(),
+                excluded: c.excluded.clone(),
             }),
+            Some(err) => Err(err.clone()),
+        }),
+    };
+    let combine_path = report
+        .combined
+        .as_ref()
+        .map(|c| c.path.display().to_string());
+    let data = build_manifest_data(
+        doc_src,
+        csv_src,
+        name_by,
+        &pipeline_report,
+        combine_path.as_deref(),
+    );
+    crate::json_types::MergeManifest {
+        schema: data.schema,
+        generator: data.generator,
+        source_sha256: data.source_sha256,
+        data_sha256: data.data_sha256,
+        name_by: data.name_by,
+        rows: data
+            .rows
+            .into_iter()
+            .map(|r| crate::json_types::ManifestRow {
+                row: r.row,
+                key: r.key,
+                outputs: r.outputs,
+                status: r.status,
+            })
+            .collect(),
+        combined: data.combined.map(|c| crate::json_types::ManifestCombined {
+            path: c.path,
+            rows: c.rows,
+        }),
     }
 }
 

@@ -3749,6 +3749,7 @@ dependencies = [
  "zenith-raster",
  "zenith-render",
  "zenith-scene",
+ "zenith-tx",
 ]
 
 [[package]]
