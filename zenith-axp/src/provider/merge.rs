@@ -20,10 +20,18 @@ use crate::schema::merge_run_schema;
 const MAX_MERGE_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
 fn read_bounded_utf8(path: &std::path::Path, label: &str) -> Result<String, AxpError> {
-    let meta = std::fs::metadata(path).map_err(|err| AxpError::JobSpawn {
-        reason: format!("failed to stat `{}`: {err}", path.display()),
+    use std::io::Read as _;
+
+    let file = std::fs::File::open(path).map_err(|err| AxpError::JobSpawn {
+        reason: format!("failed to open `{}`: {err}", path.display()),
     })?;
-    if meta.len() > MAX_MERGE_INPUT_BYTES {
+    let mut buf = String::new();
+    file.take(MAX_MERGE_INPUT_BYTES + 1)
+        .read_to_string(&mut buf)
+        .map_err(|err| AxpError::JobSpawn {
+            reason: format!("failed to read `{}`: {err}", path.display()),
+        })?;
+    if buf.len() as u64 > MAX_MERGE_INPUT_BYTES {
         return Err(AxpError::InvalidParams {
             reason: format!(
                 "{label} `{}` exceeds maximum size ({MAX_MERGE_INPUT_BYTES} bytes)",
@@ -31,9 +39,7 @@ fn read_bounded_utf8(path: &std::path::Path, label: &str) -> Result<String, AxpE
             ),
         });
     }
-    std::fs::read_to_string(path).map_err(|err| AxpError::JobSpawn {
-        reason: format!("failed to read `{}`: {err}", path.display()),
-    })
+    Ok(buf)
 }
 
 pub(crate) fn register(

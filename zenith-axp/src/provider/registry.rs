@@ -1,7 +1,7 @@
 //! Capability registry, grant helpers, path confinement helpers, and provider builder.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axp_core::{
     Error as AxpError, InProcessProvider, InvocationContext, Provider, RuntimeCapability,
@@ -12,11 +12,12 @@ pub use axp_studio::{
 };
 use serde_json::Value;
 
+use crate::controller::LiveStudioController;
 use crate::engine::ZenithSessionEngine;
 use crate::error::ZenithAxpError;
-use crate::provider::{doc, editor, merge, render, workspace};
+use crate::provider::{doc, editor, merge, render, ui, workspace};
 
-/// Canonical list of all 21 Zenith capability names exposed by the `"zenith"` provider.
+/// Canonical list of all 22 Zenith capability names exposed by the `"zenith"` provider.
 pub const ZENITH_CAPABILITY_NAMES: &[&str] = &[
     "zenith.schema.get",
     "zenith.fonts.list",
@@ -39,6 +40,7 @@ pub const ZENITH_CAPABILITY_NAMES: &[&str] = &[
     "zenith.workspace.candidate",
     "zenith.workspace.promote",
     "zenith.workspace.finalize",
+    "zenith.ui.action",
 ];
 
 /// Returns `RuntimeCapability::Tool(...)` grants for every Zenith in-process capability.
@@ -295,6 +297,7 @@ pub(crate) struct ProviderState {
     pub(crate) engine: ZenithSessionEngine,
     pub(crate) confinement: PathConfinement,
     pub(crate) enforce_fs_grants: bool,
+    pub(crate) live_controller: Arc<RwLock<Option<LiveStudioController>>>,
 }
 
 macro_rules! register_cap {
@@ -366,10 +369,28 @@ pub fn build_zenith_provider_with_options(
     confinement: PathConfinement,
     enforce_fs_grants: bool,
 ) -> Result<Arc<dyn Provider>, ZenithAxpError> {
+    build_zenith_provider_with_controller(
+        engine,
+        confinement,
+        enforce_fs_grants,
+        Arc::new(RwLock::new(None)),
+    )
+}
+
+/// Builds the in-process `"zenith"` [`Provider`] with explicit [`PathConfinement`],
+/// optional `fs.read` / `fs.write` capability grant enforcement, and a shared
+/// [`LiveStudioController`] slot for `zenith.ui.action`.
+pub fn build_zenith_provider_with_controller(
+    engine: ZenithSessionEngine,
+    confinement: PathConfinement,
+    enforce_fs_grants: bool,
+    live_controller: Arc<RwLock<Option<LiveStudioController>>>,
+) -> Result<Arc<dyn Provider>, ZenithAxpError> {
     let state = ProviderState {
         engine,
         confinement,
         enforce_fs_grants,
+        live_controller,
     };
     let builder = InProcessProvider::builder("zenith");
     let builder = doc::register(builder, &state);
@@ -377,5 +398,6 @@ pub fn build_zenith_provider_with_options(
     let builder = merge::register(builder, &state);
     let builder = editor::register(builder, &state);
     let builder = workspace::register(builder, &state);
+    let builder = ui::register(builder, &state);
     Ok(Arc::new(builder.build()?))
 }

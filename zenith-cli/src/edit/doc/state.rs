@@ -260,7 +260,7 @@ impl DocState {
 
     /// Run one engine request against the current session, over the
     /// confined native host.
-    pub(super) fn engine_call(&self, request: Request) -> Outcome {
+    pub(crate) fn engine_call(&self, request: Request) -> Outcome {
         let fs = ConfinedFs::new(&self.target.root);
         let host = Host {
             fs: &fs,

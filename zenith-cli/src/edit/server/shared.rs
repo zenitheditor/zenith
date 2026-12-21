@@ -4,7 +4,12 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use zenith_axp::{ActivityBus, ActivityPhase, StudioAutomationState, ZenithActor};
+use serde_json::{Value, json};
+use zenith_axp::{
+    ActivityBus, ActivityPhase, StudioAutomationState, UiElementRect, UiTreeSnapshot,
+    WindowGeometry, ZenithActor,
+};
+use zenith_editor::Request;
 
 use super::events::Hub;
 use super::guard::Guard;
@@ -102,15 +107,16 @@ impl Shared {
         self.axp_sync_seq.load(Ordering::Acquire)
     }
 
-    /// Accept an incoming AXP commit revision if newer than the last applied one.
+    /// Return `true` when `rev` is strictly newer than the last applied AXP commit.
     /// Callers must hold [`Shared::doc`] across this call.
-    pub(crate) fn accept_axp_rev(&self, rev: u64) -> bool {
-        let last = self.last_applied_axp_rev.load(Ordering::Acquire);
-        if rev <= last {
-            return false;
-        }
+    pub(crate) fn is_fresh_axp_rev(&self, rev: u64) -> bool {
+        rev > self.last_applied_axp_rev.load(Ordering::Acquire)
+    }
+
+    /// Record `rev` as applied after the incoming AXP commit succeeds.
+    /// Callers must hold [`Shared::doc`] across this call.
+    pub(crate) fn mark_axp_rev_applied(&self, rev: u64) {
         self.last_applied_axp_rev.store(rev, Ordering::Release);
-        true
     }
 
     /// Push a live document source update to the co-hosted AXP host, if enabled.
@@ -135,9 +141,80 @@ impl Shared {
         StudioAutomationState {
             doc_path: doc.path().display().to_string(),
             revision: doc.session().version,
-            active_page: 1,
+            active_page: doc.session().page.max(1),
             editor_session_count: 1,
             status,
+        }
+    }
+
+    /// Build a [`UiTreeSnapshot`] from the currently locked document's outline,
+    /// viewport, and active selection.
+    pub(crate) fn snapshot_ui_tree(doc: &DocState) -> UiTreeSnapshot {
+        let mut elements = vec![
+            UiElementRect {
+                id: "canvas.viewport".into(),
+                role: "canvas".into(),
+                enabled: true,
+                visible: true,
+                rect_physical: [0, 0, 1280, 800],
+            },
+            UiElementRect {
+                id: "toolbar.main".into(),
+                role: "toolbar".into(),
+                enabled: true,
+                visible: true,
+                rect_physical: [0, 0, 1280, 48],
+            },
+        ];
+
+        if let Ok(outline) = doc
+            .engine_call(Request::new("doc.outline", json!({})))
+            .result
+            && let Some(pages) = outline.get("pages").and_then(Value::as_array)
+        {
+            for page in pages {
+                let page_num = page.get("page").and_then(Value::as_u64).unwrap_or(1);
+                let w = page
+                    .get("w")
+                    .and_then(Value::as_f64)
+                    .map_or(0, |v| v.round() as i32);
+                let h = page
+                    .get("h")
+                    .and_then(Value::as_f64)
+                    .map_or(0, |v| v.round() as i32);
+                elements.push(UiElementRect {
+                    id: format!("page.{page_num}"),
+                    role: "page".into(),
+                    enabled: true,
+                    visible: true,
+                    rect_physical: [0, 0, w, h],
+                });
+                if let Some(children) = page.get("children").and_then(Value::as_array) {
+                    collect_outline_elements(children, &mut elements);
+                }
+            }
+        }
+
+        for id in &doc.session().selection {
+            elements.push(UiElementRect {
+                id: format!("selection.{id}"),
+                role: "selection".into(),
+                enabled: true,
+                visible: true,
+                rect_physical: [0, 0, 0, 0],
+            });
+        }
+
+        UiTreeSnapshot {
+            window_geometry: WindowGeometry {
+                x: 0,
+                y: 0,
+                w: 1280,
+                h: 800,
+                scale: 1.0,
+            },
+            safe_open_center: [640, 400],
+            elements,
         }
     }
 
@@ -227,5 +304,35 @@ impl Shared {
             other => other,
         };
         let _ = std::net::TcpStream::connect_timeout(&wake, std::time::Duration::from_secs(1));
+    }
+}
+
+fn collect_outline_elements(layers: &[Value], out: &mut Vec<UiElementRect>) {
+    for layer in layers {
+        if let Some(id) = layer.get("id").and_then(Value::as_str) {
+            let role = layer
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("node")
+                .to_owned();
+            let visible = layer
+                .get("visible")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let locked = layer
+                .get("locked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            out.push(UiElementRect {
+                id: format!("node.{id}"),
+                role,
+                enabled: !locked,
+                visible,
+                rect_physical: [0, 0, 0, 0],
+            });
+        }
+        if let Some(children) = layer.get("children").and_then(Value::as_array) {
+            collect_outline_elements(children, out);
+        }
     }
 }

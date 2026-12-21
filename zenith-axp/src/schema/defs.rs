@@ -284,3 +284,39 @@ pub(crate) fn merge_run_schema() -> Value {
         "additionalProperties": false
     })
 }
+
+pub(crate) fn ui_action_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": [
+                    "select_nodes",
+                    "clear_selection",
+                    "set_active_page",
+                    "set_zoom",
+                    "set_pan",
+                    "fit_view",
+                    "set_tool",
+                    "undo",
+                    "redo",
+                    "save",
+                    "reload",
+                    "execute_command",
+                    "refresh_ui_tree"
+                ]
+            },
+            "ids": { "type": "array", "items": { "type": "string" } },
+            "page": { "type": "integer", "minimum": 1 },
+            "zoom": { "type": "number", "exclusiveMinimum": 0 },
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "tool": { "type": "string" },
+            "command": { "type": "string" },
+            "args": {}
+        },
+        "required": ["action"],
+        "additionalProperties": false
+    })
+}

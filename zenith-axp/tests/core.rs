@@ -888,7 +888,7 @@ async fn stdio_bridge_handles_initialize_list_and_call() {
     let tools = by_id[&3]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 21);
+    assert_eq!(tools.len(), ZENITH_CAPABILITY_NAMES.len());
 
     assert_eq!(by_id[&4]["result"]["isError"], false);
     assert!(by_id[&4]["result"]["structuredContent"].is_object());

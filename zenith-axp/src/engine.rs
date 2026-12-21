@@ -137,7 +137,7 @@ impl std::fmt::Debug for ZenithSessionEngine {
 
 impl ZenithSessionEngine {
     /// Creates a new [`ZenithSessionEngine`] initialized with `source` and registers
-    /// its lazy [`ZenithStateProvider`] on `state_store`.
+    /// its lazy `ZenithStateProvider` on `state_store`.
     pub fn new(
         source: impl Into<String>,
         state_store: HostStateStore,

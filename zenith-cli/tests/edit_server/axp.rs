@@ -327,3 +327,180 @@ fn bidirectional_live_sync_between_edit_server_and_axp() {
     server.shutdown();
     server.wait();
 }
+
+#[test]
+fn cohosted_axp_exposes_ui_tree_and_handles_ui_actions() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let doc = dir.path().join("doc.zen");
+    std::fs::write(&doc, DOC).expect("write doc");
+
+    let axp_token = "edit-axp-ui-action-token";
+    let options = EditOptions {
+        path: doc,
+        axp_bind: Some("127.0.0.1:0".parse().expect("bind addr")),
+        axp_token: Some(axp_token.into()),
+        ..EditOptions::default()
+    };
+    let server = EditServer::start(&options).expect("start EditServer with AXP");
+    let axp_port = server.axp_addr().expect("axp_addr").port();
+
+    let opened = axp_rpc(
+        axp_port,
+        axp_token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "session.open",
+            "params": {
+                "protocol_version": "1.0.0",
+                "profiles": {
+                    "axp.state": ["1.0"],
+                    "axp.execution": ["1.0"]
+                },
+                "capabilities": ["tool:zenith.ui.action"]
+            }
+        }),
+    );
+    let session_id = opened["session_id"]
+        .as_str()
+        .expect("session_id")
+        .to_owned();
+    let cap_token = opened["cap_token"].as_str().expect("cap_token").to_owned();
+
+    // 1. state://studio/ui-tree should be populated with viewport + document elements.
+    let ui_tree = axp_rpc(
+        axp_port,
+        axp_token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "state.read",
+            "params": {
+                "session_id": session_id,
+                "cap_token": cap_token,
+                "uri": "state://studio/ui-tree"
+            }
+        }),
+    );
+    let elements = ui_tree["value"]["elements"]
+        .as_array()
+        .expect("ui-tree elements array");
+    assert!(
+        elements.iter().any(|e| e["id"] == "canvas.viewport"),
+        "expected canvas.viewport in ui-tree: {ui_tree}"
+    );
+    assert!(
+        elements.iter().any(|e| e["id"] == "node.box"),
+        "expected node.box in ui-tree: {ui_tree}"
+    );
+
+    fn status_str(v: &Value) -> Option<&str> {
+        v["status"]["status"]
+            .as_str()
+            .or_else(|| v["status"].as_str())
+    }
+
+    let run_ui_action = |id: u64, params: Value| {
+        let started = axp_rpc(
+            axp_port,
+            axp_token,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "job.start",
+                "params": {
+                    "session_id": session_id,
+                    "cap_token": cap_token,
+                    "kind": "capability",
+                    "name": "zenith.ui.action",
+                    "params": params,
+                    "wait_ms": 5000
+                }
+            }),
+        );
+        let job_id = started["job_id"].as_str().expect("job_id").to_owned();
+        if matches!(
+            status_str(&started),
+            Some("exited" | "completed" | "succeeded")
+        ) {
+            return started;
+        }
+        assert!(
+            !matches!(status_str(&started), Some("failed" | "cancelled")),
+            "ui.action job failed immediately: {started}"
+        );
+        for _ in 0..80 {
+            let status = axp_rpc(
+                axp_port,
+                axp_token,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "job.status",
+                    "params": {
+                        "session_id": session_id,
+                        "cap_token": cap_token,
+                        "job_id": job_id
+                    }
+                }),
+            );
+            assert!(
+                !matches!(status_str(&status), Some("failed" | "cancelled")),
+                "ui.action job failed: {status}"
+            );
+            if matches!(
+                status_str(&status),
+                Some("exited" | "completed" | "succeeded")
+            ) {
+                return status;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("ui.action job {job_id} did not complete in time");
+    };
+
+    // 2. Refresh UI tree via zenith.ui.action.
+    let refreshed = run_ui_action(3, json!({ "action": "refresh_ui_tree" }));
+    assert!(
+        matches!(
+            status_str(&refreshed),
+            Some("exited" | "completed" | "succeeded")
+        ),
+        "unexpected refresh status: {refreshed}"
+    );
+
+    // 3. Select node via zenith.ui.action and verify selection appears in ui-tree.
+    let selected = run_ui_action(4, json!({ "action": "select_nodes", "ids": ["box"] }));
+    assert!(
+        matches!(
+            status_str(&selected),
+            Some("exited" | "completed" | "succeeded")
+        ),
+        "unexpected select status: {selected}"
+    );
+
+    let after_tree = axp_rpc(
+        axp_port,
+        axp_token,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "state.read",
+            "params": {
+                "session_id": session_id,
+                "cap_token": cap_token,
+                "uri": "state://studio/ui-tree"
+            }
+        }),
+    );
+    let after_elements = after_tree["value"]["elements"]
+        .as_array()
+        .expect("updated ui-tree elements");
+    assert!(
+        after_elements.iter().any(|e| e["id"] == "selection.box"),
+        "expected selection.box after select_nodes: {after_tree}"
+    );
+
+    server.shutdown();
+    server.wait();
+}

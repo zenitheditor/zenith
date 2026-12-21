@@ -2,7 +2,7 @@
 //! `read_state`, `run_tool`, `approve_job`, `read_artifact`) and scoped session management.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use axp_core::{AxpRuntime, CapToken, CapabilitySet};
@@ -15,13 +15,19 @@ use axp_studio::{RunTool, StudioHost};
 use serde_json::Value;
 
 use crate::activity::{ActivityBus, StudioActivityStateProvider};
+use crate::controller::LiveStudioController;
 use crate::engine::ZenithSessionEngine;
 use crate::error::ZenithAxpError;
 use crate::provider::{
-    PathConfinement, all_zenith_session_capabilities, build_zenith_provider_with_options,
+    PathConfinement, all_zenith_session_capabilities, build_zenith_provider_with_controller,
 };
 
 const DEFAULT_ARTIFACT_LIMIT_BYTES: usize = 512 * 1024 * 1024;
+
+/// Invokes the `axp_core` keeper helper subprocess entry point when requested by CLI flags.
+pub fn run_keeper_helper_if_requested() {
+    axp_core::keeper::run_helper_if_requested();
+}
 
 /// In-process Zenith AXP host combining [`StudioHost`] and [`ZenithSessionEngine`] behind
 /// the 6 thin LLM meta-tools and scoped session lifecycle APIs.
@@ -29,6 +35,7 @@ const DEFAULT_ARTIFACT_LIMIT_BYTES: usize = 512 * 1024 * 1024;
 pub struct ZenithAxpHost {
     host: StudioHost,
     engine: Arc<ZenithSessionEngine>,
+    live_controller: Arc<RwLock<Option<LiveStudioController>>>,
 }
 
 impl std::fmt::Debug for ZenithAxpHost {
@@ -97,14 +104,20 @@ impl ZenithAxpHost {
             runtime.state().clone(),
             confinement.read_root.clone(),
         )?);
-        let provider = build_zenith_provider_with_options(
+        let live_controller = Arc::new(RwLock::new(None));
+        let provider = build_zenith_provider_with_controller(
             engine.as_ref().clone(),
             confinement,
             enforce_fs_grants,
+            Arc::clone(&live_controller),
         )?;
         runtime.register_provider(provider)?;
         let host = StudioHost::new(runtime);
-        Ok(Self { host, engine })
+        Ok(Self {
+            host,
+            engine,
+            live_controller,
+        })
     }
 
     /// Attaches an [`ActivityBus`] to this host's [`axp_core::HostStateStore`] for live
@@ -116,6 +129,13 @@ impl ZenithAxpHost {
             axp_studio::ACTIVITY_STATE_PROVIDER_ID,
             Arc::new(StudioActivityStateProvider::from_bus(&bus)),
         );
+    }
+
+    /// Attaches a [`LiveStudioController`] so `zenith.ui.action` dispatches to the live studio.
+    pub fn attach_live_controller(&self, controller: LiveStudioController) {
+        if let Ok(mut guard) = self.live_controller.write() {
+            *guard = Some(controller);
+        }
     }
 
     /// Borrows the underlying [`StudioHost`].

@@ -82,5 +82,8 @@ fn axp_stdio_responds_to_initialize_and_tools_list() {
     assert_eq!(by_id.len(), 2);
     assert_eq!(by_id[&1]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(by_id[&1]["result"]["serverInfo"]["name"], "zenith");
-    assert_eq!(by_id[&2]["result"]["tools"].as_array().unwrap().len(), 21);
+    assert_eq!(
+        by_id[&2]["result"]["tools"].as_array().unwrap().len(),
+        zenith_axp::ZENITH_CAPABILITY_NAMES.len()
+    );
 }

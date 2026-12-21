@@ -11,9 +11,10 @@ use std::time::Duration;
 use axp_transport::AppState;
 use serde_json::json;
 use zenith_axp::{
-    ActivityBus, ActivityPhase, PathConfinement, ZenithActor, ZenithAxpHost, build_loopback_policy,
+    ActivityBus, ActivityPhase, LiveStudioController, PathConfinement, StudioAction,
+    StudioActionResult, ZenithActor, ZenithAxpHost, build_loopback_policy,
 };
-use zenith_editor::EditorError;
+use zenith_editor::{EditorError, Request};
 
 use super::events::Hub;
 use super::guard::{Guard, Token};
@@ -506,31 +507,48 @@ fn start_axp_thread(
             }
         };
         host.attach_activity_bus(Arc::clone(&axp_shared.activity));
+        let (initial_state, initial_tree) = {
+            let doc = axp_shared.doc();
+            (
+                Shared::snapshot_studio_state(&doc, Some("axp.start".into())),
+                Shared::snapshot_ui_tree(&doc),
+            )
+        };
+        axp_shared.activity.set_studio_state(initial_state);
+        axp_shared.activity.set_ui_tree(initial_tree);
+        let (live_ctrl, mut live_rx) = LiveStudioController::channel();
+        host.attach_live_controller(live_ctrl);
         let commit_shared = Arc::clone(&axp_shared);
         host.engine()
             .set_on_commit(Arc::new(move |rev: u64, next_source: &str| {
-                let Some((summary, studio_state)) = tokio::task::block_in_place(|| {
+                let Some((summary, studio_state, ui_tree)) = tokio::task::block_in_place(|| {
                     let mut doc = commit_shared.doc();
-                    if !commit_shared.accept_axp_rev(rev) {
+                    if !commit_shared.is_fresh_axp_rev(rev) {
                         return None;
                     }
                     let summary = match doc.apply_external_source(next_source) {
                         Ok(Some(summary)) => summary,
-                        Ok(None) => return None,
+                        Ok(None) => {
+                            commit_shared.mark_axp_rev_applied(rev);
+                            return None;
+                        }
                         Err(e) => {
                             eprintln!("warning[edit.axp_sync_failed]: {e}");
                             return None;
                         }
                     };
+                    commit_shared.mark_axp_rev_applied(rev);
                     commit_shared.bump_axp_sync_seq();
                     commit_shared.note_clean(doc.dirty());
                     let studio_state =
                         Shared::snapshot_studio_state(&doc, Some("axp.commit".into()));
-                    Some((summary, studio_state))
+                    let ui_tree = Shared::snapshot_ui_tree(&doc);
+                    Some((summary, studio_state, ui_tree))
                 }) else {
                     return;
                 };
                 commit_shared.hub.send(vec![Event::new("state", summary)]);
+                commit_shared.activity.set_ui_tree(ui_tree);
                 commit_shared.record_activity(
                     ZenithActor::ExternalController,
                     ActivityPhase::Idle,
@@ -594,6 +612,55 @@ fn start_axp_thread(
                     }
                 }
             });
+            let (action_stop_tx, mut action_stop_rx) = tokio::sync::oneshot::channel::<()>();
+            let action_shared = Arc::clone(&axp_shared);
+            let action_task = tokio::spawn(async move {
+                loop {
+                    let envelope = tokio::select! {
+                        _ = &mut action_stop_rx => break,
+                        maybe = live_rx.recv() => match maybe {
+                            Some(env) => env,
+                            None => break,
+                        },
+                    };
+                    let shared = Arc::clone(&action_shared);
+                    let action = envelope.action;
+                    let kind = action.kind().to_owned();
+                    let (result, studio_state, ui_tree) = tokio::task::block_in_place(|| {
+                        let mut doc = shared.doc();
+                        let outcome = run_studio_action(&shared, &mut doc, action);
+                        let studio_state =
+                            Shared::snapshot_studio_state(&doc, Some(format!("ui.{kind}")));
+                        let ui_tree = Shared::snapshot_ui_tree(&doc);
+                        shared.note_clean(doc.dirty());
+                        (outcome, studio_state, ui_tree)
+                    });
+                    let (action_result, events) = match result {
+                        Ok((data, events, summary, toast)) => (
+                            StudioActionResult {
+                                ok: true,
+                                summary,
+                                toast,
+                                state: Some(studio_state.clone()),
+                                data,
+                            },
+                            events,
+                        ),
+                        Err(err) => (StudioActionResult::error(err), Vec::new()),
+                    };
+                    if !events.is_empty() {
+                        action_shared.hub.send(events);
+                    }
+                    action_shared.activity.set_ui_tree(ui_tree);
+                    action_shared.record_activity(
+                        ZenithActor::ExternalController,
+                        ActivityPhase::Idle,
+                        Some(format!("ui.{kind}")),
+                        studio_state,
+                    );
+                    let _ = envelope.reply_tx.send(Ok(action_result));
+                }
+            });
             if let Err(e) = axp_transport::serve_with_shutdown(listener, state, async {
                 let _ = shutdown_rx.await;
             })
@@ -602,7 +669,10 @@ fn start_axp_thread(
                 eprintln!("warning[edit.axp_serve_failed]: AXP server error on {local_addr}: {e}");
             }
             axp_shared.clear_axp_source_tx();
+            let _ = action_stop_tx.send(());
+            drop(host);
             let _ = sync_task.await;
+            let _ = action_task.await;
         });
     })?;
     let addr = match bound_rx.recv() {
@@ -627,6 +697,53 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>
         .name(name.to_owned())
         .spawn(f)
         .map_err(start_failed)
+}
+
+fn run_studio_action(
+    shared: &Shared,
+    doc: &mut DocState,
+    action: StudioAction,
+) -> Result<(serde_json::Value, Vec<Event>, String, Option<String>), String> {
+    let kind = action.kind();
+    let request = match action {
+        StudioAction::SelectNodes { ids } => Request::new("select.set", json!({ "ids": ids })),
+        StudioAction::ClearSelection => Request::new("select.set", json!({ "ids": [] })),
+        StudioAction::SetActivePage { page } => Request::new("view.set", json!({ "page": page })),
+        StudioAction::SetZoom { zoom } => Request::new("view.set", json!({ "zoom": zoom })),
+        StudioAction::SetPan { x, y } => {
+            Request::new("view.set", json!({ "pan_x": x, "pan_y": y }))
+        }
+        StudioAction::FitView => Request::new(
+            "view.set",
+            json!({ "zoom": 1.0, "pan_x": 0.0, "pan_y": 0.0 }),
+        ),
+        StudioAction::SetTool { tool } => {
+            return Ok((
+                json!({ "tool": tool }),
+                Vec::new(),
+                format!("tool set to {tool}"),
+                None,
+            ));
+        }
+        StudioAction::Undo => Request::new("history.undo", json!({})),
+        StudioAction::Redo => Request::new("history.redo", json!({})),
+        StudioAction::Save => Request::new("file.save", json!({})),
+        StudioAction::Reload => Request::new("file.reload", json!({})),
+        StudioAction::ExecuteCommand { command, args } => Request::new(&command, args),
+        StudioAction::RefreshUiTree => {
+            let tree = Shared::snapshot_ui_tree(doc);
+            let data = serde_json::to_value(&tree).map_err(|e| e.to_string())?;
+            return Ok((data, Vec::new(), "ui tree refreshed".into(), None));
+        }
+    };
+    let ran = doc.execute(&request, Some("axp"));
+    let data = ran
+        .result
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    if ran.change.is_some() {
+        shared.push_axp_source(doc.current_source(), request.command.clone());
+    }
+    Ok((data, ran.events, format!("{kind} completed"), None))
 }
 
 fn start_failed(e: std::io::Error) -> EditorError {

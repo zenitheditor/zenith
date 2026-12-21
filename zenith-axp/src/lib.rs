@@ -4,6 +4,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod activity;
 #[cfg(not(target_arch = "wasm32"))]
+mod controller;
+#[cfg(not(target_arch = "wasm32"))]
 mod engine;
 #[cfg(not(target_arch = "wasm32"))]
 mod error;
@@ -30,6 +32,10 @@ pub use activity::{
     StudioAutomationState, UiElementRect, UiTreeSnapshot, WindowGeometry, ZenithActor, now_unix_ms,
 };
 #[cfg(not(target_arch = "wasm32"))]
+pub use controller::{
+    LiveActionEnvelope, LiveActionReceiver, LiveStudioController, StudioAction, StudioActionResult,
+};
+#[cfg(not(target_arch = "wasm32"))]
 pub use engine::{
     STATE_URI_DOCUMENT_DIAGNOSTICS, STATE_URI_DOCUMENT_HISTORY, STATE_URI_DOCUMENT_OUTLINE,
     STATE_URI_DOCUMENT_SOURCE, STATE_URI_DOCUMENT_TOKENS, STATE_URI_EDITOR_SESSIONS,
@@ -44,13 +50,13 @@ pub use host_io::{
     global_config_path, os_font_dirs,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use meta_tools::{ArtifactSlice, ZenithAxpHost};
+pub use meta_tools::{ArtifactSlice, ZenithAxpHost, run_keeper_helper_if_requested};
 #[cfg(not(target_arch = "wasm32"))]
 pub use provider::{
     PathConfinement, ZENITH_CAPABILITY_NAMES, all_zenith_capabilities,
     all_zenith_session_capabilities, all_zenith_session_wire_capabilities, build_zenith_provider,
-    build_zenith_provider_with_options, build_zenith_provider_with_roots,
-    resolve_workspace_input_path, resolve_workspace_output_path,
+    build_zenith_provider_with_controller, build_zenith_provider_with_options,
+    build_zenith_provider_with_roots, resolve_workspace_input_path, resolve_workspace_output_path,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::{
