@@ -30,6 +30,7 @@ pub(crate) struct Shared {
     /// Shared activity bus backing `state://host/presence` and `state://studio/*`.
     pub(crate) activity: Arc<ActivityBus>,
     axp_shutdown: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    axp_source_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, String)>>>,
     /// A stop signal arrived while the session had unsaved edits. The next
     /// one discards them. Cleared when the session is clean again.
     pub(crate) stop_armed: AtomicBool,
@@ -55,6 +56,7 @@ impl Shared {
             launch: Mutex::new(None),
             activity: Arc::new(ActivityBus::new()),
             axp_shutdown: Mutex::new(None),
+            axp_source_tx: Mutex::new(None),
             stop_armed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
         }
@@ -66,6 +68,38 @@ impl Shared {
             .axp_shutdown
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    }
+
+    /// Register the channel sender used to push live edits to the co-hosted AXP host.
+    pub(crate) fn set_axp_source_tx(
+        &self,
+        tx: tokio::sync::mpsc::UnboundedSender<(String, String)>,
+    ) {
+        *self
+            .axp_source_tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    }
+
+    /// Clear the live document source sender so the AXP sync task exits.
+    pub(crate) fn clear_axp_source_tx(&self) {
+        *self
+            .axp_source_tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Push a live document source update to the co-hosted AXP host, if enabled.
+    /// Callers must hold [`Shared::doc`] across this call (`doc -> axp_source_tx` lock order).
+    pub(crate) fn push_axp_source(&self, source: String, summary: impl Into<String>) {
+        let tx = self
+            .axp_source_tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(tx) = tx {
+            let _ = tx.send((source, summary.into()));
+        }
     }
 
     /// Build a [`StudioAutomationState`] snapshot from the currently locked document.
@@ -145,6 +179,10 @@ impl Shared {
         if self.stop.swap(true, Ordering::SeqCst) {
             return;
         }
+        *self
+            .axp_source_tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
         if let Some(tx) = self
             .axp_shutdown
             .lock()

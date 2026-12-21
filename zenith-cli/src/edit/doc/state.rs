@@ -182,6 +182,26 @@ impl DocState {
         &self.saved_text
     }
 
+    /// The live in-memory session source text.
+    pub(crate) fn current_source(&self) -> String {
+        self.session.text.clone()
+    }
+
+    /// Apply an in-memory source commit from an external controller (such as
+    /// the co-hosted AXP endpoint). Returns the updated session summary when
+    /// the session text changed, or `None` when it already matches.
+    pub(crate) fn apply_external_source(
+        &mut self,
+        next_source: &str,
+    ) -> Result<Option<Value>, EditorError> {
+        if self.session.text == next_source {
+            return Ok(None);
+        }
+        let mut ran = Ran::reply(Ok(Value::Null));
+        self.set_text(next_source, &mut ran)?;
+        Ok(Some(self.summary(false)))
+    }
+
     /// `true` while the session text differs from the saved text.
     pub(crate) fn dirty(&self) -> bool {
         self.session.text != self.saved_text

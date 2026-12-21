@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use axp_transport::AppState;
 use serde_json::json;
-use zenith_axp::{ActivityBus, PathConfinement, ZenithAxpHost, build_loopback_policy};
+use zenith_axp::{
+    ActivityBus, ActivityPhase, PathConfinement, ZenithActor, ZenithAxpHost, build_loopback_policy,
+};
 use zenith_editor::EditorError;
 
 use super::events::Hub;
@@ -421,11 +423,17 @@ fn watch(shared: &Shared) {
         std::thread::sleep(POLL);
         let mut doc = shared.doc();
         let events = doc.poll_disk(true);
-        let reloaded = !events.is_empty();
+        let changed = !events.is_empty();
+        let reloaded = events
+            .iter()
+            .any(|e| e.data.get("reloaded") == Some(&serde_json::Value::Bool(true)));
         shared.note_clean(doc.dirty());
         shared.hub.send(events);
-        if reloaded {
+        if changed {
             let studio_state = Shared::snapshot_studio_state(&doc, Some("file.reload".into()));
+            if reloaded {
+                shared.push_axp_source(doc.current_source(), "file.reload");
+            }
             drop(doc);
             shared.activity.set_studio_state(studio_state);
         }
@@ -467,6 +475,8 @@ fn start_axp_thread(
 ) -> Result<(SocketAddr, JoinHandle<()>), EditorError> {
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     shared.set_axp_shutdown(shutdown_tx);
+    let (source_tx, mut source_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    shared.set_axp_source_tx(source_tx);
     let (bound_tx, bound_rx) = std::sync::mpsc::channel::<Result<SocketAddr, EditorError>>();
     let axp_shared = Arc::clone(shared);
     let thread = spawn("zenith-edit-axp", move || {
@@ -484,7 +494,7 @@ fn start_axp_thread(
             read_root: Some(workspace_root.clone()),
             write_root: Some(workspace_root.clone()),
         };
-        let host = match ZenithAxpHost::with_path_confinement(source, confinement) {
+        let host = match ZenithAxpHost::with_fs_grant_enforcement(source, confinement, true) {
             Ok(host) => host,
             Err(e) => {
                 let _ = bound_tx.send(Err(EditorError::new(
@@ -495,6 +505,34 @@ fn start_axp_thread(
             }
         };
         host.attach_activity_bus(Arc::clone(&axp_shared.activity));
+        let commit_shared = Arc::clone(&axp_shared);
+        host.engine()
+            .set_on_commit(Arc::new(move |next_source: &str| {
+                let Some((summary, studio_state)) = tokio::task::block_in_place(|| {
+                    let mut doc = commit_shared.doc();
+                    let summary = match doc.apply_external_source(next_source) {
+                        Ok(Some(summary)) => summary,
+                        Ok(None) => return None,
+                        Err(e) => {
+                            eprintln!("warning[edit.axp_sync_failed]: {e}");
+                            return None;
+                        }
+                    };
+                    commit_shared.note_clean(doc.dirty());
+                    let studio_state =
+                        Shared::snapshot_studio_state(&doc, Some("axp.commit".into()));
+                    Some((summary, studio_state))
+                }) else {
+                    return;
+                };
+                commit_shared.hub.send(vec![Event::new("state", summary)]);
+                commit_shared.record_activity(
+                    ZenithActor::ExternalController,
+                    ActivityPhase::Idle,
+                    Some("axp.commit".into()),
+                    studio_state,
+                );
+            }));
         let policy = match build_loopback_policy(&token, &workspace_root) {
             Ok(policy) => policy,
             Err(e) => {
@@ -537,6 +575,12 @@ fn start_axp_thread(
                 }
             };
             let _ = bound_tx.send(Ok(local_addr));
+            let sync_engine = host.engine().clone();
+            let sync_task = tokio::spawn(async move {
+                while let Some((src, summary)) = source_rx.recv().await {
+                    sync_engine.sync_external_source(src, summary).await;
+                }
+            });
             if let Err(e) = axp_transport::serve_with_shutdown(listener, state, async {
                 let _ = shutdown_rx.await;
             })
@@ -544,6 +588,8 @@ fn start_axp_thread(
             {
                 eprintln!("warning[edit.axp_serve_failed]: AXP server error on {local_addr}: {e}");
             }
+            axp_shared.clear_axp_source_tx();
+            let _ = sync_task.await;
         });
     })?;
     let addr = match bound_rx.recv() {

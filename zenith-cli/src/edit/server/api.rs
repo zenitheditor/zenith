@@ -227,6 +227,9 @@ fn run(shared: &Shared, request: &Request, client: Option<&str>, diff: bool) -> 
         }
     };
     let studio_state = Shared::snapshot_studio_state(&doc, Some(request.command.clone()));
+    if change.is_some() {
+        shared.push_axp_source(doc.current_source(), request.command.clone());
+    }
     drop(doc);
     shared.record_activity(actor, phase, client.map(str::to_owned), studio_state);
     Response::json(200, &out)
