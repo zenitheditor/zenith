@@ -84,7 +84,8 @@ fn sha256(bytes: &[u8]) -> String {
 /// hermetic host.
 fn stdout_of(doc: &Path) -> String {
     let config = NoConfig;
-    let host = Host::new(&NativeFs, &config)
+    let fs = NativeFs::unconfined();
+    let host = Host::new(&fs, &config)
         .with_local_fonts(&NoLocalFonts)
         .with_runner(&ThreadPoolRunner);
     let src = std::fs::read_to_string(doc).expect("read example");

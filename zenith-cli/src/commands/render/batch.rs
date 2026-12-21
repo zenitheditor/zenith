@@ -106,7 +106,7 @@ pub(crate) fn load_batch_policy(
     doc: &Document,
     dir: Option<&Path>,
 ) -> Result<Option<DiagnosticPolicy>, String> {
-    pm::load_batch_policy(&NativeConfig, format.into(), doc, dir)
+    pm::load_batch_policy(&NativeConfig::unconfined(), format.into(), doc, dir)
 }
 
 /// Encode one scene as one file.

@@ -20,7 +20,7 @@ use crate::native::{self, NativeFs};
 ///
 /// Any read, parse, or shape failure, with a message naming the file.
 pub fn load_data_context(path: &Path) -> Result<DataContext, DataInputError> {
-    zenith_pipeline::assets::load_data_context(&NativeFs, path)
+    zenith_pipeline::assets::load_data_context(&NativeFs::unconfined(), path)
 }
 
 /// Scene JSON of 1-based `page` with default options plus `flags` and

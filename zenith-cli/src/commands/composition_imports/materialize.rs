@@ -113,7 +113,7 @@ pub(crate) fn run(
     let (import_id, component_id) = parse_component_target(target)?;
 
     let host_dir = host_path.parent().filter(|p| !p.as_os_str().is_empty());
-    let graph = load_import_graph(&NativeFs, &host, host_dir);
+    let graph = load_import_graph(&NativeFs::unconfined(), &host, host_dir);
 
     let edge = resolve_target_edge(&graph, &host, import_id)?;
     let import_doc = graph.document(import_id).ok_or_else(|| {

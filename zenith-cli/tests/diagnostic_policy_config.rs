@@ -22,7 +22,8 @@ use zenith_pipeline::{FsConfig, PolicyFlags};
 /// Config layers read from disk: the global file at `global` (when given)
 /// and the nearest `.zenith.kdl` walking up from `local_dir` (when given).
 fn layers(global: Option<PathBuf>, local_dir: Option<&Path>) -> ConfigLayers {
-    ConfigLayers::load(&FsConfig::new(&NativeFs, global), local_dir).expect("config must load")
+    ConfigLayers::load(&FsConfig::new(&NativeFs::unconfined(), global), local_dir)
+        .expect("config must load")
 }
 
 /// The global config file under a config base directory, as
