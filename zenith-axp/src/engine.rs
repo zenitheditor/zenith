@@ -14,7 +14,8 @@ use zenith_core::{KdlAdapter, KdlSource, resolve_tokens};
 use zenith_editor::{Env, Request, Session, execute};
 use zenith_pipeline::perceive::{perceive_pages, report_json};
 use zenith_pipeline::render::{
-    PageSelection, RenderOptions, render_pdf, render_png, render_scene_json, render_svg,
+    PageSelection, RenderOptions, render_email, render_html, render_pdf, render_png,
+    render_scene_json, render_svg,
 };
 use zenith_pipeline::{PolicyFlags, validate_source};
 use zenith_tx::{Transaction, TxStatus, run_transaction};
@@ -76,15 +77,32 @@ pub(crate) struct SessionInner {
     pub(crate) uri_revs: UriRevisions,
 }
 
+/// Inline attachment bytes emitted alongside an email render artifact.
+#[derive(Debug)]
+pub struct RenderedAttachment {
+    /// Content-ID referenced as `cid:<content_id>` inside the HTML body.
+    pub content_id: String,
+    /// Deterministic filename derived from content-ID and MIME type.
+    pub filename: String,
+    /// MIME media type of the attachment bytes.
+    pub media_type: String,
+    /// Raw attachment bytes.
+    pub bytes: Vec<u8>,
+}
+
 /// Output bytes and metadata from [`ZenithSessionEngine::render_page`].
 #[derive(Debug)]
 pub struct RenderedArtifact {
-    /// Raw rendered bytes (PNG, PDF, SVG, or scene JSON UTF-8).
+    /// Raw rendered bytes (PNG, PDF, SVG, scene JSON, or HTML UTF-8).
     pub bytes: Vec<u8>,
     /// MIME media type for [`axp_core::JobEmitter::emit_artifact`].
     pub media_type: &'static str,
     /// Structured JSON metadata describing the render.
     pub metadata: Value,
+    /// Optional plain-text companion bytes (populated for `format: "email"`).
+    pub text_bytes: Option<Vec<u8>>,
+    /// Inline MIME attachments to store as separate artifacts (`format: "email"`).
+    pub attachments: Vec<RenderedAttachment>,
 }
 
 /// Output of an editor command execution.
@@ -192,7 +210,7 @@ impl ZenithSessionEngine {
     }
 
     /// Replaces the authoritative document source and notifies all document state URIs.
-    fn commit_source(&self, next_source: String, label: String, op_count: usize) -> u64 {
+    pub(crate) fn commit_source(&self, next_source: String, label: String, op_count: usize) -> u64 {
         let (rev, updates) = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
             guard.revision = guard.revision.saturating_add(1);
@@ -566,6 +584,8 @@ impl ZenithSessionEngine {
                             "scale": scale,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
+                        text_bytes: None,
+                        attachments: Vec::new(),
                     })
                 }
                 "pdf" => {
@@ -578,6 +598,8 @@ impl ZenithSessionEngine {
                             "page": page,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
+                        text_bytes: None,
+                        attachments: Vec::new(),
                     })
                 }
                 "svg" => {
@@ -592,6 +614,8 @@ impl ZenithSessionEngine {
                             "height": art.height,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
+                        text_bytes: None,
+                        attachments: Vec::new(),
                     })
                 }
                 "scene" => {
@@ -604,10 +628,56 @@ impl ZenithSessionEngine {
                             "page": page,
                             "diagnostic_count": art.diagnostics.len(),
                         }),
+                        text_bytes: None,
+                        attachments: Vec::new(),
+                    })
+                }
+                "html" => {
+                    let art = render_html(host, &src, dir.as_deref(), Some(page), opts)?;
+                    Ok(RenderedArtifact {
+                        bytes: art.html,
+                        media_type: "text/html; charset=utf-8",
+                        metadata: json!({
+                            "format": "html",
+                            "page": page,
+                            "pages": art.pages,
+                            "diagnostic_count": art.diagnostics.len(),
+                        }),
+                        text_bytes: None,
+                        attachments: Vec::new(),
+                    })
+                }
+                "email" => {
+                    let art = render_email(host, &src, dir.as_deref(), Some(page), opts)?;
+                    let attachment_count = art.attachments.len();
+                    let attachments = art
+                        .attachments
+                        .into_iter()
+                        .map(|att| {
+                            let filename = attachment_filename(&att.cid, &att.mime);
+                            RenderedAttachment {
+                                content_id: att.cid,
+                                filename,
+                                media_type: att.mime,
+                                bytes: att.bytes.to_vec(),
+                            }
+                        })
+                        .collect();
+                    Ok(RenderedArtifact {
+                        bytes: art.html,
+                        media_type: "text/html; charset=utf-8",
+                        metadata: json!({
+                            "format": "email",
+                            "page": page,
+                            "attachment_count": attachment_count,
+                            "diagnostic_count": art.diagnostics.len(),
+                        }),
+                        text_bytes: Some(art.text),
+                        attachments,
                     })
                 }
                 other => Err(ZenithAxpError::InvalidInput(format!(
-                    "unsupported render format `{other}`; expected png, pdf, svg, or scene"
+                    "unsupported render format `{other}`; expected png, pdf, svg, scene, html, or email"
                 ))),
             }
         })
@@ -792,6 +862,21 @@ impl ZenithSessionEngine {
             "session_id": session_id,
             "closed": true,
         }))
+    }
+}
+
+fn attachment_filename(cid: &str, mime: &str) -> String {
+    let ext = match mime {
+        "image/png" => Some("png"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/svg+xml" => Some("svg"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        _ => None,
+    };
+    match ext {
+        Some(ext) => format!("{cid}.{ext}"),
+        None => cid.to_owned(),
     }
 }
 

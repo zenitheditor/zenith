@@ -16,7 +16,7 @@ use crate::engine::ZenithSessionEngine;
 use crate::error::ZenithAxpError;
 use crate::provider::{doc, editor, render, workspace};
 
-/// Canonical list of all 18 Unit 1 capability names exposed by the `"zenith"` provider.
+/// Canonical list of all 20 Zenith capability names exposed by the `"zenith"` provider.
 pub const ZENITH_CAPABILITY_NAMES: &[&str] = &[
     "zenith.schema.get",
     "zenith.fonts.list",
@@ -36,6 +36,8 @@ pub const ZENITH_CAPABILITY_NAMES: &[&str] = &[
     "zenith.editor.close",
     "zenith.workspace.scratch",
     "zenith.workspace.candidate",
+    "zenith.workspace.promote",
+    "zenith.workspace.finalize",
 ];
 
 /// Returns `RuntimeCapability::Tool(...)` grants for every Zenith in-process capability.

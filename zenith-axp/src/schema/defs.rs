@@ -1,4 +1,4 @@
-//! Strict JSON Schema 2020-12 definitions for all 18 Unit 1 Zenith capabilities.
+//! Strict JSON Schema 2020-12 definitions for all 20 Zenith capabilities.
 
 use serde_json::{Value, json};
 
@@ -133,7 +133,7 @@ pub(crate) fn render_page_schema() -> Value {
         "properties": {
             "format": {
                 "type": "string",
-                "enum": ["png", "pdf", "svg", "scene"]
+                "enum": ["png", "pdf", "svg", "scene", "html", "email"]
             },
             "page": { "type": "integer", "minimum": 1 },
             "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 8 },
@@ -233,6 +233,34 @@ pub(crate) fn workspace_candidate_schema() -> Value {
             "status": { "type": "string", "enum": ["draft", "selected", "rejected"] }
         },
         "required": ["candidate_id", "status"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn workspace_promote_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string" },
+            "candidate_id": { "type": "string", "minLength": 1 },
+            "into_page": { "type": "string", "minLength": 1 },
+            "id_suffix": { "type": "string" }
+        },
+        "required": ["candidate_id", "into_page"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn workspace_finalize_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "op": { "type": "string", "enum": ["finalize", "bundle", "unbundle"] },
+            "path": { "type": "string" },
+            "out_path": { "type": "string" },
+            "bundle_path": { "type": "string" }
+        },
+        "required": ["op"],
         "additionalProperties": false
     })
 }

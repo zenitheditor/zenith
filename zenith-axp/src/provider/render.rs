@@ -2,7 +2,7 @@
 
 use axp_core::{Error as AxpError, InProcessOutput, InProcessProviderBuilder};
 use bytes::Bytes;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::error::ZenithAxpError;
 use crate::provider::registry::{
@@ -21,8 +21,8 @@ pub(crate) fn register(
         register_cap!(
             b,
             "zenith.render.page",
-            "Render a page to PNG, PDF, SVG, or scene JSON and emit it as a content-addressed artifact",
-            "zenith.render.page(format?: png|pdf|svg|scene, page?: integer, scale?: number, source?: string, path?: string): object",
+            "Render a page to PNG, PDF, SVG, scene JSON, HTML, or email and emit content-addressed artifacts",
+            "zenith.render.page(format?: png|pdf|svg|scene|html|email, page?: integer, scale?: number, source?: string, path?: string): object",
             render_page_schema(),
             None,
             read_only_annotations(),
@@ -48,12 +48,43 @@ pub(crate) fn register(
                     })?;
                     let meta =
                         emitter.emit_artifact(rendered.media_type, Bytes::from(rendered.bytes))?;
-                    let payload = json!({
+                    let mut payload = json!({
                         "artifact_id": meta.id,
                         "media_type": meta.media_type,
                         "byte_len": meta.byte_len,
                         "metadata": rendered.metadata,
                     });
+                    if let Some(text_bytes) = rendered.text_bytes
+                        && let Some(obj) = payload.as_object_mut()
+                    {
+                        let text_meta = emitter
+                            .emit_artifact("text/plain; charset=utf-8", Bytes::from(text_bytes))?;
+                        obj.insert(
+                            "text_artifact".to_owned(),
+                            json!({
+                                "artifact_id": text_meta.id,
+                                "media_type": text_meta.media_type,
+                                "byte_len": text_meta.byte_len,
+                            }),
+                        );
+                    }
+                    if !rendered.attachments.is_empty()
+                        && let Some(obj) = payload.as_object_mut()
+                    {
+                        let mut emitted = Vec::with_capacity(rendered.attachments.len());
+                        for att in rendered.attachments {
+                            let att_meta =
+                                emitter.emit_artifact(att.media_type, Bytes::from(att.bytes))?;
+                            emitted.push(json!({
+                                "content_id": att.content_id,
+                                "filename": att.filename,
+                                "media_type": att_meta.media_type,
+                                "artifact_id": att_meta.id,
+                                "byte_len": att_meta.byte_len,
+                            }));
+                        }
+                        obj.insert("attachments".to_owned(), Value::Array(emitted));
+                    }
                     InProcessOutput::json(&payload)
                 })
             }

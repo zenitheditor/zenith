@@ -198,6 +198,246 @@ async fn render_page_emits_artifact_and_reads_back() {
 }
 
 #[tokio::test]
+async fn render_page_html_and_email_emit_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let html_job = host
+        .run_tool(
+            &sid,
+            "zenith.render.page",
+            json!({ "format": "html", "page": 1 }),
+            false,
+            None,
+            Some(20_000),
+        )
+        .await
+        .expect("render html");
+    let html_res = html_job.result.expect("html result");
+    let html_id = html_res
+        .get("artifact_id")
+        .and_then(Value::as_str)
+        .expect("html artifact_id");
+    assert_eq!(
+        html_res.get("media_type").and_then(Value::as_str),
+        Some("text/html; charset=utf-8")
+    );
+    let html_slice = host
+        .read_artifact(html_id, None, None)
+        .expect("read html artifact");
+    let html_text = std::str::from_utf8(&html_slice.bytes).expect("utf8 html");
+    assert!(html_text.contains("<html") || html_text.contains("<!DOCTYPE html>"));
+
+    let email_job = host
+        .run_tool(
+            &sid,
+            "zenith.render.page",
+            json!({ "format": "email", "page": 1 }),
+            false,
+            None,
+            Some(20_000),
+        )
+        .await
+        .expect("render email");
+    let email_res = email_job.result.expect("email result");
+    let email_html_id = email_res
+        .get("artifact_id")
+        .and_then(Value::as_str)
+        .expect("email html artifact_id");
+    assert_eq!(
+        email_res.get("media_type").and_then(Value::as_str),
+        Some("text/html; charset=utf-8")
+    );
+    let text_art = email_res.get("text_artifact").expect("email text_artifact");
+    let text_id = text_art
+        .get("artifact_id")
+        .and_then(Value::as_str)
+        .expect("email text artifact_id");
+    assert_eq!(
+        text_art.get("media_type").and_then(Value::as_str),
+        Some("text/plain; charset=utf-8")
+    );
+
+    let email_html_slice = host
+        .read_artifact(email_html_id, None, None)
+        .expect("read email html");
+    assert!(!email_html_slice.bytes.is_empty());
+    let email_text_slice = host
+        .read_artifact(text_id, None, None)
+        .expect("read email text");
+    assert!(std::str::from_utf8(&email_text_slice.bytes).is_ok());
+}
+
+#[tokio::test]
+async fn workspace_scratch_promote_and_finalize_lifecycle() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let confinement = PathConfinement {
+        read_root: Some(dir.path().to_path_buf()),
+        write_root: Some(dir.path().to_path_buf()),
+    };
+    let host = ZenithAxpHost::with_path_confinement(SAMPLE_DOC, confinement).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let scratch_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.scratch",
+            json!({
+                "action": "new",
+                "status": "draft",
+                "source": SAMPLE_DOC
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("scratch new");
+    let scratch_res = scratch_job.result.expect("scratch result");
+    let cid = scratch_res
+        .pointer("/candidate/id")
+        .and_then(Value::as_str)
+        .expect("candidate id")
+        .to_owned();
+
+    let sel_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.candidate",
+            json!({ "candidate_id": cid, "status": "selected" }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("candidate select");
+    assert_eq!(
+        sel_job
+            .result
+            .expect("select result")
+            .get("status")
+            .and_then(Value::as_str),
+        Some("selected")
+    );
+
+    let promote_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.promote",
+            json!({
+                "candidate_id": cid,
+                "into_page": "p1",
+                "id_suffix": ".cand"
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("promote");
+    let promote_res = promote_job.result.expect("promote result");
+    assert_eq!(
+        promote_res.get("promoted").and_then(Value::as_bool),
+        Some(true)
+    );
+    assert!(
+        promote_res
+            .get("revision")
+            .and_then(Value::as_u64)
+            .is_some()
+    );
+
+    let rej_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.scratch",
+            json!({
+                "action": "new",
+                "status": "rejected",
+                "source": SAMPLE_DOC
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("scratch rejected");
+    assert!(rej_job.result.is_some());
+
+    let fin_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.finalize",
+            json!({ "op": "finalize" }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("finalize");
+    let fin_res = fin_job.result.expect("finalize result");
+    assert_eq!(fin_res.get("op").and_then(Value::as_str), Some("finalize"));
+    assert!(fin_res.get("deleted").and_then(Value::as_array).is_some());
+    assert!(fin_res.get("kept").and_then(Value::as_u64).is_some());
+
+    let bundle_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.finalize",
+            json!({
+                "op": "bundle",
+                "out_path": "session.zenithbundle"
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("bundle");
+    let bundle_res = bundle_job.result.expect("bundle result");
+    assert_eq!(bundle_res.get("op").and_then(Value::as_str), Some("bundle"));
+    assert!(
+        bundle_res
+            .get("byte_len")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0
+    );
+    assert!(dir.path().join("session.zenithbundle").exists());
+
+    let unbundle_job = host
+        .run_tool(
+            &sid,
+            "zenith.workspace.finalize",
+            json!({
+                "op": "unbundle",
+                "bundle_path": "session.zenithbundle"
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("unbundle");
+    let unbundle_res = unbundle_job.result.expect("unbundle result");
+    assert_eq!(
+        unbundle_res.get("op").and_then(Value::as_str),
+        Some("unbundle")
+    );
+    assert_eq!(
+        unbundle_res.get("doc_id").and_then(Value::as_str),
+        Some("workspace")
+    );
+}
+
+#[tokio::test]
 async fn editor_open_command_and_stale_version_conflict() {
     let dir = tempfile::tempdir().expect("tempdir");
     let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
