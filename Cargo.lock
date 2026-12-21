@@ -3686,6 +3686,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenith-embed"
+version = "0.4.0"
+
+[[package]]
 name = "zenith-fonts-fallback"
 version = "0.4.0"
 dependencies = [

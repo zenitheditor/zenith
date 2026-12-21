@@ -20,6 +20,7 @@ members = [
     "zenith-editor/benches",
     "zenith-editor-wasm",
     "zenith-axp",
+    "zenith-embed",
 ]
 
 [workspace.package]
