@@ -624,6 +624,131 @@ async fn loopback_router_serves_discovery_and_mcp_edge() {
 }
 
 #[tokio::test]
+async fn loopback_router_rejects_bad_auth_host_and_origin() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let router = build_loopback_router(host.runtime().clone(), "test-bearer-token", dir.path())
+        .expect("router");
+    let init_body = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": { "name": "zenith-test", "version": "1.0.0" }
+        }
+    })
+    .to_string();
+
+    let missing_auth = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(axum::http::header::HOST, "127.0.0.1")
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(
+                    axum::http::header::ACCEPT,
+                    "application/json, text/event-stream",
+                )
+                .body(axum::body::Body::from(init_body.clone()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert!(
+        matches!(
+            missing_auth.status(),
+            axum::http::StatusCode::UNAUTHORIZED | axum::http::StatusCode::FORBIDDEN
+        ),
+        "expected 401/403 for missing auth, got {}",
+        missing_auth.status()
+    );
+
+    let wrong_token = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(axum::http::header::HOST, "127.0.0.1")
+                .header(axum::http::header::AUTHORIZATION, "Bearer wrong-token")
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(
+                    axum::http::header::ACCEPT,
+                    "application/json, text/event-stream",
+                )
+                .body(axum::body::Body::from(init_body.clone()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert!(
+        matches!(
+            wrong_token.status(),
+            axum::http::StatusCode::UNAUTHORIZED | axum::http::StatusCode::FORBIDDEN
+        ),
+        "expected 401/403 for wrong token, got {}",
+        wrong_token.status()
+    );
+
+    let bad_host = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(axum::http::header::HOST, "evil.example.com")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    "Bearer test-bearer-token",
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(
+                    axum::http::header::ACCEPT,
+                    "application/json, text/event-stream",
+                )
+                .body(axum::body::Body::from(init_body.clone()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert!(
+        matches!(
+            bad_host.status(),
+            axum::http::StatusCode::BAD_REQUEST | axum::http::StatusCode::FORBIDDEN
+        ),
+        "expected 400/403 for non-loopback Host, got {}",
+        bad_host.status()
+    );
+
+    let bad_origin = router
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(axum::http::header::HOST, "127.0.0.1")
+                .header(axum::http::header::ORIGIN, "https://evil.example.com")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    "Bearer test-bearer-token",
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(
+                    axum::http::header::ACCEPT,
+                    "application/json, text/event-stream",
+                )
+                .body(axum::body::Body::from(init_body))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(bad_origin.status(), axum::http::StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn merge_run_emits_row_artifacts() {
     let template = r##"zenith version=1 {
   project id="proj.merge" name="Merge Test"

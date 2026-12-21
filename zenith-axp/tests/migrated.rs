@@ -3,8 +3,9 @@
 use axp_proto::{EnforcementTier, JobStatusProto};
 use serde_json::{Value, json};
 use zenith_axp::{
-    PathConfinement, STATE_URI_EDITOR_SESSIONS, ZENITH_CAPABILITY_NAMES, ZenithAxpHost,
+    NativeFs, PathConfinement, STATE_URI_EDITOR_SESSIONS, ZENITH_CAPABILITY_NAMES, ZenithAxpHost,
 };
+use zenith_pipeline::SourceFs;
 
 const VALID_DOC: &str = r##"zenith version=1 {
   project id="proj.migrated" name="Migrated Test"
@@ -394,6 +395,86 @@ async fn perceive_page_returns_deterministic_metrics() {
 }
 
 #[tokio::test]
+async fn perceive_page_rejects_invalid_page_and_diagnostic_error() {
+    let (_dir, host, sid) = setup_host(VALID_DOC).await;
+
+    let bad_page = host
+        .run_tool(
+            &sid,
+            "zenith.perceive.page",
+            json!({ "page": 99 }),
+            false,
+            None,
+            Some(20_000),
+        )
+        .await;
+    match bad_page {
+        Err(err) => {
+            let msg = err.to_string().to_lowercase();
+            assert!(
+                msg.contains("page") && (msg.contains("range") || msg.contains("bounds")),
+                "expected page-range/bounds error for page 99, got: {err}"
+            );
+        }
+        Ok(resp) => {
+            assert!(resp.result.is_none(), "expected no result for page 99");
+            match resp.status {
+                Some(JobStatusProto::Failed { reason, .. }) => {
+                    let msg = reason.to_lowercase();
+                    assert!(
+                        msg.contains("page") && (msg.contains("range") || msg.contains("bounds")),
+                        "expected page-range/bounds error reason for page 99, got: {reason}"
+                    );
+                }
+                other => panic!("expected Failed status for page 99, got: {other:?}"),
+            }
+        }
+    }
+
+    let bad_doc = host
+        .run_tool(
+            &sid,
+            "zenith.perceive.page",
+            json!({ "page": 1, "source": INVALID_DOC }),
+            false,
+            None,
+            Some(20_000),
+        )
+        .await;
+    match bad_doc {
+        Err(err) => {
+            let msg = err.to_string().to_lowercase();
+            assert!(
+                msg.contains("token")
+                    || msg.contains("diagnostic")
+                    || msg.contains("color.missing"),
+                "expected diagnostic/token error for INVALID_DOC, got: {err}"
+            );
+        }
+        Ok(resp) => {
+            assert!(
+                resp.result.is_none(),
+                "expected no result for doc with hard diagnostic"
+            );
+            match resp.status {
+                Some(JobStatusProto::Failed { reason, .. }) => {
+                    let msg = reason.to_lowercase();
+                    assert!(
+                        msg.contains("token")
+                            || msg.contains("diagnostic")
+                            || msg.contains("color.missing"),
+                        "expected diagnostic/token error reason for INVALID_DOC, got: {reason}"
+                    );
+                }
+                other => {
+                    panic!("expected Failed status for doc with hard diagnostic, got: {other:?}")
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn merge_formats_png_svg_pdf_and_out_dir() {
     let template = r##"zenith version=1 {
   project id="proj.merge" name="Merge Migrated"
@@ -565,6 +646,140 @@ async fn editor_session_lifecycle_open_command_render_sessions_close() {
         !sessions_after_entry.value.to_string().contains(&ed_id),
         "expected closed editor session {ed_id} to be removed from state"
     );
+}
+
+#[tokio::test]
+async fn merge_run_rejects_combine_for_non_pdf_format() {
+    let (_dir, host, sid) = setup_host(VALID_DOC).await;
+    let res = host
+        .run_tool(
+            &sid,
+            "zenith.merge.run",
+            json!({
+                "doc_source": VALID_DOC,
+                "data_csv": "name\nAlice\n",
+                "format": "png",
+                "combine": true,
+            }),
+            false,
+            None,
+            Some(30_000),
+        )
+        .await;
+    match res {
+        Err(err) => {
+            assert!(
+                err.to_string().to_lowercase().contains("pdf"),
+                "expected PDF error for combine+png, got: {err}"
+            );
+        }
+        Ok(resp) => {
+            assert!(resp.result.is_none(), "expected combine+png to fail");
+            match resp.status {
+                Some(JobStatusProto::Failed { reason, .. }) => {
+                    assert!(
+                        reason.to_lowercase().contains("pdf"),
+                        "expected PDF error reason, got: {reason}"
+                    );
+                }
+                other => panic!("expected Failed status for combine+png, got: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn native_fs_confined_rejects_parent_and_symlink_escape() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let workspace = root.path().join("workspace");
+    let outside = root.path().join("outside");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    std::fs::create_dir_all(&outside).expect("create outside");
+
+    let inside = workspace.join("inside.txt");
+    let secret = outside.join("secret.txt");
+    std::fs::write(&inside, "inside-ok").expect("write inside");
+    std::fs::write(&secret, "top-secret").expect("write secret");
+
+    let fs = NativeFs::confined(workspace.clone());
+    assert!(fs.exists(&inside) && fs.is_file(&inside));
+    assert_eq!(
+        fs.read_to_string(&inside).expect("read inside"),
+        "inside-ok"
+    );
+
+    let parent_escape = workspace.join("../outside/secret.txt");
+    assert!(!fs.exists(&parent_escape) && !fs.is_file(&parent_escape));
+    assert!(fs.read_to_string(&parent_escape).is_err());
+
+    #[cfg(unix)]
+    {
+        let link = workspace.join("secret_link.txt");
+        std::os::unix::fs::symlink(&secret, &link).expect("create symlink");
+        assert!(!fs.exists(&link) && !fs.is_file(&link));
+        assert!(fs.read_to_string(&link).is_err());
+    }
+}
+
+#[tokio::test]
+async fn doc_validate_rejects_outside_asset_via_scoped_host() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let workspace = root.path().join("workspace");
+    let outside = root.path().join("outside");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    std::fs::create_dir_all(&outside).expect("create outside");
+    let secret = outside.join("secret.txt");
+    std::fs::write(&secret, "top-secret").expect("write secret");
+
+    let confinement = PathConfinement {
+        read_root: Some(workspace.clone()),
+        write_root: Some(workspace.clone()),
+    };
+    let host = ZenithAxpHost::with_path_confinement(VALID_DOC, confinement).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(&workspace, EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let mut cases = vec!["../outside/secret.txt"];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, workspace.join("linked.png")).expect("create symlink");
+        cases.push("linked.png");
+    }
+
+    for src in cases {
+        let doc = format!(
+            "zenith version=1 {{\n  project id=\"proj.escape\" name=\"Escape\"\n  assets {{\n    asset id=\"asset.secret\" kind=\"image\" src=\"{src}\"\n  }}\n  tokens format=\"zenith-token-v1\" {{ token id=\"color.bg\" type=\"color\" value=\"#ffffff\" }}\n  styles {{}}\n  document id=\"doc.escape\" title=\"Escape\" {{\n    page id=\"p1\" w=(px)200 h=(px)100 background=(token)\"color.bg\" {{\n      image id=\"img.secret\" asset=\"asset.secret\" x=(px)0 y=(px)0 w=(px)100 h=(px)100 fit=\"stretch\"\n    }}\n  }}\n}}\n"
+        );
+        let resp = host
+            .run_tool(
+                &sid,
+                "zenith.doc.validate",
+                json!({ "source": doc }),
+                false,
+                None,
+                Some(10_000),
+            )
+            .await
+            .expect("validate escaping asset");
+        let res = resp.result.unwrap_or_else(|| {
+            panic!(
+                "expected validate result for src={src}, got status={:?}",
+                resp.status
+            )
+        });
+        assert!(
+            res["error_count"].as_u64().unwrap_or(0) > 0,
+            "src={src}: {res}"
+        );
+        assert!(
+            res["diagnostics"]
+                .as_array()
+                .is_some_and(|d| d.iter().any(|item| item["code"] == "asset.missing")),
+            "expected asset.missing for src={src}: {res}"
+        );
+    }
 }
 
 #[cfg(unix)]
