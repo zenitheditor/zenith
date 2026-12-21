@@ -156,29 +156,33 @@ pub fn run_with_targets(
             exit_code: 2,
         })?;
 
-    // Pre-flight check planned output paths against reserved inputs and manifests.
-    if let Ok(doc) = KdlAdapter.parse(doc_src.as_bytes()) {
-        let mut planned_reader = csv::Reader::from_reader(csv_src.as_bytes());
-        let name_by_index = name_by.and_then(|col| {
-            planned_reader
-                .headers()
-                .ok()
-                .and_then(|h| h.iter().position(|name| name == col))
-        });
-        for (row, record) in planned_reader.records().enumerate() {
-            let Ok(record) = record else { continue };
-            let stem = match name_by_index {
-                Some(index) => sanitize_filename(record.get(index).unwrap_or("")),
-                None => format!("row-{:04}", row + 1),
-            };
-            for name in row_filenames(&stem, doc.body.pages.len(), options.format) {
-                output_guard
-                    .check(&out_dir.join(name))
-                    .map_err(|error| MergeError {
-                        message: error.to_string(),
-                        exit_code: 2,
-                    })?;
-            }
+    // Pre-flight parse & check planned output paths against reserved inputs and manifests.
+    let doc = KdlAdapter
+        .parse(doc_src.as_bytes())
+        .map_err(|e| MergeError {
+            message: crate::report::parse_error_line(doc_src, &e),
+            exit_code: 2,
+        })?;
+    let mut planned_reader = csv::Reader::from_reader(csv_src.as_bytes());
+    let name_by_index = name_by.and_then(|col| {
+        planned_reader
+            .headers()
+            .ok()
+            .and_then(|h| h.iter().position(|name| name == col))
+    });
+    for (row, record) in planned_reader.records().enumerate() {
+        let Ok(record) = record else { continue };
+        let stem = match name_by_index {
+            Some(index) => sanitize_filename(record.get(index).unwrap_or("")),
+            None => format!("row-{:04}", row + 1),
+        };
+        for name in row_filenames(&stem, doc.body.pages.len(), options.format) {
+            output_guard
+                .check(&out_dir.join(name))
+                .map_err(|error| MergeError {
+                    message: error.to_string(),
+                    exit_code: 2,
+                })?;
         }
     }
 
