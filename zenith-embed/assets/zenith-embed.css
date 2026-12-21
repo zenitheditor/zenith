@@ -1,0 +1,315 @@
+/* zenith-embed.css - Theme-aware styling for <zenith-editor> */
+
+zenith-editor {
+  --ze-bg: #f8fafc;
+  --ze-surface: #ffffff;
+  --ze-border: #cbd5e1;
+  --ze-text: #0f172a;
+  --ze-muted: #64748b;
+  --ze-accent: #2563eb;
+  --ze-accent-fg: #ffffff;
+  --ze-danger: #dc2626;
+  --ze-warn: #d97706;
+  --ze-ok: #16a34a;
+  --ze-radius: 8px;
+  --ze-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ze-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  display: block;
+  font-family: var(--ze-font-sans);
+  color: var(--ze-text);
+  background: var(--ze-surface);
+  border: 1px solid var(--ze-border);
+  border-radius: var(--ze-radius);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+@media (prefers-color-scheme: dark) {
+  zenith-editor {
+    --ze-bg: #0f172a;
+    --ze-surface: #1e293b;
+    --ze-border: #334155;
+    --ze-text: #f1f5f9;
+    --ze-muted: #94a3b8;
+    --ze-accent: #3b82f6;
+    --ze-accent-fg: #0f172a;
+    --ze-danger: #f87171;
+    --ze-warn: #fbbf24;
+    --ze-ok: #4ade80;
+  }
+}
+
+[data-theme="dark"] zenith-editor,
+zenith-editor[data-theme="dark"] {
+  --ze-bg: #0f172a;
+  --ze-surface: #1e293b;
+  --ze-border: #334155;
+  --ze-text: #f1f5f9;
+  --ze-muted: #94a3b8;
+  --ze-accent: #3b82f6;
+  --ze-accent-fg: #0f172a;
+  --ze-danger: #f87171;
+  --ze-warn: #fbbf24;
+  --ze-ok: #4ade80;
+}
+
+zenith-editor *,
+zenith-editor *::before,
+zenith-editor *::after {
+  box-sizing: border-box;
+}
+
+.ze-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--ze-bg);
+  border-bottom: 1px solid var(--ze-border);
+}
+
+.ze-tabs,
+.ze-widths {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ze-tab,
+.ze-width-btn {
+  appearance: none;
+  background: transparent;
+  color: var(--ze-muted);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ze-tab:hover,
+.ze-width-btn:hover {
+  color: var(--ze-text);
+  background: var(--ze-surface);
+  border-color: var(--ze-border);
+}
+
+.ze-tab[aria-selected="true"],
+.ze-width-btn[aria-pressed="true"] {
+  color: var(--ze-accent-fg);
+  background: var(--ze-accent);
+  border-color: var(--ze-accent);
+}
+
+.ze-vars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--ze-bg);
+  border-bottom: 1px solid var(--ze-border);
+}
+
+.ze-vars-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ze-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+}
+
+.ze-var-pill {
+  appearance: none;
+  font-family: var(--ze-font-mono);
+  font-size: 11px;
+  color: var(--ze-accent);
+  background: var(--ze-surface);
+  border: 1px solid var(--ze-border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.ze-var-pill:hover {
+  border-color: var(--ze-accent);
+}
+
+.ze-body {
+  padding: 12px;
+}
+
+.ze-panel[hidden] {
+  display: none;
+}
+
+.ze-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.ze-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ze-field--full {
+  grid-column: 1 / -1;
+}
+
+.ze-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ze-muted);
+}
+
+.ze-input,
+.ze-textarea,
+.ze-code {
+  width: 100%;
+  font-family: var(--ze-font-sans);
+  font-size: 13px;
+  color: var(--ze-text);
+  background: var(--ze-bg);
+  border: 1px solid var(--ze-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+.ze-input:focus,
+.ze-textarea:focus,
+.ze-code:focus {
+  border-color: var(--ze-accent);
+}
+
+.ze-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ze-color-picker {
+  width: 34px;
+  height: 30px;
+  padding: 1px;
+  border: 1px solid var(--ze-border);
+  border-radius: 6px;
+  background: var(--ze-bg);
+  cursor: pointer;
+}
+
+.ze-textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.ze-code {
+  font-family: var(--ze-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  min-height: 260px;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.ze-preview-wrap {
+  background: var(--ze-bg);
+  border: 1px solid var(--ze-border);
+  border-radius: 6px;
+  padding: 12px;
+  overflow-x: auto;
+}
+
+.ze-preview-iframe {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  margin: 0 auto;
+  border: 1px solid var(--ze-border);
+  border-radius: 4px;
+  background: #ffffff;
+  transition: max-width 180ms ease;
+}
+
+.ze-text-preview {
+  margin: 0;
+  padding: 12px;
+  font-family: var(--ze-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ze-text);
+  background: var(--ze-bg);
+  border: 1px solid var(--ze-border);
+  border-radius: 6px;
+  min-height: 160px;
+}
+
+.ze-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--ze-muted);
+  background: var(--ze-bg);
+  border-top: 1px solid var(--ze-border);
+}
+
+.ze-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ze-diag-ok {
+  color: var(--ze-ok);
+}
+
+.ze-diag-warn {
+  color: var(--ze-warn);
+}
+
+.ze-diag-error {
+  color: var(--ze-danger);
+}
+
+.ze-clip-badge {
+  font-family: var(--ze-font-mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--ze-border);
+  background: var(--ze-surface);
+  color: var(--ze-muted);
+}
+
+.ze-clip-badge--warn {
+  color: var(--ze-warn);
+  border-color: var(--ze-warn);
+}
+
+.ze-clip-badge--over {
+  color: var(--ze-danger);
+  border-color: var(--ze-danger);
+}
+
+@media (max-width: 640px) {
+  .ze-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
