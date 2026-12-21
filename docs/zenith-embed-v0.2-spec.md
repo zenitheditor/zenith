@@ -1,7 +1,7 @@
 # `zenith-embed` v0.2 — Configurable Lightweight `.zen` Editor Spec
 
 **Status:** Revised after Round 1 adversarial grill  
-**Target crate:** `zenith-embed` (`/data/Projects/zenith-embed/zenith-embed`, workspace v0.4.0)  
+**Target crate:** `zenith-embed` (workspace v0.4.0)  
 **First consumer:** `nodedb-engage` (`Email Studio`), reusable by `oxidoc`, `gliderun`, `nodedb-studio`, and third-party web apps.
 
 ---
@@ -26,14 +26,14 @@ Steals the 5 highest-leverage patterns from **TipTap, Lexical, Slate, TinyMCE, a
 
 ### 2.1 Dynamic Reorderable Block List (Real Zenith KDL Grammar)
 All generated `.zen` output conforms strictly to `zenith-core/src/parse/transform/node.rs` (`dispatch_node`) and `zenith-scene/src/email/`:
-- Document envelope: `zenith version=1 { project ... tokens { ... } styles {} document ... { page ... { frame id="card" ... { <blocks...> } } } }` (matching `zenith-embed/assets/zenith-embed.js:29-64`).
+- Document envelope: `zenith version=1 { project ... tokens { ... } styles {} document ... { page ... { frame id="card" ... { <blocks...> } } } }` (matching `zenith-embed/assets/zenith-embed.js:191-194`).
 - KDL property syntax uses `key=value` (never CSS `key: value`).
 
 | Built-in Block Type | Fields | Exact KDL Emitted Inside `frame id="card"` (all props verified against `zenith-core` `*_KNOWN_PROPS`) |
 | --- | --- | --- |
 | `heading` | `text`, `level` (`1\|2\|3`) | `text id="h_<n>" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" { span "<esc>" }` |
 | `paragraph` | `text` | `text id="p_<n>" font-size=(token)"type.body" fill=(token)"color.muted" { span "<esc>" }` |
-| `button` | `label`, `href` | `frame id="btn_<n>" role="cta" fill=(token)"color.accent" radius=(px)8 padding-top=(px)12 padding-right=(px)20 padding-bottom=(px)12 padding-left=(px)20 { text id="btn_lbl_<n>" font-size=(token)"type.body" font-weight=(token)"weight.bold" fill=(token)"color.accent_fg" { span "<esc>" link="<safeLink>" } }` |
+| `button` | `label`, `href` | `frame id="btn_<n>" role="cta" fill=(token)"color.accent" radius=(token)"radius.md" padding-top=(px)12 padding-right=(px)20 padding-bottom=(px)12 padding-left=(px)20 { text id="btn_lbl_<n>" font-size=(token)"type.body" font-weight=(token)"weight.bold" fill=(token)"color.accent_fg" { span "<esc>" link="<safeLink>" } }` |
 | `image` | `asset`, `name` (alt text) | `image id="img_<n>" asset="<safeImage>" name="<esc>"` (matches `IMAGE_KNOWN_PROPS` in `zenith-core/src/parse/transform/leaf/shapes.rs:187-252` and `zenith-scene/src/email/html.rs:738`, which reads `img.name` as HTML `alt`) |
 | `divider` | *(uses `color.border` token)* | `rect id="div_<n>" h=(px)1 fill=(token)"color.border"` (matches `RECT_KNOWN_PROPS` `"h"`) |
 | `spacer` | `height` (`8..64`) | `frame id="sp_<n>" h=(px)<px> {}` (matches `FRAME_KNOWN_PROPS` `"h"`) |
@@ -91,7 +91,7 @@ ZenithEmbed.registerBlock({
     { key: "href", label: "Destination URL", kind: "link_url", default: "{{invite_url}}" },
   ],
   toZen: (data, { escapeKdl, safeLinkUrl }) =>
-    `frame id="btn_${data._id}" role="cta" fill=(token)"color.accent" radius=(px)8 padding-top=(px)12 padding-right=(px)20 padding-bottom=(px)12 padding-left=(px)20 {\n` +
+    `frame id="btn_${data._id}" role="cta" fill=(token)"color.accent" radius=(token)"radius.md" padding-top=(px)12 padding-right=(px)20 padding-bottom=(px)12 padding-left=(px)20 {\n` +
     `  text id="btn_lbl_${data._id}" font-size=(token)"type.body" font-weight=(token)"weight.bold" fill=(token)"color.accent_fg" {\n` +
     `    span "${escapeKdl(data.label)}" link="${safeLinkUrl(data.href)}"\n` +
     `  }\n}`,

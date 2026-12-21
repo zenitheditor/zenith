@@ -274,8 +274,10 @@ class HistoryStack {
     const now = typeof opts.now === "number" ? opts.now : Date.now(), key = opts.key || "";
     const top = this.undoStack[this.undoStack.length - 1];
     if (top && top.source === snap.source) return false;
-    if (top && key && key === this._lastKey && now - this._lastTs < this.coalesceMs) this.undoStack[this.undoStack.length - 1] = snap;
-    else { this.undoStack.push(snap); if (this.undoStack.length > this.maxDepth) this.undoStack.shift(); }
+    if (top && key && key === this._lastKey && now - this._lastTs < this.coalesceMs) {
+      this._lastTs = now; this.redoStack.length = 0; return true;
+    }
+    this.undoStack.push(snap); if (this.undoStack.length > this.maxDepth) this.undoStack.shift();
     this._lastTs = now; this._lastKey = key; this.redoStack.length = 0; return true;
   }
   undo(cur) { if (!this.undoStack.length) return null; const p = this.undoStack.pop(); if (cur) this.redoStack.push(cur); this._lastKey = ""; return p; }
@@ -322,6 +324,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       this._source = ""; this._meta = {}; this._blocks = []; this._syntaxError = null; this._dirty = false;
       this._lastHtml = ""; this._lastHtmlBytes = 0; this._timer = null; this._abort = null; this._seq = 0;
       this._lastFocused = null; this._dragIdx = -1; this._history = new HistoryStack(100, 400);
+      this._slash = null; this._slashCleanup = null; this._varMenu = null; this._varCleanup = null;
     }
     connectedCallback() {
       if (this._init) return; this._init = true;
@@ -348,7 +351,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       this._syncTa(); this._code.value = this._source; this._parse(); this._renderBlocks(); this._bindKeys(); this._lint();
       if (this._cfg.endpoint) this._schedulePreview(50);
     }
-    disconnectedCallback() { clearTimeout(this._timer); if (this._abort) this._abort.abort(); if (this._slash) this._slash.remove(); if (this._varMenu) this._varMenu.remove(); }
+    disconnectedCallback() { clearTimeout(this._timer); if (this._abort) this._abort.abort(); this._closeSlash(); this._closeVarMenu(); }
     _buildDom() {
       this.textContent = "";
       const bar = el("div", "ze-toolbar"), tabs = el("div", "ze-tabs", { role: "tablist" });
@@ -409,6 +412,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       this._code.value = this._source; this._dirty = true; this._syncTa(); this._emit(); this._lint(); this._schedulePreview();
     }
     _renderBlocks() {
+      this._closeSlash(); this._closeVarMenu();
       this._list.textContent = "";
       if (!this._blocks.length) { const e = el("div", "ze-empty"); e.textContent = "No blocks yet. Click + Add block to start."; this._list.appendChild(e); return; }
       this._blocks.forEach((blk, idx) => {
@@ -468,33 +472,73 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
     _move(f, t) { if (t < 0 || t >= this._blocks.length || f === t) return; const [it] = this._blocks.splice(f, 1); this._blocks.splice(t, 0, it); this._commit(); this._renderBlocks(); }
     _dup(i) { this._blocks.splice(i + 1, 0, JSON.parse(JSON.stringify(this._blocks[i]))); this._commit(); this._renderBlocks(); }
     _applyPreset(p) { this._history.push({ source: this._source }); this._source = p.source; this._code.value = p.source; this._dirty = true; this._syncTa(); this._parse(); this._renderBlocks(); this._emit(); this._lint(); this._schedulePreview(50); }
-    _openSlash(anchor, replaceIdx) {
-      if (this._slash) this._slash.remove();
+    _closeSlash() {
+      if (this._slashCleanup) { this._slashCleanup(); this._slashCleanup = null; }
+      if (this._slash) { this._slash.remove(); this._slash = null; }
+    }
+    _closeVarMenu() {
+      if (this._varCleanup) { this._varCleanup(); this._varCleanup = null; }
+      if (this._varMenu) { this._varMenu.remove(); this._varMenu = null; }
+    }
+    _mountPopover(anchor, gap, items, onClose) {
       const menu = el("div", "ze-popover", { role: "listbox" });
-      for (const d of getBlocks()) menu.appendChild(btn("ze-popover-item", d.label, () => {
+      let idx = 0;
+      const setActive = (next) => {
+        idx = (next + items.length) % items.length;
+        items.forEach((it, i) => it.setAttribute("aria-selected", String(i === idx)));
+        if (items[idx].scrollIntoView) items[idx].scrollIntoView({ block: "nearest" });
+      };
+      for (const it of items) menu.appendChild(it);
+      setActive(0);
+      const r = anchor.getBoundingClientRect();
+      menu.style.top = `${r.bottom + gap}px`; menu.style.left = `${r.left}px`;
+      this.appendChild(menu);
+      const mr = menu.getBoundingClientRect();
+      const top = Math.max(0, Math.min(r.bottom + gap, window.innerHeight - mr.height));
+      const left = Math.max(0, Math.min(r.left, window.innerWidth - mr.width));
+      menu.style.top = `${top}px`; menu.style.left = `${left}px`;
+      const onDown = (ev) => { if (!menu.contains(ev.target) && ev.target !== anchor) onClose(); };
+      const onKey = (ev) => {
+        if (!anchor.isConnected) { onClose(); return; }
+        if (ev.isComposing) return;
+        if (ev.key === "ArrowDown") { ev.preventDefault(); setActive(idx + 1); }
+        else if (ev.key === "ArrowUp") { ev.preventDefault(); setActive(idx - 1); }
+        else if (ev.key === "Enter") { ev.preventDefault(); items[idx].click(); }
+        else if (ev.key === "Escape") { ev.preventDefault(); onClose(); if (anchor.isConnected) anchor.focus(); }
+        else if (ev.key === "Tab") { onClose(); }
+      };
+      document.addEventListener("mousedown", onDown);
+      document.addEventListener("keydown", onKey);
+      window.addEventListener("scroll", onClose, true);
+      window.addEventListener("resize", onClose);
+      return { menu, cleanup: () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); window.removeEventListener("scroll", onClose, true); window.removeEventListener("resize", onClose); } };
+    }
+    _openSlash(anchor, replaceIdx) {
+      this._closeSlash();
+      const items = getBlocks().map((d) => btn("ze-popover-item", d.label, () => {
         const blk = { type: d.type }; for (const f of d.fields) blk[f.key] = f.default ?? "";
         if (replaceIdx != null) this._blocks.splice(replaceIdx, 1, blk); else this._blocks.push(blk);
-        this._commit(); this._renderBlocks(); menu.remove(); this._slash = null;
-      }, { role: "option" }));
-      const r = anchor.getBoundingClientRect(); menu.style.top = `${r.bottom + window.scrollY + 4}px`; menu.style.left = `${r.left + window.scrollX}px`;
-      document.body.appendChild(menu); this._slash = menu;
-      const close = (ev) => { if (!menu.contains(ev.target) && ev.target !== anchor) { menu.remove(); this._slash = null; document.removeEventListener("mousedown", close); } };
-      document.addEventListener("mousedown", close);
+        this._closeSlash(); this._commit(); this._renderBlocks();
+      }, { role: "option", "aria-selected": "false" }));
+      if (!items.length) return;
+      const p = this._mountPopover(anchor, 4, items, () => this._closeSlash());
+      this._slash = p.menu; this._slashCleanup = p.cleanup;
     }
     _checkVar(t) {
       if (!this._cfg.variables.length) return;
       const pos = t.selectionStart ?? t.value.length, m = t.value.slice(0, pos).match(/\{\{([a-zA-Z0-9_]*)$/);
-      if (!m) { if (this._varMenu) { this._varMenu.remove(); this._varMenu = null; } return; }
+      if (!m) { this._closeVarMenu(); return; }
       const hits = this._cfg.variables.filter((v) => v.toLowerCase().startsWith(m[1].toLowerCase()));
-      if (!hits.length) { if (this._varMenu) { this._varMenu.remove(); this._varMenu = null; } return; }
-      if (this._varMenu) this._varMenu.remove();
-      const menu = el("div", "ze-popover", { role: "listbox" });
-      for (const v of hits) menu.appendChild(btn("ze-popover-item", `{{${v}}}`, () => {
-        const st = pos - m[0].length; t.value = t.value.slice(0, st) + `{{${v}}}` + t.value.slice(pos);
-        t.dispatchEvent(new Event("input", { bubbles: true })); menu.remove(); this._varMenu = null;
-      }, { role: "option" }));
-      const r = t.getBoundingClientRect(); menu.style.top = `${r.bottom + window.scrollY + 2}px`; menu.style.left = `${r.left + window.scrollX}px`;
-      document.body.appendChild(menu); this._varMenu = menu;
+      if (!hits.length) { this._closeVarMenu(); return; }
+      this._closeVarMenu();
+      const items = hits.map((v) => btn("ze-popover-item", `{{${v}}}`, () => {
+        const st = pos - m[0].length, tok = `{{${v}}}`, caret = st + tok.length;
+        t.value = t.value.slice(0, st) + tok + t.value.slice(pos);
+        this._closeVarMenu(); t.focus(); t.setSelectionRange(caret, caret);
+        t.dispatchEvent(new Event("input", { bubbles: true }));
+      }, { role: "option", "aria-selected": "false" }));
+      const p = this._mountPopover(t, 2, items, () => this._closeVarMenu());
+      this._varMenu = p.menu; this._varCleanup = p.cleanup;
     }
     _insertVar(tok) {
       const t = this._lastFocused || this._code; if (!t) return;
@@ -520,6 +564,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
     _undo() { this._restore(this._history.undo({ source: this._source, s: this._code.selectionStart, e: this._code.selectionEnd })); }
     _redo() { this._restore(this._history.redo({ source: this._source, s: this._code.selectionStart, e: this._code.selectionEnd })); }
     _switchTab(t) {
+      this._closeSlash(); this._closeVarMenu();
       this._tab = t; for (const [k, b] of Object.entries(this._tabBtns)) b.setAttribute("aria-selected", String(k === t));
       if (t === "visual") { this._parse(); this._renderBlocks(); } else if (t === "code") this._code.value = this._source; else this._schedulePreview(20);
       this._showPanel();
@@ -537,7 +582,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       for (const n of [this._badge, this._hostBadge]) {
         if (!n) continue; n.textContent = txt; n.classList.remove("ze-clip-badge--warn", "ze-clip-badge--over");
         if (this._cfg.clipLimit > 0 && this._lastHtmlBytes > this._cfg.clipLimit) n.classList.add("ze-clip-badge--over");
-        else if (this._lastHtmlBytes > 90 * 1024) n.classList.add("ze-clip-badge--warn");
+        else if (this._cfg.clipLimit > 0 && this._lastHtmlBytes > 90 * 1024) n.classList.add("ze-clip-badge--warn");
       }
     }
     _refreshPresets() {
@@ -548,7 +593,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
     }
     _renderPreview(html) {
       const doc = html || "";
-      const srcdoc = this._inboxTheme === "dark" ? `<style>color-scheme:dark;body{filter:invert(0.92) hue-rotate(180deg);background:#111827}img{filter:invert(1) hue-rotate(180deg)}</style>${doc}` : doc;
+      const srcdoc = this._inboxTheme === "dark" ? `<style>:root{color-scheme:dark}body{filter:invert(0.92) hue-rotate(180deg);background:#111827}img{filter:invert(1) hue-rotate(180deg)}</style>${doc}` : doc;
       if (this._pWrap) this._pWrap.classList.toggle("ze-preview-dark", this._inboxTheme === "dark");
       this._iframe.setAttribute("srcdoc", srcdoc); if (this._hostIframe) this._hostIframe.setAttribute("srcdoc", srcdoc);
     }

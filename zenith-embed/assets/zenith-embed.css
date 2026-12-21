@@ -11,6 +11,8 @@ zenith-editor {
   --ze-ok: #15803d;
   --ze-warn: #b45309;
   --ze-danger: #b91c1c;
+  --ze-danger-bg: #fef2f2;
+  --ze-danger-border: #fecaca;
   display: block;
   border: 1px solid var(--ze-border);
   border-radius: 10px;
@@ -31,6 +33,8 @@ zenith-editor {
     --ze-ok: #4ade80;
     --ze-warn: #fbbf24;
     --ze-danger: #f87171;
+    --ze-danger-bg: #450a0a;
+    --ze-danger-border: #7f1d1d;
   }
 }
 
@@ -44,6 +48,8 @@ zenith-editor[data-theme="dark"] {
   --ze-ok: #4ade80;
   --ze-warn: #fbbf24;
   --ze-danger: #f87171;
+  --ze-danger-bg: #450a0a;
+  --ze-danger-border: #7f1d1d;
 }
 
 zenith-editor *,
@@ -137,9 +143,9 @@ zenith-editor *::after {
 
 .ze-syntax-banner {
   padding: 8px 12px;
-  background: #fef2f2;
+  background: var(--ze-danger-bg);
   color: var(--ze-danger);
-  border-bottom: 1px solid #fecaca;
+  border-bottom: 1px solid var(--ze-danger-border);
   font-size: 12px;
   font-weight: 600;
 }
@@ -367,7 +373,7 @@ zenith-editor *::after {
 }
 
 .ze-popover {
-  position: absolute;
+  position: fixed;
   z-index: 9999;
   min-width: 180px;
   background: var(--ze-bg, #ffffff);
@@ -390,7 +396,8 @@ zenith-editor *::after {
   cursor: pointer;
 }
 
-.ze-popover-item:hover {
+.ze-popover-item:hover,
+.ze-popover [aria-selected="true"] {
   background: var(--ze-surface, #f1f5f9);
 }
 

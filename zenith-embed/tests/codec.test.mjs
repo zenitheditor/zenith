@@ -72,16 +72,16 @@ test("safeLinkUrl and safeImageUrl enforce strict URL policy", () => {
 test("HistoryStack coalesces within 400ms, respects maxDepth=100, and guards isComposing", () => {
   const h = new core.HistoryStack(100, 400);
   assert.equal(h.push({ source: "a" }, { key: "k", now: 1000, isComposing: true }), false);
-  h.push({ source: "a" }, { key: "k", now: 1000 });
-  h.push({ source: "ab" }, { key: "k", now: 1200 });
+  h.push({ source: "v0" }, { key: "k", now: 1000 });
+  h.push({ source: "v1" }, { key: "k", now: 1200 });
   assert.equal(h.undoStack.length, 1);
-  assert.equal(h.undoStack[0].source, "ab");
-  h.push({ source: "abc" }, { key: "k", now: 1700 });
+  assert.equal(h.undoStack[0].source, "v0");
+  h.push({ source: "v3" }, { key: "k", now: 1700 });
   assert.equal(h.undoStack.length, 2);
-  const undone = h.undo({ source: "abcd" });
-  assert.equal(undone.source, "abc");
-  const redone = h.redo({ source: "abc" });
-  assert.equal(redone.source, "abcd");
+  const undone = h.undo({ source: "v4" });
+  assert.equal(undone.source, "v3");
+  const redone = h.redo({ source: "v3" });
+  assert.equal(redone.source, "v4");
 
   for (let i = 0; i < 150; i++) h.push({ source: `s${i}` }, { now: 2000 + i * 500 });
   assert.equal(h.undoStack.length, 100);
