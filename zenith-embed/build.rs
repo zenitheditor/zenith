@@ -29,6 +29,8 @@ fn main() {
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
     let dest = out_dir.join("asset_hash.rs");
-    let content = format!("/// Compile-time hex digest of `EMBED_JS` and `EMBED_CSS` for cache busting.\npub const ASSET_HASH: &str = \"{digest}\";\n");
+    let content = format!(
+        "/// Compile-time hex digest of `EMBED_JS` and `EMBED_CSS` for cache busting.\npub const ASSET_HASH: &str = \"{digest}\";\n"
+    );
     fs::write(dest, content).expect("failed to write asset_hash.rs");
 }
