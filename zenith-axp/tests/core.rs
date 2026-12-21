@@ -1,0 +1,384 @@
+//! Integration tests for `zenith-axp`.
+
+use axp_proto::{EnforcementTier, JobStatusProto};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use zenith_axp::{
+    PathConfinement, STATE_URI_DOCUMENT_SOURCE, STATE_URI_PROJECT_SUMMARY, ZENITH_CAPABILITY_NAMES,
+    ZenithAxpError, ZenithAxpHost, build_loopback_router,
+};
+
+const SAMPLE_DOC: &str = r##"zenith version=1 {
+  project id="proj.sample" name="Sample Document"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#111111"
+  }
+  styles {}
+  document id="doc.sample" title="Sample Document" {
+    page id="p1" w=(px)400 h=(px)300 {
+      rect id="box1" x=(px)20 y=(px)20 w=(px)120 h=(px)80 fill=(token)"color.ink"
+    }
+  }
+}
+"##;
+
+#[tokio::test]
+async fn discovery_and_state_listing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let index = host
+        .find_tools(&sid, None, None, None, Some(100))
+        .expect("find_tools");
+    assert_eq!(index.entries.len(), ZENITH_CAPABILITY_NAMES.len());
+
+    let inspected = host
+        .inspect_tools(
+            &sid,
+            &[
+                "zenith.doc.validate".to_owned(),
+                "zenith.render.page".to_owned(),
+            ],
+        )
+        .expect("inspect_tools");
+    assert_eq!(inspected.capabilities.len(), 2);
+
+    let state = host.list_state(&sid, Some("state://")).expect("list_state");
+    assert!(
+        state
+            .entries
+            .iter()
+            .any(|s| s.uri == STATE_URI_PROJECT_SUMMARY)
+    );
+    assert!(
+        state
+            .entries
+            .iter()
+            .any(|s| s.uri == STATE_URI_DOCUMENT_SOURCE)
+    );
+}
+
+#[tokio::test]
+async fn validate_tx_dry_run_apply_and_revision_bumps() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let before_state = host
+        .read_state(
+            &sid,
+            &[
+                STATE_URI_PROJECT_SUMMARY.to_owned(),
+                STATE_URI_DOCUMENT_SOURCE.to_owned(),
+            ],
+        )
+        .expect("read_state before");
+    let summary_rev_before = before_state.entries[STATE_URI_PROJECT_SUMMARY].revision;
+    let source_rev_before = before_state.entries[STATE_URI_DOCUMENT_SOURCE].revision;
+
+    let val_job = host
+        .run_tool(
+            &sid,
+            "zenith.doc.validate",
+            json!({}),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("validate");
+    assert!(val_job.result.is_some());
+
+    let tx_body = json!({
+        "ops": [
+            {
+                "op": "set_geometry",
+                "node": "box1",
+                "x": 40.0
+            }
+        ]
+    });
+    let dry = host
+        .run_tool(
+            &sid,
+            "zenith.doc.tx",
+            json!({ "transaction": tx_body, "dry_run": true }),
+            true,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("tx dry run");
+    let dry_res = dry.result.expect("dry result");
+    assert_eq!(
+        dry_res.get("status").and_then(Value::as_str),
+        Some("dry_run")
+    );
+    assert_eq!(
+        dry_res.get("committed").and_then(Value::as_bool),
+        Some(false)
+    );
+
+    let apply = host
+        .run_tool(
+            &sid,
+            "zenith.doc.tx",
+            json!({ "transaction": tx_body, "dry_run": false }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("tx apply");
+    let apply_res = apply.result.expect("apply result");
+    assert_eq!(
+        apply_res.get("status").and_then(Value::as_str),
+        Some("applied")
+    );
+    assert_eq!(
+        apply_res.get("committed").and_then(Value::as_bool),
+        Some(true)
+    );
+
+    let after_state = host
+        .read_state(
+            &sid,
+            &[
+                STATE_URI_PROJECT_SUMMARY.to_owned(),
+                STATE_URI_DOCUMENT_SOURCE.to_owned(),
+            ],
+        )
+        .expect("read_state after");
+    assert!(after_state.entries[STATE_URI_PROJECT_SUMMARY].revision > summary_rev_before);
+    assert!(after_state.entries[STATE_URI_DOCUMENT_SOURCE].revision > source_rev_before);
+}
+
+#[tokio::test]
+async fn render_page_emits_artifact_and_reads_back() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let job = host
+        .run_tool(
+            &sid,
+            "zenith.render.page",
+            json!({ "format": "png", "page": 1, "scale": 1.0 }),
+            false,
+            None,
+            Some(20_000),
+        )
+        .await
+        .expect("render png");
+    let res = job.result.expect("render result");
+    let artifact_id = res
+        .get("artifact_id")
+        .and_then(Value::as_str)
+        .expect("artifact_id");
+    assert_eq!(
+        res.get("media_type").and_then(Value::as_str),
+        Some("image/png")
+    );
+
+    let slice = host
+        .read_artifact(artifact_id, None, None)
+        .expect("read_artifact");
+    assert!(slice.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+#[tokio::test]
+async fn editor_open_command_and_stale_version_conflict() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let open = host
+        .run_tool(
+            &sid,
+            "zenith.editor.open",
+            json!({}),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("editor.open");
+    let open_res = open.result.expect("open result");
+    let ed_id = open_res
+        .get("session_id")
+        .and_then(Value::as_str)
+        .expect("session_id")
+        .to_owned();
+
+    let outline = host
+        .run_tool(
+            &sid,
+            "zenith.editor.command",
+            json!({ "session_id": ed_id, "command": "doc.outline" }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await
+        .expect("doc.outline");
+    assert!(outline.result.is_some());
+
+    let stale = host
+        .run_tool(
+            &sid,
+            "zenith.editor.command",
+            json!({
+                "session_id": ed_id,
+                "command": "doc.format",
+                "version": 999
+            }),
+            false,
+            None,
+            Some(10_000),
+        )
+        .await;
+    match stale {
+        Ok(resp) => {
+            assert!(resp.result.is_none(), "expected no result on conflict");
+            match resp.status {
+                Some(JobStatusProto::Failed { reason, .. }) => {
+                    assert!(
+                        reason.contains("revision conflict") && reason.contains("rev-999"),
+                        "unexpected failure reason: {reason}"
+                    );
+                }
+                other => panic!("expected Failed status, got: {other:?}"),
+            }
+        }
+        other => panic!("expected Ok(Failed) response, got: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn invalid_params_and_path_escape_are_rejected() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let confinement = PathConfinement {
+        read_root: Some(dir.path().to_path_buf()),
+        write_root: Some(dir.path().to_path_buf()),
+    };
+    let host = ZenithAxpHost::with_path_confinement(SAMPLE_DOC, confinement).expect("host");
+    let (sid, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    let bad_param = host
+        .run_tool(
+            &sid,
+            "zenith.schema.get",
+            json!({ "unexpected_field": true }),
+            false,
+            None,
+            Some(5_000),
+        )
+        .await;
+    match bad_param {
+        Err(ZenithAxpError::Axp(axp_core::Error::SchemaValidation { ref field_path, .. }))
+            if field_path == "/unexpected_field" => {}
+        other => panic!("expected SchemaValidation at /unexpected_field, got: {other:?}"),
+    }
+
+    let escape = host
+        .run_tool(
+            &sid,
+            "zenith.doc.validate",
+            json!({ "path": "../outside.zen" }),
+            false,
+            None,
+            Some(5_000),
+        )
+        .await;
+    match escape {
+        Err(_) => {}
+        Ok(resp) => {
+            assert!(resp.result.is_none(), "expected no result on path escape");
+            match resp.status {
+                Some(JobStatusProto::Failed { reason, .. }) => {
+                    let lower = reason.to_lowercase();
+                    assert!(
+                        lower.contains("escape")
+                            || lower.contains("confinement")
+                            || lower.contains("permission")
+                            || lower.contains("outside"),
+                        "unexpected failure reason for path escape: {reason}"
+                    );
+                }
+                other => panic!("expected ../ path escape to be rejected, got: {other:?}"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn loopback_router_serves_discovery_and_mcp_edge() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(SAMPLE_DOC).expect("host");
+    let router = build_loopback_router(host.runtime().clone(), "test-bearer-token", dir.path())
+        .expect("router");
+
+    let discovery = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/")
+                .header(axum::http::header::HOST, "127.0.0.1")
+                .body(axum::body::Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(discovery.status(), axum::http::StatusCode::OK);
+
+    let mcp_req = router
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header(axum::http::header::HOST, "127.0.0.1")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    "Bearer test-bearer-token",
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(
+                    axum::http::header::ACCEPT,
+                    "application/json, text/event-stream",
+                )
+                .body(axum::body::Body::from(
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2025-03-26",
+                            "capabilities": {},
+                            "clientInfo": { "name": "zenith-test", "version": "1.0.0" }
+                        }
+                    })
+                    .to_string(),
+                ))
+                .expect("mcp request"),
+        )
+        .await
+        .expect("mcp response");
+    assert_eq!(mcp_req.status(), axum::http::StatusCode::OK);
+}

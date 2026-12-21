@@ -1,0 +1,94 @@
+//! Render and perception capabilities storing binary outputs in `ArtifactStore`.
+
+use axp_core::{Error as AxpError, InProcessOutput, InProcessProviderBuilder};
+use bytes::Bytes;
+use serde_json::json;
+
+use crate::error::ZenithAxpError;
+use crate::provider::registry::{
+    ProviderState, optional_f64, optional_str, optional_usize, read_only_annotations, register_cap,
+    resolve_source_param,
+};
+use crate::schema::{perceive_page_schema, render_page_schema};
+
+pub(crate) fn register(
+    mut b: InProcessProviderBuilder,
+    state: &ProviderState,
+) -> InProcessProviderBuilder {
+    // 10. zenith.render.page (writes bytes into ArtifactStore; never base64-inlines!)
+    {
+        let st = state.clone();
+        register_cap!(
+            b,
+            "zenith.render.page",
+            "Render a page to PNG, PDF, SVG, or scene JSON and emit it as a content-addressed artifact",
+            "zenith.render.page(format?: png|pdf|svg|scene, page?: integer, scale?: number, source?: string, path?: string): object",
+            render_page_schema(),
+            None,
+            read_only_annotations(),
+            move |params, ctx| {
+                let st = st.clone();
+                let format = optional_str(params, "format").unwrap_or("png").to_owned();
+                let page_res = optional_usize(params, "page");
+                let scale = optional_f64(params, "scale").unwrap_or(1.0);
+                let resolved =
+                    resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
+                let emitter = ctx.emitter;
+                Box::pin(async move {
+                    let page = page_res?.unwrap_or(1);
+                    let (src, dir) = resolved?;
+                    let rendered = st
+                        .engine
+                        .render_page(format, page, scale, src, dir)
+                        .await
+                        .map_err(ZenithAxpError::into_axp_error)?;
+                    let emitter = emitter.ok_or_else(|| AxpError::JobSpawn {
+                        reason: "render requires an active job emitter to store artifacts"
+                            .to_owned(),
+                    })?;
+                    let meta =
+                        emitter.emit_artifact(rendered.media_type, Bytes::from(rendered.bytes))?;
+                    let payload = json!({
+                        "artifact_id": meta.id,
+                        "media_type": meta.media_type,
+                        "byte_len": meta.byte_len,
+                        "metadata": rendered.metadata,
+                    });
+                    InProcessOutput::json(&payload)
+                })
+            }
+        );
+    }
+
+    // 11. zenith.perceive.page
+    {
+        let st = state.clone();
+        register_cap!(
+            b,
+            "zenith.perceive.page",
+            "Measure deterministic page perception metrics from a scale-1 render",
+            "zenith.perceive.page(page?: integer, source?: string, path?: string, project_dir?: string): object",
+            perceive_page_schema(),
+            None,
+            read_only_annotations(),
+            move |params, ctx| {
+                let st = st.clone();
+                let page_res = optional_usize(params, "page");
+                let resolved =
+                    resolve_source_param(params, &st.confinement, st.enforce_fs_grants, &ctx);
+                Box::pin(async move {
+                    let page = page_res?;
+                    let (src, dir) = resolved?;
+                    let out = st
+                        .engine
+                        .perceive_page(page, src, dir)
+                        .await
+                        .map_err(ZenithAxpError::into_axp_error)?;
+                    InProcessOutput::json(&out)
+                })
+            }
+        );
+    }
+
+    b
+}
