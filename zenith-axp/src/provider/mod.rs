@@ -2,6 +2,7 @@
 
 mod doc;
 mod editor;
+mod merge;
 mod registry;
 mod render;
 mod workspace;

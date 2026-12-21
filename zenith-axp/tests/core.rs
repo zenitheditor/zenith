@@ -622,3 +622,68 @@ async fn loopback_router_serves_discovery_and_mcp_edge() {
         .expect("mcp response");
     assert_eq!(mcp_req.status(), axum::http::StatusCode::OK);
 }
+
+#[tokio::test]
+async fn merge_run_emits_row_artifacts() {
+    let template = r##"zenith version=1 {
+  project id="proj.merge" name="Merge Test"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#111111"
+  }
+  styles {}
+  document id="doc.merge" title="Merge Test" {
+    page id="p1" w=(px)200 h=(px)100 {
+      text id="greeting" x=(px)10 y=(px)10 w=(px)180 h=(px)40 fill=(token)"color.ink" role="data.name" { span "Hello"; }
+    }
+  }
+}
+"##;
+    let csv = "name\nAlice\nBob\n";
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = ZenithAxpHost::new(template).expect("host");
+    let (session_id, _token) = host
+        .open_ai_session(dir.path(), EnforcementTier::DevNone, None)
+        .await
+        .expect("session");
+
+    for format in ["png", "svg"] {
+        let resp = host
+            .run_tool(
+                &session_id,
+                "zenith.merge.run",
+                json!({
+                    "doc_source": template,
+                    "data_csv": csv,
+                    "name_by": "name",
+                    "format": format,
+                }),
+                false,
+                None,
+                Some(30_000),
+            )
+            .await
+            .expect("invoke zenith.merge.run");
+        let result = resp.result.expect("merge result");
+        assert_eq!(result["total_rows"], 2);
+        assert_eq!(result["written"], 2);
+        assert_eq!(result["failed"], 0);
+        assert_eq!(result["format"], format);
+
+        let artifacts = result["artifacts"].as_array().expect("artifacts array");
+        assert_eq!(artifacts.len(), 2);
+        for (idx, expected_name) in ["Alice", "Bob"].iter().enumerate() {
+            let art = &artifacts[idx];
+            assert_eq!(art["row"], idx);
+            assert_eq!(art["key"], *expected_name);
+            let artifact_id = art["artifact_id"].as_str().expect("artifact_id");
+            let slice = host
+                .read_artifact(artifact_id, None, None)
+                .expect("read_artifact");
+            assert!(
+                !slice.bytes.is_empty(),
+                "empty {format} artifact for {expected_name}"
+            );
+        }
+    }
+}

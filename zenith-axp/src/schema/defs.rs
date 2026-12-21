@@ -264,3 +264,23 @@ pub(crate) fn workspace_finalize_schema() -> Value {
         "additionalProperties": false
     })
 }
+
+pub(crate) fn merge_run_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "doc_source": { "type": "string" },
+            "doc_path": { "type": "string" },
+            "data_csv": { "type": "string" },
+            "data_path": { "type": "string" },
+            "project_dir": { "type": "string" },
+            "out_dir": { "type": "string" },
+            "name_by": { "type": "string" },
+            "format": { "type": "string", "enum": ["png", "svg", "pdf"] },
+            "raster_scale": { "type": "number", "exclusiveMinimum": 0 },
+            "cmyk": { "type": "boolean" },
+            "combine": { "type": "boolean" }
+        },
+        "additionalProperties": false
+    })
+}

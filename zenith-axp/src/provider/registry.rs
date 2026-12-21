@@ -14,9 +14,9 @@ use serde_json::Value;
 
 use crate::engine::ZenithSessionEngine;
 use crate::error::ZenithAxpError;
-use crate::provider::{doc, editor, render, workspace};
+use crate::provider::{doc, editor, merge, render, workspace};
 
-/// Canonical list of all 20 Zenith capability names exposed by the `"zenith"` provider.
+/// Canonical list of all 21 Zenith capability names exposed by the `"zenith"` provider.
 pub const ZENITH_CAPABILITY_NAMES: &[&str] = &[
     "zenith.schema.get",
     "zenith.fonts.list",
@@ -29,6 +29,7 @@ pub const ZENITH_CAPABILITY_NAMES: &[&str] = &[
     "zenith.doc.theme_new",
     "zenith.render.page",
     "zenith.perceive.page",
+    "zenith.merge.run",
     "zenith.editor.open",
     "zenith.editor.command",
     "zenith.editor.render",
@@ -344,6 +345,7 @@ pub fn build_zenith_provider_with_options(
     let builder = InProcessProvider::builder("zenith");
     let builder = doc::register(builder, &state);
     let builder = render::register(builder, &state);
+    let builder = merge::register(builder, &state);
     let builder = editor::register(builder, &state);
     let builder = workspace::register(builder, &state);
     Ok(Arc::new(builder.build()?))
