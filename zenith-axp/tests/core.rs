@@ -687,3 +687,84 @@ async fn merge_run_emits_row_artifacts() {
         }
     }
 }
+
+#[derive(Clone, Default)]
+struct SharedBuf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for SharedBuf {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn stdio_bridge_handles_initialize_list_and_call() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let confinement = PathConfinement {
+        read_root: Some(tmp.path().to_path_buf()),
+        write_root: Some(tmp.path().to_path_buf()),
+    };
+    let host = std::sync::Arc::new(
+        ZenithAxpHost::with_path_confinement(SAMPLE_DOC, confinement).expect("build host"),
+    );
+
+    let input = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": { "name": "zenith.schema.get", "arguments": {} }
+        }),
+    ]
+    .iter()
+    .map(|v| format!("{}\n", serde_json::to_string(v).expect("serialize")))
+    .collect::<String>();
+
+    let reader = std::io::Cursor::new(input.into_bytes());
+    let writer = SharedBuf::default();
+    let out_buf = writer.0.clone();
+
+    zenith_axp::serve_stdio_io(host, tmp.path(), reader, writer)
+        .await
+        .expect("serve_stdio_io");
+
+    let raw = String::from_utf8(
+        out_buf
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+    )
+    .expect("utf8 output");
+
+    let mut by_id = std::collections::BTreeMap::new();
+    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+        let val: Value = serde_json::from_str(line).expect("json-rpc line");
+        let id = val["id"].as_i64().expect("numeric id");
+        by_id.insert(id, val);
+    }
+
+    assert_eq!(by_id.len(), 4);
+    assert_eq!(by_id[&1]["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(by_id[&1]["result"]["serverInfo"]["name"], "zenith");
+    assert_eq!(by_id[&2]["result"], json!({}));
+
+    let tools = by_id[&3]["result"]["tools"]
+        .as_array()
+        .expect("tools array");
+    assert_eq!(tools.len(), 21);
+
+    assert_eq!(by_id[&4]["result"]["isError"], false);
+    assert!(by_id[&4]["result"]["structuredContent"].is_object());
+}

@@ -19,6 +19,8 @@ mod schema;
 mod server;
 #[cfg(not(target_arch = "wasm32"))]
 mod state_provider;
+#[cfg(not(target_arch = "wasm32"))]
+mod stdio;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use activity::{
@@ -56,3 +58,5 @@ pub use server::{
     ZENITH_DESIGN_SUPPORTED_VERSIONS, build_loopback_policy,
     build_loopback_policy_with_min_version, build_loopback_router,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use stdio::{serve_stdio, serve_stdio_io};
