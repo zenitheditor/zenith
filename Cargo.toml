@@ -56,10 +56,10 @@ zenith-producers = { version = "=0.4.0", path = "zenith-producers" }
 zenith-pipeline = { version = "=0.4.0", path = "zenith-pipeline" }
 zenith-editor = { version = "=0.4.0", path = "zenith-editor" }
 zenith-axp = { version = "=0.4.0", path = "zenith-axp" }
-axp-core = { version = "0.11.0-beta.4", default-features = false }
-axp-proto = { version = "1.0.0-beta.4" }
-axp-studio = "0.11.0-beta.4"
-axp-transport = { version = "0.11.0-beta.4", default-features = false }
+axp-core = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29", default-features = false }
+axp-proto = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29" }
+axp-studio = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29" }
+axp-transport = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29", default-features = false }
 # Default features off: the 6.7 MB of fallback font bytes is chosen per
 # binary. The CLI adds `features = ["embed"]`. The browser module does not.
 zenith-fonts-fallback = { version = "=0.4.0", path = "zenith-fonts-fallback", default-features = false }

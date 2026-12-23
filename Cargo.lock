@@ -135,9 +135,8 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "axp-core"
-version = "0.11.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02581e66629e078268837200a59d5763ecb65feeee151540d2680a1eb1eecb4c"
+version = "0.11.0"
+source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
 dependencies = [
  "axp-proto",
  "axp-sandbox",
@@ -157,9 +156,8 @@ dependencies = [
 
 [[package]]
 name = "axp-proto"
-version = "1.0.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ad2ef14db548048fe183cf8efdd13ea67693ecf0347c2aa5ca49711d6b64de5"
+version = "1.0.0"
+source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
 dependencies = [
  "rkyv",
  "serde",
@@ -168,9 +166,8 @@ dependencies = [
 
 [[package]]
 name = "axp-sandbox"
-version = "0.11.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4045387a89c3ec0df72038376894d19b3863d3c6a2d975865933148b913834e6"
+version = "0.11.0"
+source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
 dependencies = [
  "axp-proto",
  "crc32fast",
@@ -188,9 +185,8 @@ dependencies = [
 
 [[package]]
 name = "axp-studio"
-version = "0.11.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14af4943e89394329eeeb2ad8774bf2359e81dfd6c2fd8696b60ed5e56080c19"
+version = "0.11.0"
+source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
 dependencies = [
  "axp-core",
  "axp-proto",
@@ -206,9 +202,8 @@ dependencies = [
 
 [[package]]
 name = "axp-transport"
-version = "0.11.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a11948c92b49c3bb7151292c7b1d49cf8f52d658724c814edb8f5aa5c48b8857"
+version = "0.11.0"
+source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
 dependencies = [
  "async-stream",
  "axp-core",
