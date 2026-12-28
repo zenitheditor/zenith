@@ -263,7 +263,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         let page_index_1based = page_index + 1;
         let is_recto = doc.page_is_recto(page, page_index_1based);
         let mirror_margins = doc.mirror_margins.unwrap_or(false);
-        let rtl_book = doc.page_progression.as_deref() == Some("rtl");
+        let rtl_book = crate::compile::util::doc_is_rtl(doc);
         let live_area = compute_live_area(
             doc,
             page,

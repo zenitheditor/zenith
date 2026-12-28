@@ -1065,6 +1065,15 @@ fn all_five_kinds_follow_document_locale_and_numbers() {
             "2026",
             "1",
         ),
+        (
+            "de-DE-auto",
+            r#"locale="de-DE" numbers="auto""#,
+            "4.500,00",
+            "1.234,5",
+            "6,0",
+            "2026",
+            "1",
+        ),
     ] {
         let src = format!(
             r##"zenith version=1 {root_attrs} {{

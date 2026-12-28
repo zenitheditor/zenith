@@ -239,6 +239,18 @@ pub(in crate::compile) fn resolve_doc_numbers(
     }
 }
 
+/// True when the document reads right-to-left (`page-progression="rtl"` or an
+/// RTL document `locale` such as `ar-SA`, `ar-AE`, `ar-QA`, `ar-KW`, `ar-BH`,
+/// `ar-OM`, `ar-EG`).
+pub(in crate::compile) fn doc_is_rtl(doc: &zenith_core::Document) -> bool {
+    doc.page_progression.as_deref() == Some("rtl")
+        || doc
+            .locale
+            .as_deref()
+            .and_then(zenith_intl::resolve_locale)
+            .is_some_and(|loc| loc.rtl)
+}
+
 /// True when document-level folios (page numbers / counts) and plain formatted
 /// numbers should render with Eastern Arabic-Indic digits (`٠..=٩`).
 /// Explicit `"native"` / `"latn"` wins; `"auto"` (or absent) follows the
