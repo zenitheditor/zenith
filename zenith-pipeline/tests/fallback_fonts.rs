@@ -59,8 +59,37 @@ fn every_fallback_face_shapes_a_run() {
     let flags = PolicyFlags::default();
     let opts = RenderOptions::new(&flags);
 
-    let scene = render_scene_json(host, DOC, None, 1, opts).expect("scene");
-    for face in fallback_faces().iter().filter(|f| f.weight == 400) {
+    // The optional packs add their scripts to the document when they are built in.
+    let optional = [
+        ("NotoSansDevanagari-Regular.ttf", "नमस्ते"),
+        ("NotoSansBengali-Regular.ttf", "নমস্কার"),
+        ("NotoSansThai-Regular.ttf", "สวัสดี"),
+        ("NotoSansLao-Regular.ttf", "ສະບາຍດີ"),
+        ("NotoSansMyanmar-Regular.ttf", "မင်္ဂလာပါ"),
+        ("NotoSansKhmer-Regular.ttf", "សួស្តី"),
+    ];
+    let mut extra = String::new();
+    for (i, (file, sample)) in optional.iter().enumerate() {
+        if fallback_faces()
+            .iter()
+            .any(|f| f.file == *file && f.is_embedded())
+        {
+            extra.push_str(&format!(
+                "      text id=\"t.opt{i}\" x=(px)200 y=(px){} w=(px)190 h=(px)50 {{ span \"{sample}\" }}\n",
+                10 + i * 60
+            ));
+        }
+    }
+    let doc = DOC.replacen(
+        "      text id=\"t.zh\"",
+        &format!("{extra}      text id=\"t.zh\""),
+        1,
+    );
+    let scene = render_scene_json(host, &doc, None, 1, opts).expect("scene");
+    for face in fallback_faces()
+        .iter()
+        .filter(|f| f.weight == 400 && f.is_embedded())
+    {
         assert!(
             scene.json.contains(face.id),
             "no run uses {} ({})",

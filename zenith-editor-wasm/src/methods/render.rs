@@ -418,9 +418,8 @@ mod tests {
         assert!(!got.iter().any(|c| c == "font.glyph_missing"), "{got:?}");
         assert!(!got.iter().any(|c| c == "font.unresolved"), "{got:?}");
         let without = run(&params(SCRIPTS)).expect("render ok");
-        let embedded = zenith_fonts_fallback::fallback_faces()
-            .iter()
-            .all(|f| f.is_embedded());
+        let embedded =
+            zenith_fonts_fallback::fallback_face_for('ع').is_some_and(|f| f.is_embedded());
         if embedded {
             assert_eq!(png_bytes(&supplied), png_bytes(&without));
         } else {

@@ -16,6 +16,48 @@ fn is_ideographic(ch: char) -> bool {
     )
 }
 
+/// Whether `ch` belongs to a Southeast Asian script that writes without spaces
+/// between words (Thai, Lao, Myanmar/Burmese, Khmer).
+#[must_use]
+pub fn is_sea_script(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0E00..=0x0E7F // Thai
+            | 0x0E80..=0x0EFF // Lao
+            | 0x1000..=0x109F // Myanmar
+            | 0xA9E0..=0xA9FF // Myanmar Extended-B
+            | 0xAA60..=0xAA7F // Myanmar Extended-A
+            | 0x1780..=0x17FF // Khmer
+            | 0x19E0..=0x19FF // Khmer Symbols
+    )
+}
+
+/// Word-break byte offsets inside a space-free Thai, Lao, Myanmar, or Khmer run.
+///
+/// With the `sea-linebreak` feature enabled, uses `icu_segmenter` LSTM
+/// segmentation (pure Rust, deterministic, wasm-safe). Without the feature,
+/// returns an empty `Vec`.
+#[must_use]
+pub fn sea_breaks(word: &str) -> Vec<usize> {
+    if !word.chars().any(is_sea_script) {
+        return Vec::new();
+    }
+    #[cfg(feature = "sea-linebreak")]
+    {
+        let segmenter = icu_segmenter::LineSegmenter::new_lstm(
+            icu_segmenter::options::LineBreakOptions::default(),
+        );
+        segmenter
+            .segment_str(word)
+            .filter(|&offset| offset > 0 && offset < word.len() && word.is_char_boundary(offset))
+            .collect()
+    }
+    #[cfg(not(feature = "sea-linebreak"))]
+    {
+        Vec::new()
+    }
+}
+
 /// The byte offsets inside `word` where a line can break.
 ///
 /// Each offset `b` satisfies `0 < b < word.len()` and lies on a char boundary.
@@ -100,5 +142,35 @@ mod tests {
     #[test]
     fn emoji_zwj_sequence_stays_whole() {
         assert!(ideographic_breaks("👨\u{200D}👩\u{200D}👧").is_empty());
+    }
+
+    #[test]
+    #[cfg(feature = "sea-linebreak")]
+    fn sea_lstm_breaks_thai_lao_myanmar_khmer_udhr() {
+        let cases: &[(&str, &str, &[usize])] = &[
+            (
+                "thai",
+                "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ",
+                &[18, 30, 39, 51, 57, 63, 78, 87, 99, 108, 117, 123, 150, 159],
+            ),
+            ("lao", "ມະນຸດທຸກຄົນເກີດມາມີອິດສະຫຼະ", &[15, 24, 33, 45, 57, 66]),
+            ("myanmar", "လူတိုင်းသည်တူညီလွတ်လပ်သော", &[6, 24, 39, 45, 66]),
+            ("khmer", "មនុស្សទាំងអស់កើតមកមានសេរីភាព", &[18, 39, 54, 63]),
+        ];
+        for (name, sample, expected) in cases {
+            let first = sea_breaks(sample);
+            let second = sea_breaks(sample);
+            assert_eq!(first, second, "{name}: non-deterministic LSTM breaks");
+            assert_eq!(
+                first.as_slice(),
+                *expected,
+                "{name}: LSTM break offsets changed for {sample:?}"
+            );
+            for b in &first {
+                assert!(*b > 0 && *b < sample.len() && sample.is_char_boundary(*b));
+            }
+        }
+        // Pure Latin text produces zero SEA breaks (byte-identical).
+        assert!(sea_breaks("HelloWorld").is_empty());
     }
 }
