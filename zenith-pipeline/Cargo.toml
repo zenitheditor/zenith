@@ -14,6 +14,15 @@ description = "Zenith render orchestration over host I/O traits: config policy, 
 # Every dependency is pure Rust, so the C-free invariant holds. The crate
 # performs no I/O of its own: hosts supply files, config, and local fonts
 # through the traits in `io`.
+[features]
+default = []
+# Opt-in Indic fallback fonts (Devanagari, Bengali).
+indic = ["zenith-scene/indic", "zenith-fonts-fallback/embed-indic"]
+# Opt-in Southeast Asian fallback fonts + LSTM line breaking (Thai, Lao, Myanmar, Khmer).
+sea = ["zenith-scene/sea", "zenith-fonts-fallback/embed-sea"]
+# Convenience feature enabling both Indic and Southeast Asian packs.
+extended = ["indic", "sea"]
+
 [dependencies]
 zenith-core = { workspace = true }
 zenith-layout = { workspace = true }

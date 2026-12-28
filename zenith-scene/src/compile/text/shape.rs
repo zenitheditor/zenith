@@ -306,15 +306,62 @@ pub(in crate::compile) fn emit_glyph_missing(
         .map(|&c| format!("'{}' (U+{:04X})", c, c as u32))
         .collect::<Vec<_>>()
         .join(", ");
+    let mut hints: BTreeSet<&'static str> = BTreeSet::new();
+    for &c in missing {
+        if let Some(hint) = missing_script_hint(c) {
+            hints.insert(hint);
+        }
+    }
+    let hint_suffix = if hints.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; hint: {}",
+            hints.into_iter().collect::<Vec<_>>().join(", ")
+        )
+    };
     diagnostics.push(Diagnostic::warning(
         "font.glyph_missing",
         format!(
             "text node '{node_id}' contains character(s) with no glyph in any registered font: \
-             {chars_desc}"
+             {chars_desc}{hint_suffix}"
         ),
         span,
         Some(node_id.to_owned()),
     ));
+}
+
+fn missing_script_hint(ch: char) -> Option<&'static str> {
+    match ch as u32 {
+        0x0900..=0x097F | 0xA8E0..=0xA8FF => Some(
+            "Devanagari (enable zenith-fonts-fallback/embed-indic or supply Noto Sans Devanagari)",
+        ),
+        0x0980..=0x09FF => {
+            Some("Bengali (enable zenith-fonts-fallback/embed-indic or supply Noto Sans Bengali)")
+        }
+        0x0E00..=0x0E7F => {
+            Some("Thai (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Thai)")
+        }
+        0x0E80..=0x0EFF => {
+            Some("Lao (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Lao)")
+        }
+        0x1000..=0x109F | 0xAA60..=0xAA7F => {
+            Some("Myanmar (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Myanmar)")
+        }
+        0x1780..=0x17FF | 0x19E0..=0x19FF => {
+            Some("Khmer (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Khmer)")
+        }
+        0x0B80..=0x0BFF => {
+            Some("Tamil (enable zenith-fonts-fallback/embed or supply Noto Sans Tamil)")
+        }
+        0x0600..=0x06FF | 0x0750..=0x077F => {
+            Some("Arabic (enable zenith-fonts-fallback/embed or supply Noto Sans Arabic)")
+        }
+        0x0590..=0x05FF => {
+            Some("Hebrew (enable zenith-fonts-fallback/embed or supply Noto Sans Hebrew)")
+        }
+        _ => None,
+    }
 }
 
 /// Emit a `font.weight_fallback` warning when a fallback face's actual weight
