@@ -1098,7 +1098,7 @@ fn all_five_kinds_follow_document_locale_and_numbers() {
       text id="dt" x=(px)20 y=(px)140 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {{
         span "0" data-ref="dt" format="date" date-style="long"
       }}
-      field id="f1" type="page-number" x=(px)20 y=(px)180 w=(px)100 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="f1" type="page-number" x=(px)20 y=(px)180 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" align="start"
     }}
   }}
 }}"##
@@ -1139,20 +1139,127 @@ fn all_five_kinds_follow_document_locale_and_numbers() {
             all_text.contains(want_date),
             "{name}: date missing {want_date:?} in {all_text:?}"
         );
-        let page_texts: Vec<String> = compiled.pages[0]
+        let page_texts: Vec<(f64, String)> = compiled.pages[0]
             .scene
             .commands
             .iter()
             .filter_map(|c| match c {
-                SceneCommand::DrawGlyphRun { y, glyphs, .. } if *y > 180.0 => {
+                SceneCommand::DrawGlyphRun { x, y, glyphs, .. } if *y > 180.0 => Some((
+                    *x,
+                    glyphs.iter().map(|g| g.text.as_str()).collect::<String>(),
+                )),
+                _ => None,
+            })
+            .collect();
+        let page_hit = page_texts.iter().find(|(_, t)| t == want_page);
+        assert!(
+            page_hit.is_some(),
+            "{name}: page number missing {want_page:?} in {page_texts:?}"
+        );
+        // Assert Arabic documents place purely numeric text (number, percent, page-number) on the RIGHT side (x > 200 on 400px page).
+        if name.starts_with("ar-") {
+            let (px, _) = page_hit.unwrap();
+            assert!(
+                *px > 200.0,
+                "{name}: expected RTL numeric page number on right side (x > 200), got x={px}"
+            );
+            for (label, y_min, y_max) in [("qty", 55.0, 95.0), ("rate", 95.0, 135.0)] {
+                let run_x = compiled.pages[0]
+                    .scene
+                    .commands
+                    .iter()
+                    .find_map(|c| match c {
+                        SceneCommand::DrawGlyphRun { x, y, .. } if *y > y_min && *y < y_max => {
+                            Some(*x)
+                        }
+                        _ => None,
+                    });
+                assert!(
+                    run_x.is_some_and(|x| x > 200.0),
+                    "{name}: expected RTL {label} on right side (x > 200), got {run_x:?}"
+                );
+            }
+        }
+        // Assert Preview mode matches Delivery mode identically.
+        let prev_opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Preview);
+        let prev_compiled = compile_pages(host, &src, None, PageSelection::All, prev_opts, false)
+            .unwrap_or_else(|e| panic!("{name} preview failed: {:?}", e.diagnostics));
+        let prev_text = prev_compiled.pages[0]
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { glyphs, .. } => {
                     Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
                 }
                 _ => None,
             })
-            .collect();
-        assert!(
-            page_texts.iter().any(|t| t == want_page),
-            "{name}: page number missing {want_page:?} in {page_texts:?}"
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(
+            prev_text, all_text,
+            "{name}: Preview and Delivery text differ!\n  preview:  {prev_text:?}\n  delivery: {all_text:?}"
         );
     }
+}
+
+#[test]
+fn exact_decimal_rounding_and_large_integers() {
+    let data =
+        parse_data_context_json(r#"{"a":"0.285","b":"1.005","big":"9007199254740993"}"#).unwrap();
+    let src = r##"zenith version=1 locale="de-DE" {
+  project id="intl.dec" name="Exact Decimal"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }
+  styles {}
+  document id="doc.dec" title="Exact Decimal" {
+    page id="p1" w=(px)400 h=(px)200 background=(token)"color.bg" {
+      text id="t1" x=(px)20 y=(px)20 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="a" format="number" precision=2
+      }
+      text id="t2" x=(px)20 y=(px)60 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="b" format="number" precision=2
+      }
+      text id="t3" x=(px)20 y=(px)100 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="big" format="number" precision=0
+      }
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let opts = RenderOptions::new(&flags)
+        .with_data(Some(&data))
+        .with_data_mode(DataMode::Delivery);
+    let compiled = compile_pages(host, src, None, PageSelection::All, opts, false).unwrap();
+    let joined = compiled.pages[0]
+        .scene
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        joined.contains("0,29"),
+        "expected 0,29 (half-away-from-zero) in {joined:?}"
+    );
+    assert!(
+        joined.contains("1,01"),
+        "expected 1,01 (half-away-from-zero) in {joined:?}"
+    );
+    assert!(
+        joined.contains("9.007.199.254.740.993"),
+        "expected exact 9.007.199.254.740.993 (zero f64 loss) in {joined:?}"
+    );
 }

@@ -797,10 +797,11 @@ fn substitute_spans(
                 match sc.ctx.get(path) {
                     Some(value) => {
                         span.text = match &span.data_format {
-                            Some(fmt) => {
-                                let formatted = format_data_value(value, fmt);
-                                apply_numbers_to_formatted(formatted, fmt, sc.native_digits)
-                            }
+                            Some(fmt) => try_format_number_or_percent_locale(value, fmt, sc)
+                                .unwrap_or_else(|| {
+                                    let formatted = format_data_value(value, fmt);
+                                    apply_numbers_to_formatted(formatted, fmt, sc.native_digits)
+                                }),
                             None => value.to_owned(),
                         };
                     }
@@ -1061,6 +1062,10 @@ fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
     (format!("{prefix}\u{2066}{number}\u{2069}{suffix}"), delta)
 }
 
+/// Formats `Number` and `Percent` using exact base-10 string arithmetic
+/// (zero `f64` conversion — avoids float rounding bugs on `0.285`, `1.005`,
+/// and precision loss on large integers such as `9007199254740993`).
+/// Rounding rule: **half away from zero** (`round_half_away_from_zero`).
 fn try_format_number_or_percent_locale(
     raw: &str,
     fmt: &DataFormat,
@@ -1072,28 +1077,49 @@ fn try_format_number_or_percent_locale(
         DataFormat::Percent { precision } => (precision.unwrap_or(1) as usize, true),
         DataFormat::Currency { .. } | DataFormat::Date { .. } => return None,
     };
-    let val: f64 = raw.trim().parse().ok()?;
-    if !val.is_finite() {
+    let s = raw.trim();
+    let (negative, rest) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let (int_raw, frac_raw) = match rest.split_once('.') {
+        Some((i, f)) => (i, f),
+        None => (rest, ""),
+    };
+    if (int_raw.is_empty() && frac_raw.is_empty())
+        || !int_raw.bytes().all(|b| b.is_ascii_digit())
+        || !frac_raw.bytes().all(|b| b.is_ascii_digit())
+    {
         return None;
     }
-    let scaled = if is_percent { val * 100.0 } else { val };
-    let negative = scaled < 0.0;
-    let fixed = format!("{:.*}", precision, scaled.abs());
-    let (int_part, frac_part) = match fixed.split_once('.') {
-        Some((i, f)) => (i, Some(f)),
-        None => (fixed.as_str(), None),
-    };
-    let grouped = apply_locale_grouping(int_part, loc);
+    // Exact decimal scaling by 100 for Percent (shift decimal point right by 2).
+    let mut digits = String::with_capacity(int_raw.len() + frac_raw.len() + 2);
+    digits.push_str(int_raw);
+    digits.push_str(frac_raw);
+    let mut frac_len = frac_raw.len();
+    if is_percent {
+        if frac_len >= 2 {
+            frac_len -= 2;
+        } else {
+            digits.push_str(&"0".repeat(2 - frac_len));
+            frac_len = 0;
+        }
+    }
+    // Round half away from zero to `precision` fractional digits.
+    let (int_part, frac_part) = round_decimal_digits_half_away(&digits, frac_len, precision);
+    let is_zero = int_part.bytes().all(|b| b == b'0') && frac_part.bytes().all(|b| b == b'0');
+    let grouped = apply_locale_grouping(&int_part, loc);
     let mut out = String::with_capacity(grouped.len() + precision + 8);
-    if negative {
+    if negative && !is_zero {
         out.push_str(loc.minus_sign);
     }
     out.push_str(&grouped);
-    if let Some(frac) = frac_part
-        && !frac.is_empty()
-    {
+    if !frac_part.is_empty() {
         out.push_str(loc.decimal_sep);
-        out.push_str(frac);
+        out.push_str(&frac_part);
     }
     if is_percent {
         out.push_str(loc.percent_suffix);
@@ -1102,6 +1128,55 @@ fn try_format_number_or_percent_locale(
         out = zenith_intl::money::to_arabic_indic(&out);
     }
     Some(out)
+}
+
+/// Exact base-10 rounding (half away from zero) on an unsigned digit string
+/// with `frac_len` fractional digits, producing `(int_part, frac_part)` with
+/// `target_prec` fractional digits.
+fn round_decimal_digits_half_away(
+    digits: &str,
+    frac_len: usize,
+    target_prec: usize,
+) -> (String, String) {
+    let mut buf: Vec<u8> = digits.bytes().collect();
+    if frac_len > target_prec {
+        let drop = frac_len - target_prec;
+        let cut = buf.len().saturating_sub(drop);
+        let round_up = buf.get(cut).copied().unwrap_or(b'0') >= b'5';
+        buf.truncate(cut);
+        if round_up {
+            let mut carry = true;
+            for b in buf.iter_mut().rev() {
+                if !carry {
+                    break;
+                }
+                if *b == b'9' {
+                    *b = b'0';
+                } else {
+                    *b += 1;
+                    carry = false;
+                }
+            }
+            if carry {
+                buf.insert(0, b'1');
+            }
+        }
+    } else if target_prec > frac_len {
+        buf.extend(std::iter::repeat_n(b'0', target_prec - frac_len));
+    }
+    let split = buf.len().saturating_sub(target_prec);
+    let mut int_bytes = buf[..split].to_vec();
+    let frac_bytes = buf[split..].to_vec();
+    let first_nz = int_bytes.iter().position(|&b| b != b'0');
+    let int_part = match first_nz {
+        Some(idx) => {
+            int_bytes.drain(..idx);
+            String::from_utf8(int_bytes).unwrap_or_else(|_| "0".to_owned())
+        }
+        None => "0".to_owned(),
+    };
+    let frac_part = String::from_utf8(frac_bytes).unwrap_or_default();
+    (int_part, frac_part)
 }
 
 fn apply_locale_grouping(digits: &str, loc: &zenith_intl::LocaleData) -> String {

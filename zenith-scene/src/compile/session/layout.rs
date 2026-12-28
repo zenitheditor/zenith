@@ -243,11 +243,7 @@ fn lower_page(
         paths: BTreeMap::new(),
         ports: BTreeMap::new(),
         base_ctx: root_render_ctx(page, page_bleed(page)).with_direction(
-            if doc
-                .page_progression
-                .as_deref()
-                .is_some_and(|d| d.eq_ignore_ascii_case("rtl"))
-            {
+            if crate::compile::util::doc_is_rtl(doc) {
                 zenith_core::TextDirection::Rtl
             } else {
                 zenith_core::TextDirection::Ltr
