@@ -1,69 +1,67 @@
-# zenith-intl
+# `zenith-intl`
 
-Deterministic, zero-float, zero-dependency locale formatting driven by SHA-256-verified
-CLDR `49.1.0` and SIX ISO 4217 List One tables (`src/data_generated.rs`, licence:
-`CLDR-LICENSE.txt`).
+Deterministic, zero-float, CLDR-table-driven internationalization helpers for Zenith.
 
-## Supported Locales (15)
+All locale, currency, decimal, and date rules live in `src/data_generated.rs`, generated from **CLDR 49.1.0** and **SIX ISO 4217 List One** by `scripts/generate_cldr.py`. No runtime ICU dependency; same bytes in produce the same bytes out on any machine.
 
-`en-US`, `en-MY`, `en-SG`, `en-GB`, `ms-MY`, `ms-SG`, `zh-Hans-CN`, `zh-Hans-SG`,
-`zh-Hans-MY`, `ta-IN`, `ta-MY`, `ta-SG`, `ar-EG`, `ar-SA`, `ar-AE`.
+## Supported locales (42)
 
-Bare language tags resolve through CLDR likely subtags (`en` → `en-US`, `ms` → `ms-MY`,
-`ta` → `ta-IN`, `zh` → `zh-Hans-CN`, `ar` → `ar-EG`).
+- **English:** `en-US`, `en-MY`, `en-SG`, `en-GB`, `en-IN` (lakhs/crores `12,34,567.8`), `en-AU`, `en-CA`
+- **Arabic (RTL):** `ar-SA`, `ar-AE`, `ar-EG`, `ar-QA`, `ar-KW`, `ar-BH`, `ar-OM`
+- **Malay & Southeast Asia:** `ms-MY`, `ms-SG`, `id-ID`, `th-TH`, `vi-VN`, `fil-PH`
+- **East Asia:** `zh-Hans-CN`, `zh-Hans-SG`, `zh-Hans-MY`, `zh-Hant-TW`, `zh-Hant-HK`, `ja-JP`, `ko-KR`
+- **South Asia:** `ta-IN`, `ta-MY`, `ta-SG`, `hi-IN`
+- **Europe:** `de-DE`, `de-AT`, `de-CH`, `fr-FR`, `es-ES`, `it-IT`, `nl-NL`, `pt-BR`, `pt-PT`, `pl-PL`, `tr-TR`
 
-## Alignment & Formatting in `.zen` Documents
+Table size: `src/data_generated.rs` is `64,322 B` (~`63 KB`; `+33,294 B` / `+32.5 KB` for the 27 locales added beyond the initial 15).
 
-- **Logical alignment (recommended):** `align="start"` / `align="end"` follow the document
-  direction (`page-progression="rtl"` on the root `zenith` node).
-- **Physical alignment:** `align="left"` / `align="right"` always stay at the physical
-  left/right edge in both LTR and RTL (matching CSS).
-- **Decimal alignment:** `h-align="decimal"` and `align="decimal"` align table amounts
-  using the exact `FormattedAmount::integer_end` byte offset from
-  `zenith_intl::money::format_money_parts` and real `rustybuzz` glyph advances — never
-  guessing whether `,` or `.` is thousands or fractional. Widest amount sits flush at the
-  outer end edge (right in LTR, left in RTL).
-- **Currency data:** language decides *how* an amount is written; data decides *which*
-  currency (`{ "amount_minor": "450000", "currency": "MYR" }`). Unknown ISO 4217 codes
-  return `MoneyError::UnknownCurrency`. Omitting `precision` on locale-aware currency
-  preserves exact ISO minor units; passing `precision` with locale-aware currency emits
-  `data.currency_precision_forbidden`.
-- **Arabic numbering systems (`NumberingSystem`):** `Auto` follows CLDR
-  `defaultNumberingSystem` (`arab` for `ar-EG` and `ar-SA`, `latn` for `ar-AE`). Authors
-  may override with `Latn` (`4,500.00`) or `Native` (`٤٬٥٠٠٫٠٠`).
-- **Bold fallback warning:** `font.weight_fallback` (Warning) is emitted when a fallback
-  face's weight differs from the requested weight by `>= 200` (e.g. bold CJK falling back
-  to Regular 400; Arabic, Hebrew, and Tamil ship bundled OFL-1.1 Bold faces).
+Regenerate and verify against local CLDR 49.1.0 files:
 
-## Example
+```bash
+python3 zenith-intl/scripts/generate_cldr.py --cldr-dir /path/to/cldr-49.1.0 --out zenith-intl/src/data_generated.rs
+python3 zenith-intl/scripts/generate_cldr.py --cldr-dir /path/to/cldr-49.1.0 --out zenith-intl/src/data_generated.rs --check
+```
+
+## Document attributes & span formats
 
 ```kdl
-zenith version=1 page-progression="rtl" {
-  project id="example.payslip" name="Payslip"
-  document id="doc.payslip" title="Payslip" {
-    page id="p1" w=(px)600 h=(px)300 {
-      table id="rows" x=(px)24 y=(px)24 w=(px)552 h=(px)180 {
-        column width=(px)372
-        column width=(px)180
-        row repeat="items" {
-          cell {
-            text id="lbl" { span "Label" data-ref="label" }
-          }
-          cell h-align="decimal" {
-            text id="amt" align="decimal" {
-              span "0" data-ref="amount" format="currency" locale="ar-SA"
-            }
-          }
-        }
+zenith version=1 locale="ar-SA" numbers="auto" {
+  project id="intl.example" name="Payslip Example"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }
+  styles {}
+  document id="doc.example" title="Payslip" {
+    page id="p1" w=(px)400 h=(px)260 background=(token)"color.bg" {
+      text id="money" x=(px)20 y=(px)20 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="net" format="currency"
       }
+      text id="qty" x=(px)20 y=(px)60 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="qty" format="number" precision=1
+      }
+      text id="rate" x=(px)20 y=(px)100 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="rate" format="percent" precision=1
+      }
+      text id="dt" x=(px)20 y=(px)140 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "0" data-ref="dt" format="date" date-style="long"
+      }
+      field id="f1" type="page-number" x=(px)20 y=(px)180 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" align="start"
     }
   }
 }
 ```
 
-## Regenerating Tables
+### Rules
 
-```sh
-python3 zenith-intl/scripts/generate_cldr.py --cldr-dir /tmp/cldr-49.1.0 --out zenith-intl/src/data_generated.rs
-python3 zenith-intl/scripts/generate_cldr.py --cldr-dir /tmp/cldr-49.1.0 --out zenith-intl/src/data_generated.rs --check
-```
+- **`locale` validation:** unknown document locales emit a hard `document.invalid_locale` error listing all 42 supported tags.
+- **`numbers="auto|latn|native"`:** `auto` (default) follows CLDR `defaultNumberingSystem` for `doc.locale` (e.g. `ar-SA` → Arabic-Indic digits `٠..=٩`, `ar-AE` → Western digits `0..=9`). Absent `doc.locale` defaults to Western digits. Explicit `latn` / `native` overrides `auto`.
+- **Exact decimal arithmetic:** `currency`, `number`, and `percent` use base-10 string/integer arithmetic (no `f64`), rounding **half away from zero**.
+- **Currency isolation:** currency codes come strictly from data (`{"amount_minor": "450000", "currency": "SAR"}`), never from language. Passing `precision` on a locale-aware `currency` span is rejected with `data.currency_precision_forbidden`.
+- **Paragraph direction:** explicit `direction="..."` wins. Otherwise only non-data-formatted literal spans vote (so codes like `SAR` or CLDR LRM marks around `%` never flip an RTL cell). When no literal span votes, the document direction (`page-progression="rtl"` or RTL `doc.locale`) applies.
+- **PDF `/Lang`:** PDF export populates the Catalog `/Lang` entry from `--lang` / `RenderOptions::lang`, falling back to `doc.locale`.
+
+## License
+
+CLDR data is redistributed under the Unicode License v3 (`CLDR-LICENSE.txt`).
