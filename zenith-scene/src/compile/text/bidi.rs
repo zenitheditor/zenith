@@ -11,7 +11,7 @@ use std::ops::Range;
 use zenith_core::TextNode;
 use zenith_layout::{
     LayoutError, ShapeRequest, TextDirection, TextLayoutEngine, ZenithGlyphRun, bidi_levels,
-    detect_direction, ideographic_breaks, level_direction, level_runs, visual_order,
+    detect_direction, ideographic_breaks, level_direction, level_runs, sea_breaks, visual_order,
 };
 
 use super::shape::{ResolvedSpan, WordToken};
@@ -214,7 +214,11 @@ impl ParagraphLevels {
 pub(in crate::compile) fn break_pieces(word: &str) -> Vec<(usize, &str)> {
     let mut pieces = Vec::new();
     let mut start = 0;
-    for offset in ideographic_breaks(word) {
+    let mut offsets = ideographic_breaks(word);
+    offsets.extend(sea_breaks(word));
+    offsets.sort_unstable();
+    offsets.dedup();
+    for offset in offsets {
         if let Some(piece) = word.get(start..offset) {
             pieces.push((start, piece));
         }

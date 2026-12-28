@@ -11,12 +11,18 @@ publish.workspace = true
 readme.workspace = true
 description = "Zenith text shaping and font metrics (rustybuzz + ttf-parser)."
 
+[features]
+default = []
+# Opt-in pure-Rust LSTM line breaking for Thai, Lao, Khmer, and Myanmar.
+sea-linebreak = ["dep:icu_segmenter"]
+
 [dependencies]
 zenith-core = { workspace = true }
 zenith-geometry = { workspace = true }
 rustybuzz = "0.20"
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
+icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data", "lstm"], optional = true }
 
 [dev-dependencies]
 # Tests use the serif and mono faces.

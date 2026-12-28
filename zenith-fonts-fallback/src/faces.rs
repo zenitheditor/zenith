@@ -60,11 +60,31 @@ macro_rules! embedded {
     }};
 }
 
+macro_rules! embedded_indic {
+    ($name:ident) => {{
+        #[cfg(feature = "embed-indic")]
+        let bytes = Some(crate::embedded::$name);
+        #[cfg(not(feature = "embed-indic"))]
+        let bytes = None;
+        bytes
+    }};
+}
+
+macro_rules! embedded_sea {
+    ($name:ident) => {{
+        #[cfg(feature = "embed-sea")]
+        let bytes = Some(crate::embedded::$name);
+        #[cfg(not(feature = "embed-sea"))]
+        let bytes = None;
+        bytes
+    }};
+}
+
 /// The chain, in fallback order. Emoji is last, so a CJK or script face
 /// wins for a symbol both cover.
 ///
 /// A `static`, not a `const`: every use of a `const` copies the array.
-static FACES: [FallbackFace; 8] = [
+static FACES: [FallbackFace; 20] = [
     FallbackFace {
         id: "noto-sans-arabic-400-normal",
         file: "NotoSansArabic-Regular.ttf",
@@ -129,6 +149,114 @@ static FACES: [FallbackFace; 8] = [
         coverage: &coverage::TAMIL_BOLD,
     },
     FallbackFace {
+        id: "noto-sans-devanagari-400-normal",
+        file: "NotoSansDevanagari-Regular.ttf",
+        family: "Noto Sans Devanagari",
+        weight: 400,
+        sha256: "385e78e6359a9d88a0f243d53b1209d7548361ba2194e2b9ec779bcaa7e8949d",
+        bytes: embedded_indic!(NOTO_SANS_DEVANAGARI),
+        coverage: &coverage::DEVANAGARI,
+    },
+    FallbackFace {
+        id: "noto-sans-devanagari-700-normal",
+        file: "NotoSansDevanagari-Bold.ttf",
+        family: "Noto Sans Devanagari",
+        weight: 700,
+        sha256: "19cc835a064c4af63e3c20feb54f5bf51dc25ffa52c0f493a23904572af8b26e",
+        bytes: embedded_indic!(NOTO_SANS_DEVANAGARI_BOLD),
+        coverage: &coverage::DEVANAGARI_BOLD,
+    },
+    FallbackFace {
+        id: "noto-sans-bengali-400-normal",
+        file: "NotoSansBengali-Regular.ttf",
+        family: "Noto Sans Bengali",
+        weight: 400,
+        sha256: "6300c5370cd688b0641343de4c786de6d412bb6c578d129dae75e93a0322dcab",
+        bytes: embedded_indic!(NOTO_SANS_BENGALI),
+        coverage: &coverage::BENGALI,
+    },
+    FallbackFace {
+        id: "noto-sans-bengali-700-normal",
+        file: "NotoSansBengali-Bold.ttf",
+        family: "Noto Sans Bengali",
+        weight: 700,
+        sha256: "7ad632c41ae1ac0931bfffb703470df0fd03e76bcb78f1fcd023d35fbed5ea8e",
+        bytes: embedded_indic!(NOTO_SANS_BENGALI_BOLD),
+        coverage: &coverage::BENGALI_BOLD,
+    },
+    FallbackFace {
+        id: "noto-sans-thai-400-normal",
+        file: "NotoSansThai-Regular.ttf",
+        family: "Noto Sans Thai",
+        weight: 400,
+        sha256: "404ddfb5ed0aaa6b6ec8a85700d682978992062d67da93903967b56cbd9a4acc",
+        bytes: embedded_sea!(NOTO_SANS_THAI),
+        coverage: &coverage::THAI,
+    },
+    FallbackFace {
+        id: "noto-sans-thai-700-normal",
+        file: "NotoSansThai-Bold.ttf",
+        family: "Noto Sans Thai",
+        weight: 700,
+        sha256: "2b67cfb22337a868c6c85709e648ea30c79e0a7c530a5fc169a73d3f461d7c52",
+        bytes: embedded_sea!(NOTO_SANS_THAI_BOLD),
+        coverage: &coverage::THAI_BOLD,
+    },
+    FallbackFace {
+        id: "noto-sans-lao-400-normal",
+        file: "NotoSansLao-Regular.ttf",
+        family: "Noto Sans Lao",
+        weight: 400,
+        sha256: "4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2",
+        bytes: embedded_sea!(NOTO_SANS_LAO),
+        coverage: &coverage::LAO,
+    },
+    FallbackFace {
+        id: "noto-sans-lao-700-normal",
+        file: "NotoSansLao-Bold.ttf",
+        family: "Noto Sans Lao",
+        weight: 700,
+        sha256: "b6275642ccc7f773b59f67b3240f939342d89ddadc98e0a6c3ebca2e2ce10e19",
+        bytes: embedded_sea!(NOTO_SANS_LAO_BOLD),
+        coverage: &coverage::LAO_BOLD,
+    },
+    FallbackFace {
+        id: "noto-sans-myanmar-400-normal",
+        file: "NotoSansMyanmar-Regular.ttf",
+        family: "Noto Sans Myanmar",
+        weight: 400,
+        sha256: "9dd2bc76a822a974efce803a4b07302d14d01d5c1fa9e33a258d15a9cb513a7d",
+        bytes: embedded_sea!(NOTO_SANS_MYANMAR),
+        coverage: &coverage::MYANMAR,
+    },
+    FallbackFace {
+        id: "noto-sans-myanmar-700-normal",
+        file: "NotoSansMyanmar-Bold.ttf",
+        family: "Noto Sans Myanmar",
+        weight: 700,
+        sha256: "0f20a5e23dfa2efd0fd98b384d8c1c6ab379810985b79e0ae4369936dec6897b",
+        bytes: embedded_sea!(NOTO_SANS_MYANMAR_BOLD),
+        coverage: &coverage::MYANMAR_BOLD,
+    },
+    FallbackFace {
+        id: "noto-sans-khmer-400-normal",
+        file: "NotoSansKhmer-Regular.ttf",
+        family: "Noto Sans Khmer",
+        weight: 400,
+        sha256: "5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259",
+        bytes: embedded_sea!(NOTO_SANS_KHMER),
+        coverage: &coverage::KHMER,
+    },
+    FallbackFace {
+        id: "noto-sans-khmer-700-normal",
+        file: "NotoSansKhmer-Bold.ttf",
+        family: "Noto Sans Khmer",
+        weight: 700,
+        sha256: "2c622badc8c31ace01705c48924d8466f6e28c841a9bc81f276a950b4d6cf91d",
+        bytes: embedded_sea!(NOTO_SANS_KHMER_BOLD),
+        coverage: &coverage::KHMER_BOLD,
+    },
+    FallbackFace {
         id: "noto-emoji-400-normal",
         file: "NotoEmoji-Regular.ttf",
         family: "Noto Emoji",
@@ -189,6 +317,12 @@ mod tests {
             ('你', "NotoSansCJKsc-Fallback.otf"),
             ('안', "NotoSansCJKsc-Fallback.otf"),
             ('こ', "NotoSansCJKsc-Fallback.otf"),
+            ('क', "NotoSansDevanagari-Regular.ttf"),
+            ('ক', "NotoSansBengali-Regular.ttf"),
+            ('ก', "NotoSansThai-Regular.ttf"),
+            ('ກ', "NotoSansLao-Regular.ttf"),
+            ('က', "NotoSansMyanmar-Regular.ttf"),
+            ('ក', "NotoSansKhmer-Regular.ttf"),
             ('😀', "NotoEmoji-Regular.ttf"),
         ];
         for (ch, file) in cases {

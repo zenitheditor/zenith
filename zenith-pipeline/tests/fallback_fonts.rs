@@ -60,7 +60,10 @@ fn every_fallback_face_shapes_a_run() {
     let opts = RenderOptions::new(&flags);
 
     let scene = render_scene_json(host, DOC, None, 1, opts).expect("scene");
-    for face in fallback_faces().iter().filter(|f| f.weight == 400) {
+    for face in fallback_faces()
+        .iter()
+        .filter(|f| f.weight == 400 && f.is_embedded())
+    {
         assert!(
             scene.json.contains(face.id),
             "no run uses {} ({})",

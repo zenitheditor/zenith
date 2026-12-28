@@ -239,6 +239,40 @@ fn distribute_one_flow(
     let repeat_header = src.repeat_header.unwrap_or(true);
 
     let last_index = flow_members.len().saturating_sub(1);
+    let col_count = columns.len().max(1);
+
+    // Fast O(N) path: when every flow member has the same width, gap, and
+    // padding, measure all rows ONCE instead of re-shaping remaining rows for
+    // every continuation page (O(N^2)).
+    let uniform_geometry = flow_members.iter().all(|m| {
+        (m.w - source.w).abs() <= f64::EPSILON
+            && (m.gap - source.gap).abs() <= f64::EPSILON
+            && (m.pad - source.pad).abs() <= f64::EPSILON
+    });
+    let shared_heights: Option<Vec<f64>> = if uniform_geometry && flow_members.len() > 1 {
+        let total_rows = src.rows.len();
+        let placed = place_cells(&src.rows, col_count, total_rows);
+        let layout = compute_table_layout(
+            &columns,
+            &placed,
+            GridDims {
+                col_count,
+                row_count: total_rows,
+                gap: source.gap,
+                pad: source.pad,
+                table_w: source.w,
+                table_h: source.h,
+            },
+            env,
+            diagnostics,
+            header_rows,
+            src.header_style.as_deref(),
+        );
+        Some(layout.row_natural)
+    } else {
+        None
+    };
+
     // Cursor into `body`: the next body row this member's slice begins at.
     let mut cursor = 0usize;
 
@@ -246,7 +280,6 @@ fn distribute_one_flow(
         let is_last = mi == last_index;
         let include_header = mi == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };
-        let col_count = columns.len().max(1);
 
         // The body rows still available to this (and later) members.
         let remaining_body: &[TableRow] = body.get(cursor..).unwrap_or(&[]);
@@ -254,11 +287,32 @@ fn distribute_one_flow(
         let take = if is_last {
             // Last member keeps everything that remains (may overflow + clip).
             remaining_body.len()
+        } else if let Some(all_natural) = shared_heights.as_deref() {
+            let header_h = if include_header {
+                block_height(all_natural, 0, header_rows, member.gap)
+            } else {
+                0.0
+            };
+            let avail = (member.h - 2.0 * member.pad).max(0.0);
+            let after_header_gap = if eff_header_rows > 0 { member.gap } else { 0.0 };
+            let mut used = header_h + after_header_gap;
+            let body_heights = all_natural.get(header_rows + cursor..).unwrap_or(&[]);
+            greedy_take(
+                remaining_body,
+                body_heights,
+                GreedyCtx {
+                    header_rows: 0,
+                    gap: member.gap,
+                    avail,
+                    table_id: &src.id,
+                    source_span: src.source_span,
+                },
+                &mut used,
+                diagnostics,
+            )
         } else {
-            // Measure (optional) header + remaining body at THIS member's box
-            // to get the natural per-row heights, then greedily accumulate
-            // whole rowspan groups whose total height fits the member's body
-            // capacity.
+            // Variable-width flow fallback: measure (optional) header + remaining
+            // body at THIS member's box.
             let mut candidate: Vec<TableRow> = if include_header {
                 header.clone()
             } else {

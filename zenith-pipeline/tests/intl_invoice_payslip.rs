@@ -1486,3 +1486,247 @@ fn mixed_label_and_sar_direction() {
         "en_label + SAR should start LEFT"
     );
 }
+
+#[test]
+#[cfg(feature = "sea")]
+fn sea_narrow_box_lines_fit_width() {
+    let cases = [
+        ("thai", "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ"),
+        ("lao", "ມະນຸດທຸກຄົນເກີດມາມີອິດສະຫຼະ ແລະສະເໝີພາບກັນໃນກຽດສັກສີ"),
+        ("myanmar", "လူတိုင်းသည် တူညီလွတ်လပ်သော ဂုဏ်သိက္ခာဖြင့် မွေးဖွားလာသူများ"),
+        ("khmer", "មនុស្សទាំងអស់កើតមកមានសេរីភាព និងភាពស្មើគ្នាក្នុងសិទ្ធិ"),
+    ];
+    for (name, sample) in cases {
+        let box_w = 140.0;
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="sea.wrap" name="SEA narrow wrap"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="d" title="{name}" {{
+    page id="p1" w=(px)200 h=(px)240 background=(token)"color.bg" {{
+      text id="t" x=(px)20 y=(px)20 w=(px){box_w:.0} h=(px)200 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{sample}"
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let compiled = compile_pages(
+            host,
+            &src,
+            None,
+            PageSelection::All,
+            RenderOptions::new(&flags),
+            false,
+        )
+        .unwrap_or_else(|e| panic!("{name}: compile failed: {:?}", e.diagnostics));
+        // Assert no glyph run extends beyond the right edge of the narrow box (x + box_w + 1px tolerance).
+        for cmd in &compiled.pages[0].scene.commands {
+            if let SceneCommand::DrawGlyphRun { x, glyphs, .. } = cmd {
+                let run_end = *x + glyphs.iter().map(|g| g.dx).sum::<f64>();
+                assert!(
+                    run_end <= 20.0 + box_w + 1.0,
+                    "{name}: wrapped line exceeds narrow box ({run_end:.1} > {:.1})",
+                    20.0 + box_w
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(not(feature = "sea"))]
+fn sea_overflow_warns_without_sea_feature() {
+    let sample = "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ";
+    let src = format!(
+        r##"zenith version=1 {{
+  project id="sea.warn" name="SEA missing linebreak warning"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="d" title="thai" {{
+    page id="p1" w=(px)200 h=(px)240 background=(token)"color.bg" {{
+      text id="t" x=(px)20 y=(px)20 w=(px)100 h=(px)120 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{sample}"
+      }}
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "text.sea_linebreak_unavailable"),
+        "expected text.sea_linebreak_unavailable warning, got {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn z4_200_row_table_paginates_with_repeated_header_and_page_x_of_y() {
+    let mut rows = String::from(
+        r#"        row {
+          cell { text id="h0" { span "Item" } }
+          cell { text id="h1" { span "Amount" } }
+        }"#,
+    );
+    for i in 1..=200 {
+        rows.push_str(&format!(
+            "\n        row {{\n          cell {{ text id=\"r{i}c0\" {{ span \"Line item {i}\" }} }}\n          cell {{ text id=\"r{i}c1\" {{ span \"{i}.00\" }} }}\n        }}"
+        ));
+    }
+    let src = format!(
+        r##"zenith version=1 {{
+  project id="z4.assess" name="Z4 200-row table"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }}
+  styles {{}}
+  document id="d" title="200-row invoice" {{
+    page id="p1" w=(px)400 h=(px)320 background=(token)"color.bg" {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)240 paginate=#true repeat-header=#true header-rows=1 {{
+        column width=(px)260
+        column width=(px)100
+{rows}
+      }}
+      field id="pn" type="page-number" x=(px)20 y=(px)280 w=(px)60 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="pc" type="page-count" x=(px)100 y=(px)280 w=(px)60 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap_or_else(|e| panic!("200-row table compile failed: {:?}", e.diagnostics));
+    let total_pages = compiled.pages.len();
+    assert!(
+        total_pages >= 10,
+        "expected 200 rows to paginate across >= 10 pages, got {total_pages}"
+    );
+    // Repeated header + total page count resolve on every continuation page.
+    let total_str = total_pages.to_string();
+    for (idx, page) in compiled.pages.iter().enumerate() {
+        let text: String = page
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                    Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("Item"),
+            "page {} missing repeated header 'Item'",
+            idx + 1
+        );
+        assert!(
+            text.contains(&total_str),
+            "page {} missing page-count {total_str:?}",
+            idx + 1
+        );
+    }
+}
+
+#[test]
+fn fixed_line_height_wins_for_arabic_and_myanmar() {
+    // Explicit fixed line-height=20px must produce the exact same line step
+    // (20.0px) for Latin, Arabic (hhea 2.112em), and Burmese/Myanmar (hhea 2.184em).
+    for (name, sample) in [
+        ("latin", "First line here Second line here Third line here"),
+        ("arabic", "مرحبا بالعالم هذا نص عربي طويل للالتفاف"),
+        ("myanmar", "လူတိုင်းသည် တူညီလွတ်လပ်သော ဂုဏ်သိက္ခာဖြင့်"),
+    ] {
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="lh" name="LineHeight"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+    token id="lh.fixed" type="dimension" value=(px)20
+  }}
+  styles {{
+    style id="fixed" {{
+      line-height (token)"lh.fixed"
+    }}
+  }}
+  document id="d" title="LH" {{
+    page id="p1" w=(px)200 h=(px)240 background=(token)"color.bg" {{
+      text id="t" x=(px)10 y=(px)10 w=(px)90 h=(px)200 style="fixed" font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{sample}"
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let compiled = compile_pages(
+            host,
+            &src,
+            None,
+            PageSelection::All,
+            RenderOptions::new(&flags),
+            false,
+        )
+        .unwrap();
+        let mut ys: Vec<i64> = compiled.pages[0]
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { y, .. } => Some((y * 10.0).round() as i64),
+                _ => None,
+            })
+            .collect();
+        ys.sort_unstable();
+        ys.dedup();
+        if ys.len() >= 2 {
+            let step = (ys[1] - ys[0]) as f64 / 10.0;
+            assert!(
+                (step - 20.0).abs() < 0.5,
+                "{name}: expected fixed line-height step 20.0px, got {step:.2}px (ys={ys:?})"
+            );
+        }
+    }
+}

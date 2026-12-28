@@ -235,6 +235,31 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
     let repeat_header = table.repeat_header.unwrap_or(true);
     let avail = (h - 2.0 * pad).max(0.0);
     let mut scratch_diags: Vec<Diagnostic> = Vec::new();
+    let total_rows = table.rows.len();
+    let _ = header;
+
+    // Compute natural row heights ONCE for the whole table (O(N)) rather than
+    // re-shaping every remaining row on every generated page (O(N^2)).
+    let placed = place_cells(&table.rows, col_count, total_rows);
+    let layout = compute_table_layout(
+        &table.columns,
+        &placed,
+        GridDims {
+            col_count,
+            row_count: total_rows,
+            gap,
+            pad,
+            table_w: w,
+            table_h: h,
+        },
+        env,
+        &mut scratch_diags,
+        header_rows,
+        table.header_style.as_deref(),
+    );
+    let all_natural = &layout.row_natural;
+    let full_header_h = block_height(all_natural, 0, header_rows, gap);
+
     let mut cursor = 0usize;
     let mut pages = 0usize;
 
@@ -242,45 +267,16 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
         let remaining_body = body.get(cursor..).unwrap_or(&[]);
         let include_header = pages == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };
-
-        let mut candidate: Vec<TableRow> =
-            Vec::with_capacity(eff_header_rows + remaining_body.len());
-        if include_header {
-            candidate.extend_from_slice(header);
-        }
-        candidate.extend_from_slice(remaining_body);
-        let row_count = candidate.len();
-        if row_count == 0 {
-            break;
-        }
-
-        let placed = place_cells(&candidate, col_count, row_count);
-        let layout = compute_table_layout(
-            &table.columns,
-            &placed,
-            GridDims {
-                col_count,
-                row_count,
-                gap,
-                pad,
-                table_w: w,
-                table_h: h,
-            },
-            env,
-            &mut scratch_diags,
-            eff_header_rows,
-            table.header_style.as_deref(),
-        );
-        let row_natural = &layout.row_natural;
-        let header_h = block_height(row_natural, 0, eff_header_rows, gap);
+        let header_h = if include_header { full_header_h } else { 0.0 };
         let after_header_gap = if eff_header_rows > 0 { gap } else { 0.0 };
         let mut used = header_h + after_header_gap;
+        let body_heights = all_natural.get(header_rows + cursor..).unwrap_or(&[]);
 
         let take = greedy_take(
             remaining_body,
-            row_natural,
+            body_heights,
             GreedyCtx {
-                header_rows: eff_header_rows,
+                header_rows: 0,
                 gap,
                 avail,
                 table_id: &table.id,
