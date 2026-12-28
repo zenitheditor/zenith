@@ -192,6 +192,17 @@
       return this.applyOps([{ op: "set_span_data_ref", node: nodeId, span: spanIndex, data_ref: dataRef || null }]);
     }
 
+    setSpanFormat(nodeId, spanIndex, format, locale, precision) {
+      return this.applyOps([{
+        op: "set_span_format",
+        node: nodeId,
+        span: spanIndex,
+        format: format || null,
+        locale: locale || null,
+        precision: typeof precision === "number" ? precision : null,
+      }]);
+    }
+
     setSpanLink(nodeId, spanIndex, link, linkRef) {
       const op = { op: "set_span_link", node: nodeId, span: spanIndex };
       if (link !== undefined) op.link = link === "" ? null : link;
