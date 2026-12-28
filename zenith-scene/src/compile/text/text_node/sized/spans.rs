@@ -75,6 +75,7 @@ fn marker_span(ref_span: &TextSpan, marker: &str) -> TextSpan {
         code: None,
         link: None,
         link_ref: None,
+        integer_end: None,
     }
 }
 

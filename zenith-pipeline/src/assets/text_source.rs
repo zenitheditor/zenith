@@ -130,6 +130,7 @@ fn resolve_one(
                 code: None,
                 link: None,
                 link_ref: None,
+                integer_end: None,
             }];
         }
         Err(e) => {

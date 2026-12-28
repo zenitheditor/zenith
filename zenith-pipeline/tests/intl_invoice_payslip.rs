@@ -374,7 +374,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
         );
         let data = parse_data_context_json(&json).unwrap();
         let src = format!(
-            r##"zenith version=1 {{
+            r##"zenith version=1 {page_prog} {{
   project id="intl.payslip" name="Payslip"
   tokens format="zenith-token-v1" {{
     token id="color.bg" type="color" value="#ffffff"
@@ -385,7 +385,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
     token id="weight.bold" type="fontWeight" value=700
   }}
   styles {{}}
-  document id="doc.payslip" title="Payslip" direction="{dir}" {{
+  document id="doc.payslip" title="Payslip" {{
     page id="p1" w=(px)600 h=(px)420 background=(token)"color.bg" {{
       frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)372 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)10 {{
         text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
@@ -403,8 +403,8 @@ fn render_myr_payslip_pngs_across_five_languages() {
                 span "L" data-ref="label"
               }}
             }}
-            cell {{
-              text id="r.amt" font-size=(token)"type.body" fill=(token)"color.ink" {{
+            cell h-align="decimal" {{
+              text id="r.amt" align="decimal" font-size=(token)"type.body" fill=(token)"color.ink" {{
                 span "0" data-ref="amount" format="currency" locale="{loc}"
               }}
             }}
@@ -418,7 +418,11 @@ fn render_myr_payslip_pngs_across_five_languages() {
     }}
   }}
 }}"##,
-            dir = s.dir,
+            page_prog = if s.dir == "rtl" {
+                r#"page-progression="rtl""#
+            } else {
+                ""
+            },
             title = s.title,
             net_label = s.net_label,
             loc = s.loc,
@@ -432,8 +436,9 @@ fn render_myr_payslip_pngs_across_five_languages() {
 
         let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
             .unwrap_or_else(|e| panic!("compile failed for {}: {:?}", s.loc, e.diagnostics));
+        let mut row_runs: Vec<(f64, f64, f64)> = Vec::new();
         for cmd in &compiled.pages[0].scene.commands {
-            if let SceneCommand::DrawGlyphRun { glyphs, .. } = cmd {
+            if let SceneCommand::DrawGlyphRun { x, y, glyphs, .. } = cmd {
                 for g in glyphs {
                     assert_ne!(
                         g.glyph_id, 0,
@@ -441,6 +446,58 @@ fn render_myr_payslip_pngs_across_five_languages() {
                         s.loc
                     );
                 }
+                if *y > 100.0 && *y < 300.0 {
+                    let right = *x + glyphs.last().map(|g| f64::from(g.dx)).unwrap_or(0.0);
+                    row_runs.push((*x, *y, right));
+                }
+            }
+        }
+        // Group table runs by rounded baseline y (rows have >= 2 runs).
+        let mut by_y: std::collections::BTreeMap<i64, Vec<(f64, f64)>> =
+            std::collections::BTreeMap::new();
+        for (x, y, right) in row_runs {
+            by_y.entry((y * 10.0).round() as i64)
+                .or_default()
+                .push((x, right));
+        }
+        let table_rows: Vec<Vec<(f64, f64)>> =
+            by_y.into_values().filter(|v| v.len() >= 2).collect();
+        if s.dir == "rtl" {
+            // In RTL mirrored 2-col table (x=44..556, col0=332 on RIGHT, col1=180 on LEFT),
+            // every row must have runs on BOTH sides (label at x >= 224, amount at x < 224).
+            let mut label_rows = 0usize;
+            let mut amt_rows = 0usize;
+            for r in &table_rows {
+                let min_x = r.iter().map(|&(x, _)| x).reduce(f64::min).unwrap_or(0.0);
+                let max_x = r.iter().map(|&(x, _)| x).reduce(f64::max).unwrap_or(0.0);
+                if min_x < 224.0 && max_x >= 224.0 {
+                    label_rows += 1;
+                    amt_rows += 1;
+                } else if min_x >= 224.0 {
+                    label_rows += 1;
+                } else {
+                    amt_rows += 1;
+                }
+            }
+            assert!(
+                label_rows >= 6 && amt_rows >= 6,
+                "{}: expected >= 6 mirrored label (x>=224) and amount (x<224) rows, got label={label_rows}, amt={amt_rows}, rows={table_rows:?}",
+                s.loc
+            );
+        } else {
+            let rights: Vec<f64> = table_rows
+                .iter()
+                .filter_map(|r| r.iter().map(|&(_, rt)| rt).reduce(f64::max))
+                .collect();
+            if let (Some(&min_r), Some(&max_r)) = (
+                rights.iter().reduce(|a, b| if a < b { a } else { b }),
+                rights.iter().reduce(|a, b| if a > b { a } else { b }),
+            ) {
+                assert!(
+                    (max_r - min_r).abs() <= 0.5,
+                    "{}: amount right edges not aligned (min={min_r:.2}, max={max_r:.2}, rights={rights:?})",
+                    s.loc
+                );
             }
         }
 
@@ -454,4 +511,172 @@ fn render_myr_payslip_pngs_across_five_languages() {
         std::fs::write(out_dir.join(format!("payslip-{}.png", s.loc)), &png.png).unwrap();
     }
     assert_eq!(rendered_hashes.len(), 5);
+}
+
+#[test]
+fn align_decimal_lines_up_myr_kwd_jpy_in_ltr_and_rtl() {
+    for (loc, page_prog) in [("en-MY", ""), ("ar-EG", r#"page-progression="rtl""#)] {
+        let data = parse_data_context_json(
+            r#"{"items":[
+                {"label":"A","amount":{"amount_minor":"450000","currency":"MYR"}},
+                {"label":"B","amount":{"amount_minor":"123456","currency":"KWD"}},
+                {"label":"C","amount":{"amount_minor":"12345","currency":"JPY"}}
+            ]}"#,
+        )
+        .unwrap();
+        let src = format!(
+            r##"zenith version=1 {page_prog} {{
+  project id="intl.dec" name="Decimal"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="doc.dec" title="Decimal" {{
+    page id="p1" w=(px)500 h=(px)260 background=(token)"color.bg" {{
+      table id="t" x=(px)20 y=(px)20 w=(px)460 h=(px)180 {{
+        column width=(px)260
+        column width=(px)200
+        row repeat="items" {{
+          cell {{
+            text id="l" font-size=(token)"type.body" fill=(token)"color.ink" {{
+              span "L" data-ref="label"
+            }}
+          }}
+          cell h-align="decimal" {{
+            text id="a" align="decimal" font-size=(token)"type.body" fill=(token)"color.ink" {{
+              span "0" data-ref="amount" format="currency" locale="{loc}"
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+        let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
+            .unwrap_or_else(|e| panic!("decimal compile failed for {loc}: {:?}", e.diagnostics));
+        let mut dot_xs: Vec<f64> = Vec::new();
+        for cmd in &compiled.pages[0].scene.commands {
+            if let SceneCommand::DrawGlyphRun { x, glyphs, .. } = cmd {
+                for g in glyphs {
+                    if g.text == "." {
+                        dot_xs.push(*x + f64::from(g.dx));
+                    }
+                }
+            }
+        }
+        assert!(
+            dot_xs.len() >= 2,
+            "{loc}: expected decimal dots for MYR and KWD, got {dot_xs:?}"
+        );
+        let min_d = dot_xs.iter().copied().reduce(f64::min).unwrap();
+        let max_d = dot_xs.iter().copied().reduce(f64::max).unwrap();
+        assert!(
+            (max_d - min_d).abs() <= 0.5,
+            "{loc}: decimal points misaligned (min={min_d:.2}, max={max_d:.2}, dots={dot_xs:?})"
+        );
+    }
+}
+
+#[test]
+fn align_decimal_jpy_myr_kwd_at_font_30_with_integer_end_metadata() {
+    let data = parse_data_context_json(
+        r#"{"items":[
+            {"label":"JPY","amount":{"amount_minor":"1234567","currency":"JPY"}},
+            {"label":"MYR","amount":{"amount_minor":"1250","currency":"MYR"}},
+            {"label":"KWD","amount":{"amount_minor":"1234","currency":"KWD"}}
+        ]}"#,
+    )
+    .unwrap();
+    let src = r##"zenith version=1 {
+  project id="intl.dec30" name="Decimal 30px"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.big" type="dimension" value=(px)30
+  }
+  styles {}
+  document id="doc.dec30" title="Decimal 30px" {
+    page id="p1" w=(px)600 h=(px)320 background=(token)"color.bg" {
+      table id="t" x=(px)20 y=(px)20 w=(px)560 h=(px)260 {
+        column width=(px)160
+        column width=(px)400
+        row repeat="items" {
+          cell { text id="l" font-size=(token)"type.big" fill=(token)"color.ink" { span "L" data-ref="label" } }
+          cell h-align="decimal" {
+            text id="a" align="decimal" font-size=(token)"type.big" fill=(token)"color.ink" {
+              span "0" data-ref="amount" format="currency" locale="en-US"
+            }
+          }
+        }
+      }
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let opts = RenderOptions::new(&flags)
+        .with_data(Some(&data))
+        .with_data_mode(DataMode::Delivery);
+    let compiled = compile_pages(host, src, None, PageSelection::All, opts, false)
+        .expect("30px decimal table compiles");
+    let mut dot_xs: Vec<f64> = Vec::new();
+    for cmd in &compiled.pages[0].scene.commands {
+        if let SceneCommand::DrawGlyphRun { x, glyphs, .. } = cmd {
+            for g in glyphs {
+                if g.text == "." {
+                    dot_xs.push(*x + f64::from(g.dx));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        dot_xs.len(),
+        2,
+        "expected exact 2 decimal dots (MYR + KWD), got {dot_xs:?}"
+    );
+    assert!(
+        (dot_xs[0] - dot_xs[1]).abs() <= 0.5,
+        "30px MYR and KWD decimal points misaligned: {dot_xs:?}"
+    );
+}
+
+#[test]
+fn align_right_emits_diagnostic_through_public_library_call() {
+    let src = r##"zenith version=1 {
+  project id="intl.badalign" name="Bad Align"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }
+  styles {}
+  document id="doc.badalign" title="Bad Align" {
+    page id="p1" w=(px)400 h=(px)200 background=(token)"color.bg" {
+      text id="t1" x=(px)20 y=(px)20 w=(px)360 h=(px)40 align="bogus" font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "Hello"
+      }
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let val = zenith_pipeline::validate_source(host, src, None, &flags);
+    assert!(
+        val.diagnostics
+            .iter()
+            .any(|d| d.message.contains("align") || d.code.contains("invalid")),
+        "expected diagnostic for align=\"right\", got {:?}",
+        val.diagnostics
+    );
 }

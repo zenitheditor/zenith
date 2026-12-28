@@ -317,6 +317,45 @@ pub(in crate::compile) fn emit_glyph_missing(
     ));
 }
 
+/// Emit a `font.weight_fallback` warning when a fallback face's actual weight
+/// differs from the requested weight by >= 200 (e.g. bold CJK falling back to
+/// Regular because CJK Bold is an optional host font package).
+pub(in crate::compile) fn emit_weight_fallback(
+    diagnostics: &mut Vec<Diagnostic>,
+    node_id: &str,
+    span: Option<zenith_core::Span>,
+    requested_weight: u16,
+    resolved_font_id: &str,
+) {
+    let actual_weight = resolved_font_id
+        .split('-')
+        .find_map(|part| part.parse::<u16>().ok())
+        .filter(|&w| (100..=900).contains(&w));
+    let Some(actual) = actual_weight else {
+        return;
+    };
+    if actual.abs_diff(requested_weight) < 200 {
+        return;
+    }
+    let already_reported = diagnostics.iter().any(|d| {
+        d.code == "font.weight_fallback"
+            && d.subject_id.as_deref() == Some(node_id)
+            && d.message.contains(resolved_font_id)
+    });
+    if already_reported {
+        return;
+    }
+    diagnostics.push(Diagnostic::warning(
+        "font.weight_fallback",
+        format!(
+            "text node '{node_id}': requested weight {requested_weight} is unavailable in \
+             fallback face '{resolved_font_id}' (weight {actual})"
+        ),
+        span,
+        Some(node_id.to_owned()),
+    ));
+}
+
 /// Tokenise resolved spans into per-word [`WordToken`]s (one re-shape per word,
 /// with per-glyph fallback) and capture the shared font metrics.
 ///
@@ -486,6 +525,15 @@ pub(in crate::compile) fn shape_words(
                             // word is always glued.
                             let glued = piece_idx > 0 || (first_word_of_span && span_first_glued);
                             first_word_of_span = false;
+                            for r in &result.runs {
+                                emit_weight_fallback(
+                                    diagnostics,
+                                    node_id,
+                                    span,
+                                    shaped.weight,
+                                    &r.font_id,
+                                );
+                            }
                             let advance: f64 =
                                 result.runs.iter().map(|r| r.advance_width as f64).sum();
                             tokens.push(WordToken {

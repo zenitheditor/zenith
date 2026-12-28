@@ -218,6 +218,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Text contains character(s) with no glyph in any registered font.",
     ),
     info(
+        "font.weight_fallback",
+        Severity::Warning,
+        "Requested font weight is unavailable in the selected fallback face; rendering with the nearest available weight.",
+    ),
+    info(
         "font.local",
         Severity::Advisory,
         "A font resolved from a local/system source; rendering is not deterministic across machines.",
