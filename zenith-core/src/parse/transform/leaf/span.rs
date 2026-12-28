@@ -104,6 +104,7 @@ pub(in crate::parse::transform) fn transform_span(node: &KdlNode) -> Result<Text
         code,
         link,
         link_ref,
+        integer_end: None,
     })
 }
 

@@ -674,6 +674,7 @@ fn op_spans_to_text_spans(spans: &[OpSpan]) -> Vec<TextSpan> {
             code: None,
             link: None,
             link_ref: None,
+            integer_end: None,
         })
         .collect()
 }
