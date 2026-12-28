@@ -46,6 +46,20 @@
     clipWarn: "Approaching Gmail clip limit",
     clipOver: "Exceeds Gmail clip limit",
     parseErrorBanner: "Source has errors — Visual tab shows the last valid outline until fixed.",
+    formatShowAs: "Show as",
+    formatPlain: "Plain text",
+    formatMoney: "Money",
+    formatNumber: "Number",
+    formatPercent: "Percent",
+    formatDate: "Date",
+    formatTime: "Time",
+    formatNumbers: "Digits",
+    formatAuto: "Language default",
+    formatLatn: "Western (0-9)",
+    formatNative: "Local digits",
+    formatCurrency: "Currency",
+    formatSymbol: "Symbol",
+    formatCode: "Code",
   });
 
   const blockRegistry = new Map();
@@ -450,6 +464,17 @@
       return this.applyOps([{ op: "set_span_data_ref", node: nodeId, span: spanIndex, data_ref: dataRef || null }]);
     }
 
+    setSpanFormat(nodeId, spanIndex, format, locale, precision) {
+      return this.applyOps([{
+        op: "set_span_format",
+        node: nodeId,
+        span: spanIndex,
+        format: format || null,
+        locale: locale || null,
+        precision: typeof precision === "number" ? precision : null,
+      }]);
+    }
+
     setSpanLink(nodeId, spanIndex, link, linkRef) {
       const op = { op: "set_span_link", node: nodeId, span: spanIndex };
       if (link !== undefined) op.link = link === "" ? null : link;
@@ -770,6 +795,39 @@
         });
         zeBindDraftInput(editor, dataInp, dataKey, sp.data_ref || "", (v) => editor.state.setSpanDataRef(blk.id, sp.index, v));
         wrap.appendChild(dataInp);
+
+        if (sp.data_ref) {
+          const fmtWrap = zeEl("span", { class: "ze-format-picker" });
+          const fmtLabel = zeEl("label", {}, t.formatShowAs);
+          const fmtSel = zeEl("select", {
+            class: "ze-select ze-select-sm",
+            "aria-label": `${labelBase}: ${t.formatShowAs}`,
+            "data-focus-key": `fmt:${blk.id}:${sp.index}`,
+          });
+          for (const [val, lbl] of [
+            ["", t.formatPlain],
+            ["currency", t.formatMoney],
+            ["number", t.formatNumber],
+            ["percent", t.formatPercent],
+            ["date", t.formatDate],
+            ["time", t.formatTime],
+          ]) {
+            const opt = zeEl("option", { value: val }, lbl);
+            if ((sp.format || "") === val) opt.setAttribute("selected", "");
+            fmtSel.appendChild(opt);
+          }
+          fmtSel.addEventListener("change", () => {
+            const nextFmt = fmtSel.value || null;
+            editor.state.setSpanFormat(blk.id, sp.index, nextFmt, sp.locale || null, null).then((r) => {
+              if (r && !r.ok) fmtSel.value = sp.format || "";
+              editor._render();
+              editor._schedulePreview();
+            });
+          });
+          fmtLabel.appendChild(fmtSel);
+          fmtWrap.appendChild(fmtLabel);
+          wrap.appendChild(fmtWrap);
+        }
 
         if (fields.length > 0) {
           const picker = zeEl("select", { class: "ze-select ze-select-sm", "aria-label": `${labelBase} — ${t.variablePicker}` });

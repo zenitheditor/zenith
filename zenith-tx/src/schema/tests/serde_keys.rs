@@ -79,6 +79,16 @@ fn op_fields_names_match_serde_keys() {
             },
         ),
         (
+            "set_span_format",
+            Op::SetSpanFormat {
+                node: "n".into(),
+                span: 0,
+                format: Some(Some("currency".into())),
+                locale: Some(Some("en-MY".into())),
+                precision: None,
+            },
+        ),
+        (
             "set_span_link",
             Op::SetSpanLink {
                 node: "n".into(),
