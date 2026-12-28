@@ -122,6 +122,66 @@ fn format_money_parts_reports_exact_integer_end_for_decimal_alignment() {
 }
 
 #[test]
+fn ar_sa_and_ar_ae_and_latn_native_numbering_system() {
+    let ar_sa = resolve_locale("ar-SA").unwrap();
+    let ar_ae = resolve_locale("ar-AE").unwrap();
+    assert!(ar_sa.default_native_digits, "CLDR ar-SA defaults to arab");
+    assert!(!ar_ae.default_native_digits, "CLDR ar-AE defaults to latn");
+
+    let sa_auto = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_sa,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Auto,
+    )
+    .unwrap();
+    assert!(sa_auto.text.contains("٤٬٥٠٠٫٠٠"), "got {:?}", sa_auto.text);
+
+    let sa_latn = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_sa,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Latn,
+    )
+    .unwrap();
+    assert!(sa_latn.text.contains("4,500.00"), "got {:?}", sa_latn.text);
+
+    let ae_auto = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_ae,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Auto,
+    )
+    .unwrap();
+    assert!(ae_auto.text.contains("4,500.00"), "got {:?}", ae_auto.text);
+
+    let ae_native = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_ae,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Native,
+    )
+    .unwrap();
+    assert!(
+        ae_native.text.contains("٤٬٥٠٠٫٠٠"),
+        "got {:?}",
+        ae_native.text
+    );
+}
+
+#[test]
 fn cldr_metadata_and_likely_subtags_resolve() {
     assert_eq!(CLDR_VERSION, "49.1.0");
     assert_eq!(resolve_locale("en").unwrap().tag, "en-US");

@@ -34,11 +34,17 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
     include_pages: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    let numbers = match doc.numbers.as_deref() {
+        Some("latn") => zenith_intl::NumberingSystem::Latn,
+        Some("native") => zenith_intl::NumberingSystem::Native,
+        _ => zenith_intl::NumberingSystem::Auto,
+    };
     let sc = SubCtx {
         ctx,
         mode,
         row_index: None,
         in_row: false,
+        numbers,
     };
     if include_pages {
         for page in &mut doc.body.pages {
@@ -477,6 +483,7 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
                         mode: ctx.mode,
                         row_index: Some(orig_idx),
                         in_row: true,
+                        numbers: ctx.numbers,
                     };
                     for cell in &mut cloned.cells {
                         for child in &mut cell.children {
@@ -772,7 +779,10 @@ fn substitute_spans(
                 match sc.ctx.get(path) {
                     Some(value) => {
                         span.text = match &span.data_format {
-                            Some(fmt) => format_data_value(value, fmt),
+                            Some(fmt) => {
+                                let formatted = format_data_value(value, fmt);
+                                apply_numbers_to_formatted(formatted, fmt, sc.numbers)
+                            }
                             None => value.to_owned(),
                         };
                     }
@@ -793,7 +803,10 @@ fn substitute_spans(
                                 ));
                             } else {
                                 match try_format_data_value(value, fmt) {
-                                    Some(formatted) => span.text = formatted,
+                                    Some(formatted) => {
+                                        span.text =
+                                            apply_numbers_to_formatted(formatted, fmt, sc.numbers);
+                                    }
                                     None => diagnostics.push(delivery_format_diag(
                                         subject_id,
                                         path,
@@ -916,13 +929,14 @@ fn try_format_money_obj(sc: SubCtx<'_>, path: &str, fmt: &DataFormat) -> Option<
             )));
         }
     };
-    match zenith_intl::money::format_money_parts(
+    match zenith_intl::money::format_money_with_numbers(
         neg,
         &digits,
         &ccy,
         loc,
         zenith_intl::money::CurrencyDisplay::Auto,
         zenith_intl::money::SignStyle::Standard,
+        sc.numbers,
     ) {
         Ok(parts) => {
             if loc.rtl {
@@ -951,7 +965,11 @@ fn try_format_money_obj(sc: SubCtx<'_>, path: &str, fmt: &DataFormat) -> Option<
 /// `zenith_intl::money::format_money` itself stays plain CLDR for exports.
 fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
     let bytes = raw.as_bytes();
-    let Some(start) = bytes.iter().position(|b| b.is_ascii_digit() || *b == b'-') else {
+    let _ = bytes;
+    let Some((start, _)) = raw
+        .char_indices()
+        .find(|&(_, c)| c.is_ascii_digit() || ('\u{0660}'..='\u{0669}').contains(&c) || c == '-')
+    else {
         return (raw.to_owned(), 0);
     };
     let mut end = start;
@@ -959,7 +977,10 @@ fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
         end += 1;
     }
     while let Some(ch) = raw[end..].chars().next() {
-        if ch.is_ascii_digit() || ch == ',' || ch == '.' {
+        if ch.is_ascii_digit()
+            || ('\u{0660}'..='\u{0669}').contains(&ch)
+            || matches!(ch, ',' | '.' | '\u{066b}' | '\u{066c}')
+        {
             end += ch.len_utf8();
         } else {
             break;
@@ -977,6 +998,20 @@ fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
     // LRI adds 3 UTF-8 bytes before the signed number; stripped LRM removed `stripped`.
     let delta = 3isize - stripped;
     (format!("{prefix}\u{2066}{number}\u{2069}{suffix}"), delta)
+}
+
+fn apply_numbers_to_formatted(
+    formatted: String,
+    fmt: &DataFormat,
+    numbers: zenith_intl::NumberingSystem,
+) -> String {
+    if numbers == zenith_intl::NumberingSystem::Native
+        && matches!(fmt, DataFormat::Number { .. } | DataFormat::Percent { .. })
+    {
+        zenith_intl::money::to_arabic_indic(&formatted)
+    } else {
+        formatted
+    }
 }
 
 fn format_expected_kind(fmt: &DataFormat) -> &'static str {

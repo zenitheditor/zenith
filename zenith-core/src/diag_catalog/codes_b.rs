@@ -138,6 +138,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Document `page-progression` value is unrecognized.",
     ),
     info(
+        "document.invalid_numbers",
+        Severity::Error,
+        "Document `numbers` value is unrecognized (expected auto, latn, or native).",
+    ),
+    info(
         "document.invalid_spread_gutter",
         Severity::Warning,
         "Document `spread-gutter` value is invalid.",

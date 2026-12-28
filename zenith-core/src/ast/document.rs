@@ -335,6 +335,9 @@ pub struct Document {
     /// order or PNG output. An invalid value is preserved verbatim and surfaced
     /// as a validation warning.
     pub page_progression: Option<String>,
+    /// Optional numbering-system preference (`auto` | `latn` | `native`).
+    /// `None`/`auto` follows CLDR `defaultNumberingSystem` for the locale.
+    pub numbers: Option<String>,
     /// Declared STARTING parity for page 1: `Some("recto")` (default behavior) or
     /// `Some("verso")` (page 1 is a verso, shifting the whole recto/verso sequence
     /// by one). `None` when the author omitted the attribute — page 1 is then a
@@ -580,6 +583,7 @@ mod parity_tests {
             facing_pages: None,
             spread_gutter: None,
             page_progression: None,
+            numbers: None,
             page_parity_start: start.map(str::to_owned),
             margin_inner: None,
             margin_outer: None,
