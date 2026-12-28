@@ -339,7 +339,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
             "enum: top-left|top-center|top-right|center-left|center|center-right|bottom-left|bottom-center|bottom-right"
         }
         "anchor-edge" => "enum: above|below|before|after",
-        "align" => "enum: start|center|end|justify",
+        "align" => "enum: start|center|end|justify|decimal",
         "overflow" => "enum: clip|visible|fit|autofit",
         "blend-mode" => {
             "enum: normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity"
@@ -358,7 +358,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "colorspace" => "enum: srgb|cmyk",
         "direction" => "enum: ltr|rtl (absent: the first strong char decides)",
         "overflow-wrap" => "enum: normal|break-word",
-        "h-align" => "enum: start|center|end",
+        "h-align" => "enum: start|center|end|decimal",
         "v-align" => "enum: top|middle|bottom",
 
         // ── Connector-specific ────────────────────────────────────────────

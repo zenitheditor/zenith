@@ -284,6 +284,11 @@ pub(in crate::compile) fn compile_table(
     // Accumulator for collapse mode: EdgeKey → EdgeStyle.
     // Populated during the cell loop below; empty (and unused) in separate mode.
     let mut edge_acc: BTreeMap<EdgeKey, EdgeStyle> = BTreeMap::new();
+    // Per-row command ranges for single-row cells, used to align mixed-script
+    // labels and amounts on one common first baseline (no-op when equal).
+    let mut row_cell_runs: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
+    // Per-column command ranges for cells requesting `align="decimal"` / `h-align="decimal"`.
+    let mut col_decimal_runs: BTreeMap<usize, Vec<(usize, usize, f64, f64)>> = BTreeMap::new();
 
     // (A placed cell is a header when its starting row index < `header_rows`,
     // computed above. When header_rows is 0/absent, no cell is a header and the
@@ -291,12 +296,18 @@ pub(in crate::compile) fn compile_table(
     for pc in &placed {
         // Cell rect: from column `pc.col` left to the right edge of the last
         // spanned column (including interior gaps); similarly for rows.
-        let left = col_left.get(pc.col).copied().unwrap_or(origin_x + pad);
+        let raw_left = col_left.get(pc.col).copied().unwrap_or(origin_x + pad);
         let mut span_w = 0.0;
         for c in pc.col..pc.col + pc.cs {
             span_w += col_widths.get(c).copied().unwrap_or(0.0);
         }
         span_w += gap * (pc.cs.saturating_sub(1)) as f64;
+        // Mirror columns horizontally in RTL documents so column 0 sits right.
+        let left = if ctx.direction == zenith_core::TextDirection::Rtl {
+            cells_x + cells_w - ((raw_left - cells_x) + span_w)
+        } else {
+            raw_left
+        };
 
         let top = row_top.get(pc.row).copied().unwrap_or(origin_y + pad);
         let mut span_h = 0.0;
@@ -322,6 +333,7 @@ pub(in crate::compile) fn compile_table(
             suppress_cell_borders,
         };
 
+        let cmd_start = commands.len();
         if collapse_mode {
             // Accumulate this cell's four edges into the dedup map; fill and
             // content are still emitted immediately via emit_cell_no_border.
@@ -337,6 +349,166 @@ pub(in crate::compile) fn compile_table(
             );
         } else {
             emit_cell(pc.cell, &rect, cell_emit, cx, commands, diagnostics, ctx);
+        }
+        let cmd_end = commands.len();
+        if pc.rs == 1 {
+            row_cell_runs
+                .entry(pc.row)
+                .or_default()
+                .push((cmd_start, cmd_end));
+        }
+        let is_decimal = pc.cell.h_align.as_deref() == Some("decimal")
+            || pc
+                .cell
+                .children
+                .iter()
+                .any(|ch| matches!(ch, Node::Text(t) if t.align.as_deref() == Some("decimal")));
+        if is_decimal && pc.cs == 1 {
+            col_decimal_runs.entry(pc.col).or_default().push((
+                cmd_start,
+                cmd_end,
+                rect.x + pad,
+                rect.x + rect.w - pad,
+            ));
+        }
+    }
+
+    // Align mixed-script cells in the same row to one common first baseline.
+    for cells in row_cell_runs.values() {
+        if cells.len() < 2 {
+            continue;
+        }
+        let mut cell_first_y: Vec<(usize, usize, f64)> = Vec::new();
+        let mut max_y = f64::NEG_INFINITY;
+        for &(start, end) in cells {
+            let first_y = commands.get(start..end).and_then(|slice| {
+                slice.iter().find_map(|c| match c {
+                    SceneCommand::DrawGlyphRun { y, .. } => Some(*y),
+                    _ => None,
+                })
+            });
+            if let Some(y) = first_y {
+                if y > max_y {
+                    max_y = y;
+                }
+                cell_first_y.push((start, end, y));
+            }
+        }
+        for (start, end, first_y) in cell_first_y {
+            let delta = max_y - first_y;
+            if delta > 0.01
+                && let Some(slice) = commands.get_mut(start..end)
+            {
+                for cmd in slice {
+                    if let SceneCommand::DrawGlyphRun { y, .. } = cmd {
+                        *y += delta;
+                    }
+                }
+            }
+        }
+    }
+
+    // Align decimal-marked columns so every cell's decimal anchor shares one
+    // x coordinate. Currently scoped to single-column cells (`pc.cs == 1`) in
+    // tables with at least two decimal-aligned rows in the column.
+    for cells in col_decimal_runs.values() {
+        if cells.len() < 2 {
+            continue;
+        }
+        let mut anchors: Vec<(usize, usize, f64, f64, f64)> = Vec::new();
+        let mut max_right_after_anchor = 0.0f64;
+        let mut col_right = 0.0f64;
+        for &(start, end, _cleft, cright) in cells {
+            col_right = cright;
+            let Some(slice) = commands.get(start..end) else {
+                continue;
+            };
+            // Compute the real per-glyph advance from consecutive `dx` deltas
+            // (falling back to font_size * 0.5 only for a single-glyph run).
+            let mut flat_glyphs: Vec<(f64, f64, &str)> = Vec::new();
+            let mut run_right = f64::NEG_INFINITY;
+            for cmd in slice {
+                if let SceneCommand::DrawGlyphRun {
+                    x,
+                    font_size,
+                    glyphs,
+                    ..
+                } = cmd
+                {
+                    let mut last_adv = f64::from(*font_size) * 0.5;
+                    for (gi, g) in glyphs.iter().enumerate() {
+                        let gx = *x + f64::from(g.dx);
+                        let next_x = match glyphs.get(gi + 1) {
+                            Some(ng) => {
+                                let nx = *x + f64::from(ng.dx);
+                                let step = nx - gx;
+                                if step > 0.0 {
+                                    last_adv = step;
+                                }
+                                nx
+                            }
+                            None => gx + last_adv,
+                        };
+                        if next_x > run_right {
+                            run_right = next_x;
+                        }
+                        flat_glyphs.push((gx, next_x, g.text.as_str()));
+                    }
+                }
+            }
+            let is_digit = |s: &str| {
+                s.chars()
+                    .all(|c| c.is_ascii_digit() || ('\u{0660}'..='\u{0669}').contains(&c))
+                    && !s.is_empty()
+            };
+            let mut sep_x: Option<f64> = None;
+            let mut last_digit_end: Option<f64> = None;
+            for (gi, &(gx, next_x, txt)) in flat_glyphs.iter().enumerate() {
+                if is_digit(txt) {
+                    last_digit_end = Some(next_x);
+                } else if matches!(txt, "." | "," | "\u{066b}")
+                    && let Some(&(_, _, next_txt)) = flat_glyphs.get(gi + 1)
+                    && is_digit(next_txt)
+                {
+                    let rest_digits = flat_glyphs[gi + 1..]
+                        .iter()
+                        .take_while(|&&(_, _, t)| is_digit(t))
+                        .count();
+                    let sep_is_arabic = txt == "\u{066b}";
+                    // A separator followed by 1, 2, or 4 digits (or U+066B) is
+                    // always decimal; a 3-digit suffix is decimal only when it
+                    // is the final separator (e.g. KWD 123.456 vs 1.234.567,50).
+                    let has_later_sep = flat_glyphs[gi + 1..]
+                        .iter()
+                        .any(|&(_, _, t)| matches!(t, "." | "," | "\u{066b}"));
+                    if sep_is_arabic || (!has_later_sep && rest_digits > 0) {
+                        sep_x = Some(gx);
+                    }
+                }
+            }
+            if let Some(ax) = sep_x.or(last_digit_end) {
+                let after = (run_right - ax).max(0.0);
+                if after > max_right_after_anchor {
+                    max_right_after_anchor = after;
+                }
+                anchors.push((start, end, ax, run_right, cright));
+            }
+        }
+        if anchors.len() < 2 {
+            continue;
+        }
+        let target_anchor = col_right - max_right_after_anchor;
+        for (start, end, ax, _rr, _cr) in anchors {
+            let delta_x = target_anchor - ax;
+            if delta_x.abs() > 0.01
+                && let Some(slice) = commands.get_mut(start..end)
+            {
+                for cmd in slice {
+                    if let SceneCommand::DrawGlyphRun { x, .. } = cmd {
+                        *x += delta_x;
+                    }
+                }
+            }
         }
     }
 
@@ -648,6 +820,7 @@ fn emit_cell_children(
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
                 motion_shift: ctx.motion_shift,
+                direction: ctx.direction,
             };
             let _ = compile_node(
                 &effective_child,
@@ -679,6 +852,7 @@ fn emit_cell_children(
             baseline_grid: ctx.baseline_grid,
             page_origin: ctx.page_origin,
             motion_shift: ctx.motion_shift,
+            direction: ctx.direction,
         };
         let _ = compile_node(
             child,
