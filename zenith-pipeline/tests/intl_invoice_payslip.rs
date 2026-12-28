@@ -676,7 +676,105 @@ fn align_right_emits_diagnostic_through_public_library_call() {
         val.diagnostics
             .iter()
             .any(|d| d.message.contains("align") || d.code.contains("invalid")),
-        "expected diagnostic for align=\"right\", got {:?}",
+        "expected diagnostic for align=\"bogus\", got {:?}",
+        val.diagnostics
+    );
+}
+
+#[test]
+fn numbers_auto_latn_native_and_never_touches_iban_phone_id() {
+    let cases = [
+        ("ar-SA", "", "٤٬٥٠٠٫٠٠", "ar-SA-auto"),
+        ("ar-SA", r#"numbers="latn""#, "4,500.00", "ar-SA-latn"),
+        ("ar-AE", "", "4,500.00", "ar-AE-auto"),
+        ("ar-AE", r#"numbers="native""#, "٤٬٥٠٠٫٠٠", "ar-AE-native"),
+    ];
+    let data = parse_data_context_json(
+        r#"{"iban":"MY12-3456-7890","phone":"+60 12-345 6789","ref_id":"INV-2026-09","pay":{"net":{"amount_minor":"450000","currency":"MYR"}}}"#,
+    )
+    .unwrap();
+    let out_dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/z3-payslips");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    for (loc, num_attr, expected_digits, stem) in cases {
+        let src = format!(
+            r##"zenith version=1 page-progression="rtl" {num_attr} {{
+  project id="intl.nums" name="Numbers"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)15
+  }}
+  styles {{}}
+  document id="doc.nums" title="Numbers" {{
+    page id="p1" w=(px)500 h=(px)220 background=(token)"color.bg" {{
+      frame id="shell" layout="column" x=(px)20 y=(px)20 w=(px)460 h=(px)180 gap=(px)10 {{
+        text id="net" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "0" data-ref="pay.net" format="currency" locale="{loc}"
+        }}
+        text id="iban" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "IBAN" data-ref="iban"
+        }}
+        text id="phone" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "PHONE" data-ref="phone"
+        }}
+        text id="ref" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "REF" data-ref="ref_id"
+        }}
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+        let email = render_email(host, &src, None, None, opts)
+            .unwrap_or_else(|e| panic!("{stem} email failed: {:?}", e.diagnostics));
+        let txt = String::from_utf8_lossy(&email.text);
+        assert!(
+            txt.contains(expected_digits),
+            "{stem}: expected {expected_digits:?} in {txt:?}"
+        );
+        assert!(
+            txt.contains("MY12-3456-7890"),
+            "{stem}: IBAN mutated in {txt:?}"
+        );
+        assert!(
+            txt.contains("+60 12-345 6789"),
+            "{stem}: phone mutated in {txt:?}"
+        );
+        assert!(
+            txt.contains("INV-2026-09"),
+            "{stem}: ref_id mutated in {txt:?}"
+        );
+
+        let pdf = render_pdf(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("{stem} pdf failed: {:?}", e.diagnostics));
+        assert!(pdf.pdf.starts_with(b"%PDF-"));
+
+        let png = render_png(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("{stem} png failed: {:?}", e.diagnostics));
+        std::fs::write(out_dir.join(format!("payslip-{stem}.png")), &png.png).unwrap();
+    }
+
+    // Invalid numbers="..." MUST fail validation with document.invalid_numbers.
+    let bad = r##"zenith version=1 numbers="roman" {
+  project id="p" name="Bad"
+  document id="d" title="Bad" { page id="p1" w=(px)200 h=(px)200 {} }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let val = zenith_pipeline::validate_source(host, bad, None, &PolicyFlags::default());
+    assert!(
+        val.diagnostics
+            .iter()
+            .any(|d| d.code == "document.invalid_numbers"),
+        "expected document.invalid_numbers, got {:?}",
         val.diagnostics
     );
 }

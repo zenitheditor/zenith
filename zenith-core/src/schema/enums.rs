@@ -73,6 +73,8 @@ pub(crate) const CHART_LEGEND_ALIGNS: &[&str] = &["center", "left", "right"];
 pub(crate) const COLORSPACES: &[&str] = &["srgb", "cmyk"];
 /// Document `page-progression` values.
 pub(crate) const PAGE_PROGRESSIONS: &[&str] = &["ltr", "rtl"];
+/// Document `numbers` values (numbering system for formatted values).
+pub const NUMBERING_SYSTEMS: &[&str] = &["auto", "latn", "native"];
 /// Page parity values (`page-parity-start`, page `parity`).
 pub(crate) const PAGE_PARITIES: &[&str] = &["recto", "verso"];
 /// Page number format values.
