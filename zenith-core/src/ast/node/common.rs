@@ -118,6 +118,11 @@ pub struct TextSpan {
     /// output the URL becomes a clickable `/Link` annotation over the span (when
     /// the text is `selectable`). KDL: `span "text" link="https://example.com"`.
     pub link: Option<String>,
+    /// Runtime data-field reference providing the WHOLE hyperlink URL for the
+    /// span. When `Some(path)`, the data pre-pass replaces [`TextSpan::link`]
+    /// with the resolved value (`link` stays as the preview fallback).
+    /// KDL: `span "Reset" link-ref="reset_url" link="https://example.com"`.
+    pub link_ref: Option<String>,
 }
 
 /// How an `image` node aligns its content within the declared box when the

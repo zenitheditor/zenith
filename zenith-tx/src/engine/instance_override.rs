@@ -243,6 +243,7 @@ fn one_span(current: Option<&[TextSpan]>, text: &str) -> TextSpan {
             text: text.to_owned(),
             data_ref: None,
             data_format: None,
+            link_ref: None,
             ..first.clone()
         },
         None => TextSpan {
@@ -262,6 +263,7 @@ fn one_span(current: Option<&[TextSpan]>, text: &str) -> TextSpan {
             highlight: None,
             code: None,
             link: None,
+            link_ref: None,
         },
     }
 }

@@ -15,6 +15,7 @@ use super::super::field::{
     SectionAssignment, build_page_index_map, build_section_assignments,
     build_section_assignments_for,
 };
+use super::super::imports::ImportScopes;
 use super::super::table_flow::{TableFlowAssignments, resolve_table_flows};
 use super::super::table_paginate::paginate_tables;
 use super::super::{ComponentMap, MasterMap};
@@ -40,6 +41,7 @@ pub struct PageCompiler<'p, F: ?Sized + FontProvider = dyn FontProvider> {
     pub(super) style_map: BTreeMap<&'p str, &'p Style>,
     pub(super) component_map: ComponentMap<'p>,
     pub(super) master_map: MasterMap<'p>,
+    pub(super) import_scopes: ImportScopes<'p>,
     pub(super) page_index_by_node_id: BTreeMap<String, usize>,
     pub(super) chains: ChainAssignments,
     pub(super) flows: TableFlowAssignments,
@@ -90,6 +92,22 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         for master in &doc.masters {
             master_map.entry(master.id.as_str()).or_insert(master);
         }
+        let import_scopes = match prep.imports {
+            Some(graph) if !prep.owned_imports.is_empty() => {
+                let mut ignored = Vec::new();
+                ImportScopes::from_graph_with_overrides(
+                    graph,
+                    doc,
+                    &prep.owned_imports,
+                    &mut ignored,
+                )
+            }
+            Some(graph) => {
+                let mut ignored = Vec::new();
+                ImportScopes::from_graph(graph, doc, &mut ignored)
+            }
+            None => ImportScopes::disabled(),
+        };
         let mut page_index_by_node_id = build_page_index_map(doc);
 
         let mut section_assignments = build_section_assignments(doc);
@@ -114,7 +132,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                     page_index_by_node_id: &page_index_by_node_id,
                     section_assignments: &section_assignments,
                     components: &component_map,
-                    imports: &prep.import_scopes,
+                    imports: &import_scopes,
                     image_sizes: &prep.image_sizes,
                 },
             );
@@ -157,6 +175,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             style_map,
             component_map,
             master_map,
+            import_scopes,
             page_index_by_node_id,
             chains,
             flows,

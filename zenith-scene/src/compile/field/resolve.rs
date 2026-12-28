@@ -284,6 +284,7 @@ pub(in crate::compile) fn resolve_field_to_text(
             highlight: None,
             code: None,
             link: None,
+            link_ref: None,
         }],
         block_styles: Vec::new(),
         source_span: field.source_span,

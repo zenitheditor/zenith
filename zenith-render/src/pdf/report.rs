@@ -17,6 +17,8 @@ pub struct PdfMetadata {
     pub subject: Option<String>,
     /// Creator application (`/Creator`).
     pub creator: Option<String>,
+    /// Optional BCP 47 document language (`/Lang` on the PDF catalog).
+    pub lang: Option<String>,
 }
 
 impl PdfMetadata {
@@ -27,6 +29,7 @@ impl PdfMetadata {
             && self.author.is_none()
             && self.subject.is_none()
             && self.creator.is_none()
+            && self.lang.is_none()
     }
 }
 

@@ -64,6 +64,7 @@ pub use boxes::{
     Affine2, ClipShape, CompiledBox, HitShape, hit_region, hit_test, hit_test_within, selectable_id,
 };
 pub(in crate::compile) use ctx::NodeCtx;
+pub use data_resolve::{document_fields, document_fields_with_imports};
 pub(in crate::compile) use dispatch::compile_node;
 pub use entry::{compile, compile_page, compile_page_with_imports, layout_boxes};
 pub use imports::{ImportGraph, ImportedDocument};

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use zenith_core::{DataContext, Document};
+use zenith_core::{DataContext, DataMode, Document, LinkPolicy, TextDirection};
 use zenith_render::PdfMetadata;
 
 use super::impose::ImposeOptions;
@@ -20,6 +20,15 @@ pub struct RenderOptions<'a> {
     pub flags: &'a PolicyFlags,
     /// `--data`: the context for `(data)` references.
     pub data: Option<&'a DataContext>,
+    /// Data binding mode: [`DataMode::Preview`] (default) or [`DataMode::Delivery`].
+    pub data_mode: DataMode,
+    /// Optional host link policy checked in [`DataMode::Delivery`] (defaults to
+    /// `https` and `mailto` with any host).
+    pub link_policy: Option<&'a LinkPolicy>,
+    /// Optional validated BCP 47 language tag (used in email HTML and PDF `/Lang`).
+    pub lang: Option<&'a str>,
+    /// Optional text direction (`ltr`, `rtl`, or `auto` from `lang`).
+    pub direction: Option<TextDirection>,
     /// `--construction-overlay`: append page construction guides to the
     /// scene after the canonical compile.
     pub construction_overlay: bool,
@@ -65,6 +74,10 @@ impl<'a> RenderOptions<'a> {
             subset: true,
             flags,
             data: None,
+            data_mode: DataMode::Preview,
+            link_policy: None,
+            lang: None,
+            direction: None,
             construction_overlay: false,
             scale: 1.0,
             raster_scale: 1.0,
@@ -121,6 +134,34 @@ impl<'a> RenderOptions<'a> {
     #[must_use]
     pub fn with_data(mut self, data: Option<&'a DataContext>) -> Self {
         self.data = data;
+        self
+    }
+
+    /// This options set with `data_mode` (`Preview` or `Delivery`).
+    #[must_use]
+    pub fn with_data_mode(mut self, data_mode: DataMode) -> Self {
+        self.data_mode = data_mode;
+        self
+    }
+
+    /// This options set with `link_policy` for Delivery URL validation.
+    #[must_use]
+    pub fn with_link_policy(mut self, link_policy: Option<&'a LinkPolicy>) -> Self {
+        self.link_policy = link_policy;
+        self
+    }
+
+    /// This options set with a BCP 47 language tag.
+    #[must_use]
+    pub fn with_lang(mut self, lang: Option<&'a str>) -> Self {
+        self.lang = lang;
+        self
+    }
+
+    /// This options set with an explicit text direction (`ltr`, `rtl`, `auto`).
+    #[must_use]
+    pub fn with_direction(mut self, direction: Option<TextDirection>) -> Self {
+        self.direction = direction;
         self
     }
 
@@ -191,6 +232,10 @@ pub struct SpreadOptions<'a> {
     pub flags: &'a PolicyFlags,
     /// The context for `(data)` references.
     pub data: Option<&'a DataContext>,
+    /// Data binding mode: [`DataMode::Preview`] (default) or [`DataMode::Delivery`].
+    pub data_mode: DataMode,
+    /// Optional host link policy checked in [`DataMode::Delivery`].
+    pub link_policy: Option<&'a LinkPolicy>,
     /// Append page construction guides to both compiled scenes.
     pub construction_overlay: bool,
     /// Raster output scale (`1.0` = page pixels); the gutter scales with it.

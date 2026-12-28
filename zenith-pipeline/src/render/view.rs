@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use zenith_core::{BytesAssetProvider, DataContext, Diagnostic, Document};
+use zenith_core::{BytesAssetProvider, DataContext, DataMode, Diagnostic, Document, LinkPolicy};
 use zenith_render::{
     DeviceRect, PageRect, device_page_size, encode_png, render_image_scaled, render_region_png,
 };
@@ -26,6 +26,10 @@ use crate::prepare::resolve_page_index;
 pub struct ViewOptions<'a> {
     /// The context for `(data)` references.
     pub data: Option<&'a DataContext>,
+    /// Data binding mode: [`DataMode::Preview`] (default) or [`DataMode::Delivery`].
+    pub data_mode: DataMode,
+    /// Optional host link policy checked in [`DataMode::Delivery`].
+    pub link_policy: Option<&'a LinkPolicy>,
     /// Run the page lint pass. Off saves its cost; the scene and boxes are
     /// the same either way.
     pub lint: bool,
@@ -40,10 +44,12 @@ pub struct ViewOptions<'a> {
 }
 
 impl Default for ViewOptions<'_> {
-    /// No data, no lint, no raster.
+    /// No data, preview mode, no lint, no raster.
     fn default() -> Self {
         Self {
             data: None,
+            data_mode: DataMode::Preview,
+            link_policy: None,
             lint: false,
             raster: None,
             viewport: None,
@@ -125,8 +131,19 @@ pub fn view_page(
         None => BytesAssetProvider::new(),
     };
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new(&doc, opts.data, Some(&scene_imports))
-        .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    let prep = DocumentPrep::new_with_delivery(
+        &doc,
+        opts.data,
+        Some(&scene_imports),
+        None,
+        opts.data_mode,
+        opts.link_policy,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    if opts.data_mode == DataMode::Delivery && Diagnostic::has_errors(prep.shared_diagnostics()) {
+        diagnostics.extend(prep.shared_diagnostics().iter().cloned());
+        return Err(PipelineError::blocked(Diagnostic::dedup(diagnostics), 2));
+    }
     let compiler = PageCompiler::new(&prep, &fonts);
     let page_index = resolve_page_index(compiler.document(), page_index.saturating_add(1))?;
     let (result, boxes) = compiler.compile_page_with_boxes(page_index, opts.lint);

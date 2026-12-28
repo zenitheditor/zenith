@@ -5,7 +5,8 @@ use std::path::Path;
 
 use zenith_core::{AssetKind, AssetProvider, BytesAssetProvider, Diagnostic, Document};
 use zenith_scene::{
-    DocumentPrep, EmailAttachment, EmailCompileOptions, PreloadedEmailAsset, compile_email_page,
+    DocumentPrep, EmailAttachment, EmailCompileOptions, PreloadedEmailAsset,
+    compile_email_page_with_lang,
 };
 
 use super::options::RenderOptions;
@@ -76,11 +77,13 @@ pub fn render_email(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
     );
     let page_index = resolve_email_page_index(prep.document(), page, &import_files)?;
 
@@ -89,8 +92,20 @@ pub fn render_email(
         &policy,
     ));
 
+    let validated_lang = match opts.lang {
+        Some(tag) => Some(zenith_core::validate_bcp47(tag).map_err(|reason| {
+            PipelineError::new(
+                "render.invalid_language",
+                format!("invalid BCP 47 language tag: {reason}"),
+                2,
+            )
+            .with_import_files(import_files.clone())
+        })?),
+        None => None,
+    };
+
     let preloaded = preload_email_assets(prep.document(), &imports, &assets);
-    let output = compile_email_page(
+    let output = compile_email_page_with_lang(
         prep.document(),
         prep.resolved(),
         &preloaded,
@@ -98,8 +113,30 @@ pub fn render_email(
             page_index,
             ..EmailCompileOptions::default()
         },
+        validated_lang.as_deref(),
+        opts.direction,
     );
-    diagnostics.extend(govern_compile_diagnostics(output.diagnostics, &policy));
+    let email_diags: Vec<Diagnostic> = if opts.data_mode == zenith_core::DataMode::Delivery {
+        output
+            .diagnostics
+            .into_iter()
+            .map(|d| {
+                if d.code == "email.unsupported_node" {
+                    Diagnostic::error(
+                        "email.delivery_unsupported_node",
+                        d.message,
+                        d.span,
+                        d.subject_id,
+                    )
+                } else {
+                    d
+                }
+            })
+            .collect()
+    } else {
+        output.diagnostics
+    };
+    diagnostics.extend(govern_compile_diagnostics(email_diags, &policy));
     let diagnostics = Diagnostic::dedup(diagnostics);
 
     if Diagnostic::has_errors(&diagnostics) {

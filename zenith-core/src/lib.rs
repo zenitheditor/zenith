@@ -62,7 +62,11 @@ pub use color::{
 pub use color_interp::{
     Oklab, lerp_color_oklab, lerp_gradient_oklab, oklab_to_srgb, solid_as_gradient, srgb_to_oklab,
 };
-pub use data::{DataContext, DataFormat, format_data_value};
+pub use data::{
+    DataContext, DataFormat, DataMode, DataValueKind, LinkPolicy, LinkValidationError,
+    TemplateField, TemplateFieldKind, TextDirection, format_data_value, resolve_direction,
+    try_format_data_value, validate_bcp47,
+};
 pub use diagnostics::{Diagnostic, DiagnosticExtra, FixHint, Severity};
 pub use error::{FormatError, ParseError, ParseErrorCode};
 pub use font::{

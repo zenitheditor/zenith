@@ -380,6 +380,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
 
         // ── Data binding (on a `span` or `row`) ─────────────────────────────
         "data-ref" => "string",
+        "link-ref" => "string",
         "repeat" => "string",
         // span data format; text `format` is overridden per kind above.
         "format" => "enum: currency|percent|number",

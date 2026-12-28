@@ -64,6 +64,7 @@ pub(super) fn write_span(span: &TextSpan, out: &mut String, depth: usize) {
     write_opt_property_value(out, "highlight", &span.highlight);
     write_opt_bool(out, "code", &span.code);
     write_opt_str(out, "link", &span.link);
+    write_opt_str(out, "link-ref", &span.link_ref);
     write_opt_str(out, "vertical-align", &span.vertical_align);
     write_opt_str(out, "footnote-ref", &span.footnote_ref);
 

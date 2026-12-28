@@ -15,6 +15,13 @@ it.
 
 ## [Unreleased]
 
+### Added
+
+- **Delivery rendering mode:** pass `--delivery` (or `DataMode::Delivery`) so missing, null, wrong-type, or unparseable data fails with unsilenceable errors and produces no output. Sample fallback text is never emitted, and diagnostics never print data values.
+- **Data-bound links:** spans now accept `link-ref` for dynamic URLs (`link` stays as preview fallback). In delivery mode, `LinkPolicy` checks dynamic, fixed, and markdown links against allowed schemes and hosts.
+- **Language and direction:** pass `--lang` (BCP 47) and `--dir` (`ltr`, `rtl`, `auto`) to set HTML email `lang`/`dir` and PDF `/Lang`. Output is unchanged when omitted.
+- **Template field list:** run `zenith render --fields` (or call `zenith_scene::document_fields_with_imports`) to list every reachable data field, its kinds, and the nodes that use it.
+
 ## [0.4.0] — 2026-12-18
 
 ### Added

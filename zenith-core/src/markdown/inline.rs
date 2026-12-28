@@ -98,6 +98,7 @@ impl MarkSet {
             },
             code: if self.code { Some(true) } else { None },
             link,
+            link_ref: None,
         }
     }
 }
@@ -516,6 +517,7 @@ fn spans_mergeable(a: &TextSpan, b: &TextSpan) -> bool {
         && a.highlight == b.highlight
         && a.code == b.code
         && a.link == b.link
+        && a.link_ref == b.link_ref
 }
 
 /// Whether `c` is a character a backslash may escape into a literal.

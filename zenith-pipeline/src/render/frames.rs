@@ -284,11 +284,13 @@ pub fn render_frames(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
@@ -604,11 +606,13 @@ pub fn render_frame_at(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);

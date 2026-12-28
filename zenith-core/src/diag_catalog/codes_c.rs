@@ -47,9 +47,19 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Recipe palette references an unknown or non-color token.",
     ),
     info(
+        "render.fields_serialize_failed",
+        Severity::Error,
+        "Serializing template field discovery JSON failed.",
+    ),
+    info(
         "render.icc_read_failed",
         Severity::Error,
         "Reading the requested `--icc-profile` file failed.",
+    ),
+    info(
+        "render.invalid_language",
+        Severity::Error,
+        "Provided BCP 47 language tag is invalid.",
     ),
     info(
         "render.no_pages",

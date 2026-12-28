@@ -84,6 +84,7 @@ pub(in crate::parse::transform) fn transform_span(node: &KdlNode) -> Result<Text
     // internal link color (unless `fill` is set) and becomes a clickable PDF
     // `/Link` annotation on selectable text. Absent → `None` (byte-identical).
     let link = optional_string_prop(node, "link").map(str::to_owned);
+    let link_ref = optional_string_prop_aliased(node, "link-ref", "link_ref").map(str::to_owned);
 
     Ok(TextSpan {
         text,
@@ -102,6 +103,7 @@ pub(in crate::parse::transform) fn transform_span(node: &KdlNode) -> Result<Text
         highlight,
         code,
         link,
+        link_ref,
     })
 }
 

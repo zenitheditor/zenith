@@ -96,11 +96,13 @@ pub fn render_scene_json(
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, false)?;
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
     )
     .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, &imports));
     let compiler = PageCompiler::new(&prep, &fonts);
@@ -126,6 +128,10 @@ pub fn render_scene_json(
         compile_result.diagnostics,
         &policy,
     ));
+    let diagnostics = Diagnostic::dedup(diagnostics);
+    if opts.data_mode == zenith_core::DataMode::Delivery && Diagnostic::has_errors(&diagnostics) {
+        return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
+    }
     Ok(SceneArtifact {
         json,
         diagnostics: Diagnostic::dedup(diagnostics),
@@ -214,11 +220,13 @@ pub(super) fn compile_png_page(
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
         None => BytesAssetProvider::new(),
     };
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
@@ -237,6 +245,10 @@ pub(super) fn compile_png_page(
         compile_result.diagnostics,
         &policy,
     ));
+    let diagnostics = Diagnostic::dedup(diagnostics);
+    if opts.data_mode == zenith_core::DataMode::Delivery && Diagnostic::has_errors(&diagnostics) {
+        return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
+    }
     let page_count = compiler.page_count();
     Ok(PngPage {
         scene: compile_result.scene,
@@ -314,6 +326,8 @@ pub fn render_png_spread(
         locked,
         flags,
         data,
+        data_mode,
+        link_policy,
         construction_overlay,
         scale,
     } = opts;
@@ -344,12 +358,26 @@ pub fn render_png_spread(
     let render_opts = RenderOptions::new(flags)
         .with_locked(locked)
         .with_data(data)
+        .with_data_mode(data_mode)
+        .with_link_policy(link_policy)
         .with_construction_overlay(construction_overlay);
-    let prep = DocumentPrep::new(&doc, data, Some(&scene_imports)).with_image_sizes(image_sizes(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
-        Some(&imports),
-        &assets,
-    ));
+        data,
+        Some(&scene_imports),
+        None,
+        data_mode,
+        link_policy,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    if data_mode == zenith_core::DataMode::Delivery
+        && Diagnostic::has_errors(prep.shared_diagnostics())
+    {
+        return Err(
+            PipelineError::blocked(prep.shared_diagnostics().to_vec(), 2)
+                .with_import_files(import_files),
+        );
+    }
     let compiler = PageCompiler::new(&prep, &fonts);
     let index_a = resolve_page_index(compiler.document(), page_a)?;
     let index_b = resolve_page_index(compiler.document(), page_b)?;

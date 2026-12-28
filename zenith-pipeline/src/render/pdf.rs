@@ -107,11 +107,13 @@ fn render_pages(
         &imports,
     ));
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
     )
     .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
     let compiler = PageCompiler::new(&prep, &fonts);
@@ -200,7 +202,30 @@ fn render_pages(
                 .cmyk
                 .unwrap_or_else(|| doc.colorspace.as_deref() == Some("cmyk")),
             icc_profile: opts.icc_profile.map(<[u8]>::to_vec),
-            metadata: opts.pdf_metadata.cloned(),
+            metadata: {
+                let validated_lang = match opts.lang {
+                    Some(tag) => Some(zenith_core::validate_bcp47(tag).map_err(|reason| {
+                        PipelineError::new(
+                            "render.invalid_language",
+                            format!("invalid BCP 47 language tag: {reason}"),
+                            2,
+                        )
+                        .with_import_files(import_files.clone())
+                    })?),
+                    None => None,
+                };
+                match (opts.pdf_metadata.cloned(), validated_lang) {
+                    (Some(mut m), Some(lang)) => {
+                        m.lang = Some(lang);
+                        Some(m)
+                    }
+                    (None, Some(lang)) => Some(zenith_render::PdfMetadata {
+                        lang: Some(lang),
+                        ..zenith_render::PdfMetadata::default()
+                    }),
+                    (m, None) => m,
+                }
+            },
         },
     )
     .map_err(|e| {
@@ -421,6 +446,7 @@ mod tests {
             author: Some("Pipeline Author".to_owned()),
             subject: None,
             creator: None,
+            lang: None,
         };
         let opts = RenderOptions::new(&flags).with_pdf_metadata(Some(&meta));
         let artifact = render_pdf(host, src, None, 1, opts).expect("render_pdf must succeed");

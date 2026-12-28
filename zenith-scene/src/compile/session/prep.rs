@@ -3,12 +3,20 @@
 use std::collections::BTreeMap;
 
 use zenith_core::defaults::IdAliases;
-use zenith_core::{DataContext, Diagnostic, Document, ResolvedToken, resolve_tokens};
+use zenith_core::{
+    DataContext, DataMode, Diagnostic, Document, LinkPolicy, ResolvedToken, resolve_tokens,
+};
 
 use super::super::ImageSizes;
-use super::super::data_resolve::{scan_for_data_refs, substitute_data_refs};
-use super::super::imports::{ImportGraph, ImportScopes};
-use super::super::markdown_resolve::{MdBlockMap, resolve_markdown, scan_for_markdown_text};
+use super::super::data_resolve::{
+    ReachableSet, compute_reachable, document_fields, document_fields_with_imports,
+    scan_for_data_refs, substitute_data_refs_reachable, validate_document_links_reachable,
+    validate_md_blocks_links,
+};
+use super::super::imports::{ImportGraph, ImportScopes, stamp_import};
+use super::super::markdown_resolve::{
+    MdBlockMap, resolve_markdown_with_mode, scan_for_markdown_text,
+};
 
 /// Document-level compile results shared by every page of one document.
 ///
@@ -28,8 +36,9 @@ pub struct DocumentPrep<'d> {
     pub(in crate::compile) data: Option<&'d DataContext>,
     /// Import graph, also passed to imported page sources.
     pub(in crate::compile) imports: Option<&'d ImportGraph<'d>>,
-    /// Imported document scopes for `instance source="…"`.
-    pub(in crate::compile) import_scopes: ImportScopes<'d>,
+    /// Data-substituted imported documents (populated in Delivery mode so
+    /// compiled instances render real values, never authored samples).
+    pub(in crate::compile) owned_imports: BTreeMap<String, Document>,
     /// Resolved host token table.
     pub(in crate::compile) resolved: BTreeMap<String, ResolvedToken>,
     /// Data, import, and token diagnostics. Every page reports them first.
@@ -59,7 +68,7 @@ impl<'d> DocumentPrep<'d> {
     }
 
     /// Run the document-level compile steps for `doc` with optional
-    /// pre-lowering flat `token_overrides`.
+    /// pre-lowering flat `token_overrides` (in [`DataMode::Preview`]).
     #[must_use]
     pub fn new_with_overrides(
         doc: &'d Document,
@@ -67,35 +76,185 @@ impl<'d> DocumentPrep<'d> {
         imports: Option<&'d ImportGraph<'d>>,
         token_overrides: Option<&'d BTreeMap<String, String>>,
     ) -> Self {
+        Self::new_with_options(doc, data, imports, token_overrides, DataMode::Preview)
+    }
+
+    /// Run the document-level compile steps for `doc` with optional
+    /// pre-lowering flat `token_overrides` and explicit [`DataMode`].
+    #[must_use]
+    pub fn new_with_options(
+        doc: &'d Document,
+        data: Option<&'d DataContext>,
+        imports: Option<&'d ImportGraph<'d>>,
+        token_overrides: Option<&'d BTreeMap<String, String>>,
+        data_mode: DataMode,
+    ) -> Self {
+        Self::new_with_delivery(doc, data, imports, token_overrides, data_mode, None)
+    }
+
+    /// Run the document-level compile steps for `doc` with optional
+    /// pre-lowering flat `token_overrides`, [`DataMode`], and [`LinkPolicy`].
+    #[must_use]
+    pub fn new_with_delivery(
+        doc: &'d Document,
+        data: Option<&'d DataContext>,
+        imports: Option<&'d ImportGraph<'d>>,
+        token_overrides: Option<&'d BTreeMap<String, String>>,
+        data_mode: DataMode,
+        link_policy: Option<&'d LinkPolicy>,
+    ) -> Self {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        let default_policy = LinkPolicy::default();
+        let active_policy = link_policy.unwrap_or(&default_policy);
 
         // Data binding and markdown resolution. The document clones only when
         // a data context is given or a markdown text node exists.
+        let reachable: ReachableSet = if data_mode == DataMode::Delivery {
+            compute_reachable(doc, imports)
+        } else {
+            ReachableSet::default()
+        };
         let mut md_blocks = MdBlockMap::new();
+        let mut owned_imports: BTreeMap<String, Document> = BTreeMap::new();
         let owned: Option<Document> = match data {
             Some(ctx) => {
                 let mut cloned = doc.clone();
-                substitute_data_refs(&mut cloned, ctx, &mut diagnostics);
-                md_blocks = resolve_markdown(&mut cloned);
+                let local_comps =
+                    (data_mode == DataMode::Delivery).then_some(&reachable.local_components);
+                substitute_data_refs_reachable(
+                    &mut cloned,
+                    ctx,
+                    data_mode,
+                    local_comps,
+                    true,
+                    &mut diagnostics,
+                );
+                // Resolve markdown BEFORE validating links so markdown-created
+                // links (`[x](javascript:...)`) are checked against LinkPolicy.
+                md_blocks = resolve_markdown_with_mode(&mut cloned, data_mode);
+                if data_mode == DataMode::Delivery {
+                    validate_document_links_reachable(
+                        &cloned,
+                        active_policy,
+                        Some(&reachable.local_components),
+                        true,
+                        &mut diagnostics,
+                    );
+                    validate_md_blocks_links(&md_blocks, active_policy, &mut diagnostics);
+                    if let Some(graph) = imports {
+                        for (import_id, imported_doc) in graph.documents() {
+                            let Some(comp_ids) = reachable.imported_components.get(import_id)
+                            else {
+                                continue;
+                            };
+                            let mut imp_clone = imported_doc.clone();
+                            let mut imp_diags = Vec::new();
+                            substitute_data_refs_reachable(
+                                &mut imp_clone,
+                                ctx,
+                                data_mode,
+                                Some(comp_ids),
+                                false,
+                                &mut imp_diags,
+                            );
+                            let imp_md = resolve_markdown_with_mode(&mut imp_clone, data_mode);
+                            validate_document_links_reachable(
+                                &imp_clone,
+                                active_policy,
+                                Some(comp_ids),
+                                false,
+                                &mut imp_diags,
+                            );
+                            validate_md_blocks_links(&imp_md, active_policy, &mut imp_diags);
+                            stamp_import(&mut imp_diags, import_id);
+                            diagnostics.extend(imp_diags);
+                            owned_imports.insert(import_id.to_owned(), imp_clone);
+                        }
+                    }
+                }
                 Some(cloned)
             }
             None => {
-                if scan_for_data_refs(doc) {
-                    diagnostics.push(Diagnostic::advisory(
-                        "data.no_context",
-                        "document contains `(data)` references but no data context was \
-                         provided at compile time; the references are left unresolved",
-                        None,
-                        None,
-                    ));
+                let has_refs = match data_mode {
+                    DataMode::Preview => scan_for_data_refs(doc),
+                    DataMode::Delivery => match imports {
+                        Some(graph) => !document_fields_with_imports(doc, graph).is_empty(),
+                        None => !document_fields(doc).is_empty(),
+                    },
+                };
+                if has_refs {
+                    match data_mode {
+                        DataMode::Preview => {
+                            diagnostics.push(Diagnostic::advisory(
+                                "data.no_context",
+                                "document contains `(data)` references but no data context was \
+                                 provided at compile time; the references are left unresolved",
+                                None,
+                                None,
+                            ));
+                        }
+                        DataMode::Delivery => {
+                            diagnostics.push(Diagnostic::error(
+                                "data.delivery_no_context",
+                                "document contains data bindings but no data context was provided \
+                                 in delivery mode",
+                                None,
+                                None,
+                            ));
+                        }
+                    }
                 }
-                if scan_for_markdown_text(doc) {
+                let out_doc = if scan_for_markdown_text(doc) {
                     let mut cloned = doc.clone();
-                    md_blocks = resolve_markdown(&mut cloned);
+                    md_blocks = resolve_markdown_with_mode(&mut cloned, data_mode);
                     Some(cloned)
                 } else {
                     None
+                };
+                if data_mode == DataMode::Delivery {
+                    let check_doc = out_doc.as_ref().unwrap_or(doc);
+                    validate_document_links_reachable(
+                        check_doc,
+                        active_policy,
+                        Some(&reachable.local_components),
+                        true,
+                        &mut diagnostics,
+                    );
+                    validate_md_blocks_links(&md_blocks, active_policy, &mut diagnostics);
+                    if let Some(graph) = imports {
+                        for (import_id, imported_doc) in graph.documents() {
+                            let Some(comp_ids) = reachable.imported_components.get(import_id)
+                            else {
+                                continue;
+                            };
+                            let mut imp_diags = Vec::new();
+                            if scan_for_markdown_text(imported_doc) {
+                                let mut imp_clone = imported_doc.clone();
+                                let imp_md = resolve_markdown_with_mode(&mut imp_clone, data_mode);
+                                validate_document_links_reachable(
+                                    &imp_clone,
+                                    active_policy,
+                                    Some(comp_ids),
+                                    false,
+                                    &mut imp_diags,
+                                );
+                                validate_md_blocks_links(&imp_md, active_policy, &mut imp_diags);
+                                owned_imports.insert(import_id.to_owned(), imp_clone);
+                            } else {
+                                validate_document_links_reachable(
+                                    imported_doc,
+                                    active_policy,
+                                    Some(comp_ids),
+                                    false,
+                                    &mut imp_diags,
+                                );
+                            }
+                            stamp_import(&mut imp_diags, import_id);
+                            diagnostics.extend(imp_diags);
+                        }
+                    }
                 }
+                out_doc
             }
         };
         let mut owned = owned;
@@ -105,10 +264,12 @@ impl<'d> DocumentPrep<'d> {
         }
         let compiled: &Document = owned.as_ref().unwrap_or(doc);
 
-        let import_scopes = match imports {
-            Some(graph) => ImportScopes::from_graph(graph, compiled, &mut diagnostics),
-            None => ImportScopes::disabled(),
-        };
+        if let Some(graph) = imports {
+            // Surface import token diagnostics during document prep (matching
+            // historical behavior); PageCompiler builds its own scopes using
+            // `owned_imports` when populated.
+            let _ = ImportScopes::from_graph(graph, compiled, &mut diagnostics);
+        }
 
         let token_resolution = resolve_tokens(&compiled.tokens);
         diagnostics.extend(token_resolution.diagnostics);
@@ -131,7 +292,7 @@ impl<'d> DocumentPrep<'d> {
             md_blocks,
             data,
             imports,
-            import_scopes,
+            owned_imports,
             resolved: token_resolution.resolved,
             shared_diagnostics: diagnostics,
             image_sizes: ImageSizes::new(),

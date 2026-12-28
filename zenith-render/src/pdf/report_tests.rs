@@ -413,6 +413,7 @@ fn metadata_emits_deterministic_info_without_timestamps() {
         author: Some("Jane Doe".to_owned()),
         subject: Some("Q4 Financials".to_owned()),
         creator: Some("Zenith".to_owned()),
+        lang: None,
     };
     let opts = super::PdfExportOptions {
         metadata: Some(meta),
@@ -447,6 +448,7 @@ fn metadata_partial_fields_omits_unset_keys() {
         author: None,
         subject: None,
         creator: Some("Zenith".to_owned()),
+        lang: None,
     };
     let bytes = super::render_pdf_report_with_options(
         &s,
@@ -476,6 +478,7 @@ fn metadata_escapes_parentheses_and_backslashes() {
         author: Some("Unbalanced (paren".to_owned()),
         subject: Some("Trailing )paren".to_owned()),
         creator: Some(r"Back\slash".to_owned()),
+        lang: None,
     };
     let bytes = super::render_pdf_report_with_options(
         &s,

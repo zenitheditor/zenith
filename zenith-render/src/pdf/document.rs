@@ -220,6 +220,9 @@ pub(super) fn assemble(
     // ── Catalog + page tree ──────────────────────────────────────────────
     let mut catalog = pdf.catalog(catalog_id);
     catalog.pages(page_tree_id);
+    if let Some(lang) = metadata.and_then(|m| m.lang.as_deref()) {
+        catalog.lang(TextStr(lang));
+    }
     if options.cmyk {
         let mut intents = catalog.output_intents();
         let mut intent = intents.push();

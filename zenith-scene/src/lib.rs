@@ -48,12 +48,13 @@ pub mod text_outline;
 pub use compile::{
     Affine2, ClipShape, CompileOptions, CompileResult, CompiledBox, DocumentPrep, HitShape,
     ImportGraph, ImportedDocument, LayoutStats, PageCompiler, compile, compile_page,
-    compile_page_with_imports, hit_region, hit_test, hit_test_within, layout_boxes, selectable_id,
-    sizes_read_as_one, text_size_floor_px,
+    compile_page_with_imports, document_fields, document_fields_with_imports, hit_region, hit_test,
+    hit_test_within, layout_boxes, selectable_id, sizes_read_as_one, text_size_floor_px,
 };
 pub use construction_overlay::append_construction_overlay;
 pub use email::{
     EmailAttachment, EmailCompileOptions, EmailOutput, PreloadedEmailAsset, compile_email_page,
+    compile_email_page_with_lang,
 };
 pub use ir::{
     BlendMode, Color, FillRule, FilterSpec, FitMode, GradientPaint, GradientStop, ImageClip,

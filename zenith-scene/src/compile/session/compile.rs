@@ -274,7 +274,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             rtl_book,
         );
         let footnote_markers = footnote::collect_footnote_markers(page);
-        let import_scopes = &prep.import_scopes;
+        let import_scopes = &self.import_scopes;
         let node_boxes =
             build_node_boxes(&page.children, resolved, &self.component_map, import_scopes);
         let connector_targets = build_connector_targets(

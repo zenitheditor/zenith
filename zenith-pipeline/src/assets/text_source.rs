@@ -129,6 +129,7 @@ fn resolve_one(
                 highlight: None,
                 code: None,
                 link: None,
+                link_ref: None,
             }];
         }
         Err(e) => {

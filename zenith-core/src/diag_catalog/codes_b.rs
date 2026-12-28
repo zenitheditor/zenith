@@ -47,9 +47,44 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Text/background APCA Lc contrast is below the WCAG 3 draft threshold.",
     ),
     info(
+        "data.delivery_format_failed",
+        Severity::Error,
+        "In delivery mode, a formatted data binding value could not be parsed as a finite number.",
+    ),
+    info(
+        "data.delivery_invalid_type",
+        Severity::Error,
+        "In delivery mode, a data binding value does not match the expected type for its target property.",
+    ),
+    info(
+        "data.delivery_missing_field",
+        Severity::Error,
+        "In delivery mode, a required data binding field is absent from the data context or a repeat row.",
+    ),
+    info(
+        "data.delivery_missing_list",
+        Severity::Error,
+        "In delivery mode, a repeat row list or chart series array binding is absent from the data context.",
+    ),
+    info(
+        "data.delivery_no_context",
+        Severity::Error,
+        "In delivery mode, a document with data bindings was rendered without a data context.",
+    ),
+    info(
+        "data.delivery_null_value",
+        Severity::Error,
+        "In delivery mode, a bound data field or list element is JSON null.",
+    ),
+    info(
         "data.missing_field",
         Severity::Advisory,
         "A `(data)` property references a field path not present in the data context.",
+    ),
+    info(
+        "email.delivery_unsupported_node",
+        Severity::Error,
+        "In delivery mode, a node kind unsupported by email export cannot be skipped.",
     ),
     info(
         "data.no_context",
@@ -390,6 +425,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "light.angle_ignored",
         Severity::Warning,
         "Light `angle` uses a unit other than deg and is ignored.",
+    ),
+    info(
+        "link.invalid_url",
+        Severity::Error,
+        "In delivery mode, a link URL fails URL parsing or violates the active link policy.",
     ),
     info(
         "light.unknown_kind",
