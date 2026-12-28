@@ -742,7 +742,30 @@ fn substitute_spans(
 ) {
     for span in spans.iter_mut() {
         if let Some(path) = span.data_ref.as_deref() {
-            if sc.mode == DataMode::Preview {
+            if let Some(fmt) = &span.data_format
+                && let Some(intl_res) = try_format_money_obj(sc, path, fmt)
+            {
+                match intl_res {
+                    Ok(formatted) => span.text = formatted,
+                    Err((code, msg)) => {
+                        if sc.mode == DataMode::Preview {
+                            diagnostics.push(Diagnostic::warning(
+                                code,
+                                msg,
+                                None,
+                                Some(subject_id.to_owned()),
+                            ));
+                        } else {
+                            diagnostics.push(Diagnostic::error(
+                                code,
+                                msg,
+                                None,
+                                Some(subject_id.to_owned()),
+                            ));
+                        }
+                    }
+                }
+            } else if sc.mode == DataMode::Preview {
                 match sc.ctx.get(path) {
                     Some(value) => {
                         span.text = match &span.data_format {
@@ -811,6 +834,104 @@ fn substitute_spans(
                 }
             }
         }
+    }
+}
+
+/// Formats locale-tagged `DataFormat::Currency { locale: Some(tag), .. }`
+/// through `zenith_intl::money::format_money` using `{path}.amount_minor` and
+/// `{path}.currency` from DATA — NEVER taking the currency from the language.
+/// Zero silent rounding: minor-unit digits come strictly from ISO 4217.
+/// Returns `None` when `locale` is absent so legacy documents stay byte-identical.
+fn try_format_money_obj(
+    sc: SubCtx<'_>,
+    path: &str,
+    fmt: &DataFormat,
+) -> Option<Result<String, (&'static str, String)>> {
+    let DataFormat::Currency {
+        locale: Some(tag),
+        precision,
+    } = fmt
+    else {
+        return None;
+    };
+    if precision.is_some() {
+        return Some(Err((
+            "data.currency_precision_forbidden",
+            "money precision comes strictly from ISO 4217; omit 'precision' with locale-aware currency".to_owned(),
+        )));
+    }
+    let Some(loc) = zenith_intl::resolve_locale(tag) else {
+        return Some(Err((
+            "data.unknown_locale",
+            format!("locale '{tag}' is not supported"),
+        )));
+    };
+    let minor_key = format!("{path}.amount_minor");
+    let ccy_key = format!("{path}.currency");
+    let Some(raw_minor) = sc.ctx.get(&minor_key) else {
+        return Some(Err((
+            "data.invalid_money",
+            format!("missing '{minor_key}' (expected object {{amount_minor, currency}})"),
+        )));
+    };
+    let Some(raw_ccy) = sc.ctx.get(&ccy_key) else {
+        return Some(Err((
+            "data.invalid_money",
+            format!("missing '{ccy_key}' (currency must come from data, not language)"),
+        )));
+    };
+    let ccy = raw_ccy.trim().to_ascii_uppercase();
+    let (neg, digits) = match sc.ctx.value_kind(&minor_key) {
+        Some(DataValueKind::Number) => match raw_minor.trim().parse::<i128>() {
+            Ok(i) => match zenith_intl::money::parse_minor_units_json_int(i) {
+                Ok(parts) => parts,
+                Err(_) => {
+                    return Some(Err((
+                        "data.invalid_money",
+                        format!("'{minor_key}' exceeds exact JSON integer range ±2^53"),
+                    )));
+                }
+            },
+            Err(_) => {
+                return Some(Err((
+                    "data.invalid_money",
+                    format!("'{minor_key}' must be an integer or digit string (no floats)"),
+                )));
+            }
+        },
+        Some(DataValueKind::String) => match zenith_intl::money::parse_minor_units_str(raw_minor) {
+            Ok(parts) => parts,
+            Err(_) => {
+                return Some(Err((
+                    "data.invalid_money",
+                    format!("'{minor_key}' must be an integer digit string"),
+                )));
+            }
+        },
+        _ => {
+            return Some(Err((
+                "data.invalid_money",
+                format!("'{minor_key}' must be an integer or digit string"),
+            )));
+        }
+    };
+    match zenith_intl::money::format_money(
+        neg,
+        &digits,
+        &ccy,
+        loc,
+        zenith_intl::money::CurrencyDisplay::Auto,
+        zenith_intl::money::SignStyle::Standard,
+    ) {
+        Ok(s) => Some(Ok(s)),
+        Err(zenith_intl::money::MoneyError::UnknownCurrency) => Some(Err((
+            "data.unknown_currency",
+            format!("unknown ISO 4217 currency '{ccy}'"),
+        ))),
+        Err(_) => Some(Err((
+            "data.invalid_money",
+            format!("invalid money value at '{path}'"),
+        ))),
     }
 }
 

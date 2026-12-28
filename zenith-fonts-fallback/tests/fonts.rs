@@ -48,6 +48,7 @@ fn chain_order_is_arabic_hebrew_cjk_emoji() {
             "Noto Sans Arabic",
             "Noto Sans Hebrew",
             "Noto Sans CJK SC",
+            "Noto Sans Tamil",
             "Noto Emoji"
         ]
     );
@@ -59,6 +60,7 @@ fn each_face_covers_its_script() {
         ("NotoSansArabic-Regular.ttf", "عربى"),
         ("NotoSansHebrew-Regular.ttf", "עברית"),
         ("NotoSansCJKsc-Fallback.otf", "你好안녕こんにちは。"),
+        ("NotoSansTamil-Regular.ttf", "தமிழ்"),
         ("NotoEmoji-Regular.ttf", "😀"),
     ];
     for (file, text) in cases {

@@ -112,17 +112,29 @@ pub(in crate::compile) fn shape_leveled(
     Ok(out)
 }
 
-/// The words of `segment` with their byte offsets, split as
-/// [`str::split_whitespace`] splits.
+/// True for whitespace characters where line wrapping may break.
+/// Non-breaking spaces (`U+00A0`, `U+202F`, `U+2007`, `U+2060`) stay glued to
+/// their adjacent characters so currency labels (`RM\u{00a0}1,234.56`) and
+/// 12-hour times (`2:30\u{202f}PM`) never split across lines.
+#[inline]
+pub(in crate::compile) fn is_breakable_whitespace(ch: char) -> bool {
+    ch.is_whitespace() && !matches!(ch, '\u{00a0}' | '\u{202f}' | '\u{2007}' | '\u{2060}')
+}
+
+/// The words of `segment` with their byte offsets, split on breakable
+/// whitespace (keeping `U+00A0`, `U+202F`, `U+2007`, `U+2060` inside tokens).
 pub(in crate::compile) fn split_whitespace_indexed(
     segment: &str,
 ) -> impl Iterator<Item = (usize, &str)> {
     let mut rest = segment.char_indices().peekable();
     std::iter::from_fn(move || {
-        while rest.next_if(|&(_, ch)| ch.is_whitespace()).is_some() {}
+        while rest
+            .next_if(|&(_, ch)| is_breakable_whitespace(ch))
+            .is_some()
+        {}
         let &(start, _) = rest.peek()?;
         let mut end = start;
-        while let Some((at, ch)) = rest.next_if(|&(_, ch)| !ch.is_whitespace()) {
+        while let Some((at, ch)) = rest.next_if(|&(_, ch)| !is_breakable_whitespace(ch)) {
             end = at + ch.len_utf8();
         }
         segment.get(start..end).map(|word| (start, word))

@@ -64,7 +64,7 @@ macro_rules! embedded {
 /// wins for a symbol both cover.
 ///
 /// A `static`, not a `const`: every use of a `const` copies the array.
-static FACES: [FallbackFace; 4] = [
+static FACES: [FallbackFace; 5] = [
     FallbackFace {
         id: "noto-sans-arabic-400-normal",
         file: "NotoSansArabic-Regular.ttf",
@@ -91,6 +91,15 @@ static FACES: [FallbackFace; 4] = [
         sha256: "2e827dfaab2a1f3195c09fab6efd20e78f087069bb3f6bbaeac3692fde3ac128",
         bytes: embedded!(NOTO_SANS_CJK_SC),
         coverage: &coverage::CJK_SC,
+    },
+    FallbackFace {
+        id: "noto-sans-tamil-400-normal",
+        file: "NotoSansTamil-Regular.ttf",
+        family: "Noto Sans Tamil",
+        weight: 400,
+        sha256: "3c0a186feb3c63c7f6d63e1511dcdc144e745ae09b98e217c83f3e317974f6f9",
+        bytes: embedded!(NOTO_SANS_TAMIL),
+        coverage: &coverage::TAMIL,
     },
     FallbackFace {
         id: "noto-emoji-400-normal",

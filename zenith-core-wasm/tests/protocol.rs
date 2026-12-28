@@ -115,12 +115,22 @@ fn server_check_edit_enforces_readonly_content_only_and_locked_tokens() {
     );
 }
 
-#[test]
-fn property_500_random_edit_sequences_with_outline_targets_and_undo_bytes() {
+macro_rules! random_edit_parts {
+    ($($name:ident => ($fi:expr, $part:expr)),* $(,)?) => {
+        const DECLARED_RANDOM_PARTS: &[(usize, usize)] = &[$(($fi, $part)),*];
+        $(#[test] fn $name() { run_random_edit_part($fi, $part); })*
+    };
+}
+
+const RANDOM_PARTS_PER_FIXTURE: usize = 5;
+const RANDOM_SEQS_PER_PART: usize = 50;
+
+fn run_random_edit_part(fi: usize, part: usize) {
     let fixtures = [NEWSLETTER, RECEIPT];
+    let initial = fixtures[fi];
     let texts = ["Alpha", "Beta & Gamma", "Café", "Value 42"];
     let refs = ["user.name", "cta.url", "prefs.url", "receipt.number"];
-    let mut seed: u64 = 0x2026_1228_C0DE_BEEF;
+    let mut seed: u64 = 0x2026_1228_C0DE_BEEF ^ ((fi as u64) << 32) ^ (part as u64);
     let mut next = || {
         seed = seed
             .wrapping_mul(6364136223846793005)
@@ -128,97 +138,121 @@ fn property_500_random_edit_sequences_with_outline_targets_and_undo_bytes() {
         (seed >> 33) as usize
     };
 
-    for (fi, initial) in fixtures.iter().enumerate() {
-        for seq in 0..250 {
-            let mut history: Vec<String> = vec![(*initial).to_owned()];
-            let mut src = (*initial).to_owned();
-            let steps = 2 + (next() % 4);
-            let mut added_id: Option<String> = None;
+    let start_seq = part * RANDOM_SEQS_PER_PART;
+    for seq in start_seq..(start_seq + RANDOM_SEQS_PER_PART) {
+        let mut history: Vec<String> = vec![initial.to_owned()];
+        let mut src = initial.to_owned();
+        let steps = 2 + (next() % 4);
+        let mut added_id: Option<String> = None;
 
-            for step in 0..steps {
-                let parsed =
-                    call(json!({"id": step, "method": "parse", "params": {"source": src}}));
-                assert_eq!(parsed["ok"], true, "fixture {fi} seq {seq} step {step}");
-                let mut nodes = Vec::new();
-                collect_nodes(parsed["result"]["blocks"].as_array().unwrap(), &mut nodes);
-                let text_nodes: Vec<&Value> = nodes
-                    .iter()
-                    .filter(|n| {
-                        n["kind"] == "text"
-                            && n["editable"] == true
-                            && n["spans"].as_array().is_some_and(|s| !s.is_empty())
-                    })
-                    .collect();
-                assert!(!text_nodes.is_empty());
+        for step in 0..steps {
+            let parsed = call(json!({"id": step, "method": "parse", "params": {"source": src}}));
+            assert_eq!(parsed["ok"], true, "fixture {fi} seq {seq} step {step}");
+            let mut nodes = Vec::new();
+            collect_nodes(parsed["result"]["blocks"].as_array().unwrap(), &mut nodes);
+            let text_nodes: Vec<&Value> = nodes
+                .iter()
+                .filter(|n| {
+                    n["kind"] == "text"
+                        && n["editable"] == true
+                        && n["spans"].as_array().is_some_and(|s| !s.is_empty())
+                })
+                .collect();
+            assert!(!text_nodes.is_empty());
 
-                let op = match next() % 6 {
-                    0 => {
-                        let t = text_nodes[next() % text_nodes.len()];
-                        json!({"op": "set_span_text", "node": t["id"], "span": 0, "text": texts[next() % texts.len()]})
-                    }
-                    1 => {
-                        let t = text_nodes[next() % text_nodes.len()];
-                        json!({"op": "set_span_link", "node": t["id"], "span": 0, "link_ref": refs[next() % refs.len()]})
-                    }
-                    2 => {
-                        let t = text_nodes[next() % text_nodes.len()];
-                        json!({"op": "set_span_data_ref", "node": t["id"], "span": 0, "data_ref": refs[next() % refs.len()]})
-                    }
-                    3 => json!({"op": "move_forward", "node": "header.section"}),
-                    4 if fi == 0 && added_id.is_none() => {
-                        let nid = format!("tmp.n{seq}.{step}");
-                        added_id = Some(nid.clone());
-                        json!({
-                            "op": "add_node",
-                            "parent": "page.1",
-                            "kdl": format!("text id=\"{nid}\" x=(px)20 y=(px)560 w=(px)200 h=(px)24 {{ span \"Added\" }}")
-                        })
-                    }
-                    _ if added_id.is_some() => {
-                        let nid = added_id.take().unwrap();
-                        json!({"op": "remove_node", "node": nid})
-                    }
-                    _ => {
-                        let t = text_nodes[next() % text_nodes.len()];
-                        json!({"op": "set_span_text", "node": t["id"], "span": 0, "text": texts[next() % texts.len()]})
-                    }
-                };
-
-                let res = call(json!({
-                    "id": step,
-                    "method": "apply",
-                    "params": {
-                        "source": src,
-                        "permission": "full",
-                        "allow_reformat": true,
-                        "ops": [op]
-                    }
-                }));
-                if res["ok"] == true {
-                    src = res["result"]["source"].as_str().unwrap().to_owned();
-                    history.push(src.clone());
-                    let val = call(
-                        json!({"id": step + 50, "method": "validate", "params": {"source": src}}),
-                    );
-                    assert_eq!(val["ok"], true);
-                    let errs: Vec<&Value> = val["result"]["diagnostics"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter(|d| d["severity"] == "error")
-                        .collect();
-                    assert!(
-                        errs.is_empty(),
-                        "fixture {fi} seq {seq} step {step}: {errs:?}"
-                    );
+            let op = match next() % 6 {
+                0 => {
+                    let t = text_nodes[next() % text_nodes.len()];
+                    json!({"op": "set_span_text", "node": t["id"], "span": 0, "text": texts[next() % texts.len()]})
                 }
-            }
+                1 => {
+                    let t = text_nodes[next() % text_nodes.len()];
+                    json!({"op": "set_span_link", "node": t["id"], "span": 0, "link_ref": refs[next() % refs.len()]})
+                }
+                2 => {
+                    let t = text_nodes[next() % text_nodes.len()];
+                    json!({"op": "set_span_data_ref", "node": t["id"], "span": 0, "data_ref": refs[next() % refs.len()]})
+                }
+                3 => json!({"op": "move_forward", "node": "header.section"}),
+                4 if fi == 0 && added_id.is_none() => {
+                    let nid = format!("tmp.n{seq}.{step}");
+                    added_id = Some(nid.clone());
+                    json!({
+                        "op": "add_node",
+                        "parent": "page.1",
+                        "kdl": format!("text id=\"{nid}\" x=(px)20 y=(px)560 w=(px)200 h=(px)24 {{ span \"Added\" }}")
+                    })
+                }
+                _ if added_id.is_some() => {
+                    let nid = added_id.take().unwrap();
+                    json!({"op": "remove_node", "node": nid})
+                }
+                _ => {
+                    let t = text_nodes[next() % text_nodes.len()];
+                    json!({"op": "set_span_text", "node": t["id"], "span": 0, "text": texts[next() % texts.len()]})
+                }
+            };
 
-            // Undo back to the exact initial bytes.
-            while history.len() > 1 {
-                history.pop();
+            let res = call(json!({
+                "id": step,
+                "method": "apply",
+                "params": {
+                    "source": src,
+                    "permission": "full",
+                    "allow_reformat": true,
+                    "ops": [op]
+                }
+            }));
+            if res["ok"] == true {
+                src = res["result"]["source"].as_str().unwrap().to_owned();
+                history.push(src.clone());
+                let val =
+                    call(json!({"id": step + 50, "method": "validate", "params": {"source": src}}));
+                assert_eq!(val["ok"], true);
+                let errs: Vec<&Value> = val["result"]["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|d| d["severity"] == "error")
+                    .collect();
+                assert!(
+                    errs.is_empty(),
+                    "fixture {fi} seq {seq} step {step}: {errs:?}"
+                );
             }
-            assert_eq!(history[0].as_bytes(), initial.as_bytes());
+        }
+
+        // Undo back to the exact initial bytes.
+        while history.len() > 1 {
+            history.pop();
+        }
+        assert_eq!(history[0].as_bytes(), initial.as_bytes());
+    }
+}
+
+#[test]
+fn guard_random_edit_parts_total_500() {
+    let mut declared: Vec<(usize, usize)> = DECLARED_RANDOM_PARTS.to_vec();
+    declared.sort_unstable();
+    let mut expected = Vec::new();
+    for fi in 0..2 {
+        for part in 0..RANDOM_PARTS_PER_FIXTURE {
+            expected.push((fi, part));
         }
     }
+    assert_eq!(declared, expected);
+    assert_eq!(declared.len() * RANDOM_SEQS_PER_PART, 500);
+}
+
+random_edit_parts! {
+    property_newsletter_part_0 => (0, 0),
+    property_newsletter_part_1 => (0, 1),
+    property_newsletter_part_2 => (0, 2),
+    property_newsletter_part_3 => (0, 3),
+    property_newsletter_part_4 => (0, 4),
+    property_receipt_part_0 => (1, 0),
+    property_receipt_part_1 => (1, 1),
+    property_receipt_part_2 => (1, 2),
+    property_receipt_part_3 => (1, 3),
+    property_receipt_part_4 => (1, 4),
 }

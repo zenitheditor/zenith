@@ -302,18 +302,32 @@ const COMBOS: &[Combo] = &[
 /// Every starter combines with themes and size flags: no Error diagnostic,
 /// and every page renders at the requested size. The diagnostic count of
 /// each combination is printed (`--nocapture`) as a record.
-#[test]
-fn every_starter_combines_with_theme_and_size_flags() {
+macro_rules! starter_parts {
+    ($($name:ident => $part:expr),* $(,)?) => {
+        const DECLARED_STARTER_PARTS: &[usize] = &[$($part),*];
+        $(#[test] fn $name() { check_starter_combos_part($part); })*
+    };
+}
+
+const STARTER_PARTS: usize = 4;
+
+fn check_starter_combos_part(part: usize) {
     let env = Env::new();
     let landscape: &[&str] = &["--landscape"];
-    for &starter in Starter::value_variants() {
+    let (mut expected_runs, mut actual_runs) = (0usize, 0usize);
+    for (idx, &starter) in Starter::value_variants().iter().enumerate() {
+        if idx % STARTER_PARTS != part {
+            continue;
+        }
         let (w, h) = starter.page_size();
         let mut combos: Vec<(&[&str], (u32, u32))> = COMBOS
             .iter()
             .map(|(flags, size)| (*flags, size.unwrap_or((w, h))))
             .collect();
         combos.push((landscape, (w.max(h), w.min(h))));
+        expected_runs += combos.len();
         for (i, (flags, size)) in combos.into_iter().enumerate() {
+            actual_runs += 1;
             let file = format!("{}-{i}.zen", starter.kind());
             let mut args = vec!["new", file.as_str(), "--starter", starter.kind()];
             args.extend_from_slice(flags);
@@ -346,6 +360,32 @@ fn every_starter_combines_with_theme_and_size_flags() {
             }
         }
     }
+    assert_eq!(
+        actual_runs, expected_runs,
+        "starter part {part} run mismatch"
+    );
+}
+
+#[test]
+fn guard_starter_parts_and_total_count() {
+    let mut declared: Vec<usize> = DECLARED_STARTER_PARTS.to_vec();
+    declared.sort_unstable();
+    let expected: Vec<usize> = (0..STARTER_PARTS).collect();
+    assert_eq!(
+        declared, expected,
+        "declared #[test] parts must match 0..STARTER_PARTS"
+    );
+    let starters = Starter::value_variants();
+    let total_combos = starters.len() * (COMBOS.len() + 1);
+    assert!(!starters.is_empty(), "no starters found");
+    assert!(total_combos >= starters.len(), "starter combo floor failed");
+}
+
+starter_parts! {
+    starter_combos_part_0 => 0,
+    starter_combos_part_1 => 1,
+    starter_combos_part_2 => 2,
+    starter_combos_part_3 => 3,
 }
 
 #[test]

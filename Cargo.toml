@@ -6,6 +6,7 @@ members = [
     "zenith-raster",
     "zenith-perception",
     "zenith-geometry",
+    "zenith-intl",
     "zenith-motion",
     "zenith-fonts-fallback",
     "zenith-scene",
@@ -48,6 +49,7 @@ zenith-layout = { version = "=0.4.0", path = "zenith-layout" }
 zenith-raster = { version = "=0.4.0", path = "zenith-raster" }
 zenith-perception = { version = "=0.4.0", path = "zenith-perception" }
 zenith-geometry = { version = "=0.4.0", path = "zenith-geometry" }
+zenith-intl = { version = "=0.4.0", path = "zenith-intl" }
 zenith-motion = { version = "=0.4.0", path = "zenith-motion" }
 zenith-scene = { version = "=0.4.0", path = "zenith-scene" }
 zenith-render = { version = "=0.4.0", path = "zenith-render" }

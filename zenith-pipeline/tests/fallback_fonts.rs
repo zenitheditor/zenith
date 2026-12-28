@@ -20,7 +20,8 @@ const DOC: &str = r##"zenith version=1 {
       text id="t.ja" x=(px)10 y=(px)130 w=(px)380 h=(px)50 { span "こんにちは" }
       text id="t.ar" x=(px)10 y=(px)190 w=(px)380 h=(px)50 { span "عربى" }
       text id="t.he" x=(px)10 y=(px)250 w=(px)380 h=(px)50 { span "עברית" }
-      text id="t.emoji" x=(px)10 y=(px)310 w=(px)380 h=(px)50 { span "😀" }
+      text id="t.emoji" x=(px)10 y=(px)310 w=(px)380 h=(px)40 { span "😀" }
+      text id="t.ta" x=(px)10 y=(px)355 w=(px)380 h=(px)40 { span "தமிழ்" }
     }
   }
 }

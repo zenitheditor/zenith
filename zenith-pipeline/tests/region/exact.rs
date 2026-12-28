@@ -75,8 +75,16 @@ fn examples() -> MemFs {
     mem_copy_of(Path::new(EXAMPLES))
 }
 
-#[test]
-fn every_example_region_equals_the_full_render() {
+macro_rules! region_parts {
+    ($($name:ident => $part:expr),* $(,)?) => {
+        const DECLARED_REGION_PARTS: &[usize] = &[$($part),*];
+        $(#[test] fn $name() { check_example_region_part($part); })*
+    };
+}
+
+const REGION_PARTS: usize = 8;
+
+fn check_example_region_part(part: usize) {
     let fs = examples();
     let config = FsConfig::new(&fs, None);
     let host = Host::new(&fs, &config);
@@ -84,8 +92,11 @@ fn every_example_region_equals_the_full_render() {
     let opts = RenderOptions::new(&flags);
     let dir = Some(Path::new(EXAMPLES));
     let mut mismatches = Vec::new();
-    let (mut cases, mut pages_seen) = (0usize, 0usize);
-    for doc in example_documents() {
+    let (mut cases, mut pages_seen, mut expected_pages) = (0usize, 0usize, 0usize);
+    for (idx, doc) in example_documents().into_iter().enumerate() {
+        if idx % REGION_PARTS != part {
+            continue;
+        }
         let name = doc
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -93,6 +104,7 @@ fn every_example_region_equals_the_full_render() {
         let src = std::fs::read_to_string(&doc).expect("read example");
         let compiled = compile_pages(host, &src, dir, PageSelection::All, opts, false)
             .unwrap_or_else(|e| panic!("{name} does not compile: {:?}", e.diagnostics));
+        expected_pages += compiled.pages.len();
         for page in &compiled.pages {
             pages_seen += 1;
             for scale in SCALES {
@@ -151,9 +163,65 @@ fn every_example_region_equals_the_full_render() {
             }
         }
     }
-    assert!(pages_seen >= 35, "only {pages_seen} pages compiled");
-    assert!(cases > 1000, "only {cases} cases ran");
+    assert_eq!(
+        pages_seen, expected_pages,
+        "region part {part} page mismatch"
+    );
+    assert!(cases > 0, "region part {part} ran 0 cases");
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn guard_region_parts_and_total_floors() {
+    let mut declared: Vec<usize> = DECLARED_REGION_PARTS.to_vec();
+    declared.sort_unstable();
+    let expected: Vec<usize> = (0..REGION_PARTS).collect();
+    assert_eq!(
+        declared, expected,
+        "declared #[test] parts must match 0..REGION_PARTS"
+    );
+
+    let fs = examples();
+    let config = FsConfig::new(&fs, None);
+    let host = Host::new(&fs, &config);
+    let flags = PolicyFlags::default();
+    let opts = RenderOptions::new(&flags);
+    let dir = Some(Path::new(EXAMPLES));
+    let (mut total_pages, mut planned_cases) = (0usize, 0usize);
+    for doc in example_documents() {
+        let src = std::fs::read_to_string(&doc).expect("read example");
+        let compiled = compile_pages(host, &src, dir, PageSelection::All, opts, false)
+            .unwrap_or_else(|e| panic!("{} does not compile: {:?}", doc.display(), e.diagnostics));
+        for page in &compiled.pages {
+            total_pages += 1;
+            for scale in SCALES {
+                let w = (page.scene.width * scale).round() as u32;
+                let h = (page.scene.height * scale).round() as u32;
+                if w > 0 && h > 0 {
+                    planned_cases += windows(w, h).len();
+                }
+            }
+        }
+    }
+    assert!(
+        total_pages >= 35,
+        "only {total_pages} pages compiled across all examples"
+    );
+    assert!(
+        planned_cases > 1000,
+        "only {planned_cases} planned cases across all examples"
+    );
+}
+
+region_parts! {
+    every_example_region_part_0 => 0,
+    every_example_region_part_1 => 1,
+    every_example_region_part_2 => 2,
+    every_example_region_part_3 => 3,
+    every_example_region_part_4 => 4,
+    every_example_region_part_5 => 5,
+    every_example_region_part_6 => 6,
+    every_example_region_part_7 => 7,
 }
 
 /// The region pixels of `gradient.zen` page 1 at a fractional scale, through
