@@ -13,7 +13,7 @@ use super::shared::{
     check_font_features, check_optional_dim, check_spans, check_style_ref, is_valid_blend_mode,
 };
 use super::suggest::{blend_mode_names, check_unknown_props, push_invalid_value};
-use crate::schema::enums::{IMAGE_FITS, TEXT_FORMATS, TEXT_OVERFLOWS, V_ALIGNS};
+use crate::schema::enums::{IMAGE_FITS, TEXT_ALIGNS, TEXT_FORMATS, TEXT_OVERFLOWS, V_ALIGNS};
 use crate::suggest::{invalid_value_message, replace_value_fix};
 use crate::validate::check::nodes::WalkCtx;
 use crate::validate::check::register_id;
@@ -36,6 +36,19 @@ pub(in crate::validate::check) fn check_text(
         ..
     } = ctx;
     register_id(&t.id, seen_ids, diagnostics);
+    if let Some(align) = t.align.as_deref()
+        && !TEXT_ALIGNS.contains(&align)
+    {
+        push_invalid_value(
+            &format!("text '{}'", t.id),
+            Some(t.id.clone()),
+            "align",
+            align,
+            TEXT_ALIGNS,
+            t.source_span,
+            diagnostics,
+        );
+    }
     if let Some(bm) = t.blend_mode.as_deref()
         && !is_valid_blend_mode(bm)
     {

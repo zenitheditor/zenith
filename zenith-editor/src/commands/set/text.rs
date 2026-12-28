@@ -34,6 +34,7 @@ fn is_plain(span: &TextSpan) -> bool {
         code,
         link,
         link_ref,
+        integer_end: _,
     } = span;
     fill.is_none()
         && font_weight.is_none()

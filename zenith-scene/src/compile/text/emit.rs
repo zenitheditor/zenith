@@ -144,6 +144,8 @@ pub(in crate::compile) fn emit_lines_profiled<F>(
         let (base_x, extra) = if is_rtl {
             match align {
                 "center" => (text_x + (box_w - line.content_w) / 2.0, 0.0),
+                "left" => (text_x, 0.0),
+                "right" => (text_x + (box_w - line.content_w), 0.0),
                 // RTL `end` → left-anchor (left edge at box left).
                 "end" => (text_x, 0.0),
                 "justify" => {
@@ -163,6 +165,8 @@ pub(in crate::compile) fn emit_lines_profiled<F>(
         } else {
             match align {
                 "center" => (text_x + (box_w - line.content_w) / 2.0, 0.0),
+                "left" => (text_x, 0.0),
+                "right" => (text_x + (box_w - line.content_w), 0.0),
                 "end" => (text_x + (box_w - line.content_w), 0.0),
                 "justify" => {
                     // Justify stretches inter-word gaps so a non-final, multi-word

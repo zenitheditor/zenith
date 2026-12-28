@@ -99,6 +99,7 @@ impl MarkSet {
             code: if self.code { Some(true) } else { None },
             link,
             link_ref: None,
+            integer_end: None,
         }
     }
 }
