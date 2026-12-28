@@ -44,6 +44,7 @@ pub(super) fn op_tag(op: &Op) -> &'static str {
         Op::SetStrokeWidth { .. } => "set_stroke_width",
         Op::SetNodeToken { .. } => "set_node_token",
         Op::SetSpanDataRef { .. } => "set_span_data_ref",
+        Op::SetSpanFormat { .. } => "set_span_format",
         Op::SetSpanLink { .. } => "set_span_link",
         Op::SetSpanText { .. } => "set_span_text",
         Op::SetVisible { .. } => "set_visible",

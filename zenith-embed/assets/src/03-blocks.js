@@ -151,6 +151,39 @@
         zeBindDraftInput(editor, dataInp, dataKey, sp.data_ref || "", (v) => editor.state.setSpanDataRef(blk.id, sp.index, v));
         wrap.appendChild(dataInp);
 
+        if (sp.data_ref) {
+          const fmtWrap = zeEl("span", { class: "ze-format-picker" });
+          const fmtLabel = zeEl("label", {}, t.formatShowAs);
+          const fmtSel = zeEl("select", {
+            class: "ze-select ze-select-sm",
+            "aria-label": `${labelBase}: ${t.formatShowAs}`,
+            "data-focus-key": `fmt:${blk.id}:${sp.index}`,
+          });
+          for (const [val, lbl] of [
+            ["", t.formatPlain],
+            ["currency", t.formatMoney],
+            ["number", t.formatNumber],
+            ["percent", t.formatPercent],
+            ["date", t.formatDate],
+            ["time", t.formatTime],
+          ]) {
+            const opt = zeEl("option", { value: val }, lbl);
+            if ((sp.format || "") === val) opt.setAttribute("selected", "");
+            fmtSel.appendChild(opt);
+          }
+          fmtSel.addEventListener("change", () => {
+            const nextFmt = fmtSel.value || null;
+            editor.state.setSpanFormat(blk.id, sp.index, nextFmt, sp.locale || null, null).then((r) => {
+              if (r && !r.ok) fmtSel.value = sp.format || "";
+              editor._render();
+              editor._schedulePreview();
+            });
+          });
+          fmtLabel.appendChild(fmtSel);
+          fmtWrap.appendChild(fmtLabel);
+          wrap.appendChild(fmtWrap);
+        }
+
         if (fields.length > 0) {
           const picker = zeEl("select", { class: "ze-select ze-select-sm", "aria-label": `${labelBase} — ${t.variablePicker}` });
           picker.appendChild(zeEl("option", { value: "" }, t.variablePicker));

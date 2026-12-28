@@ -13,10 +13,22 @@ pub use data_generated::{CLDR_SOURCE, CLDR_VERSION, GENERATED_DATE};
 pub use plural::{Operand, PluralCase, PluralCategory, PluralRelation};
 
 /// CLDR-generated locale formatting record.
+/// Author-selectable numbering system (`numbers="latn"|"native"`).
+/// `Auto` follows CLDR `defaultNumberingSystem` for the locale (e.g. `arab`
+/// for `ar-EG`/`ar-SA`, `latn` for `ar-AE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NumberingSystem {
+    #[default]
+    Auto,
+    Latn,
+    Native,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocaleData {
     pub tag: &'static str,
     pub rtl: bool,
+    pub default_native_digits: bool,
     pub decimal_sep: &'static str,
     pub group_sep: &'static str,
     pub minus_sign: &'static str,

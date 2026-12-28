@@ -19,7 +19,8 @@ use super::motion::{
     apply_set_page_notes, apply_set_page_transition,
 };
 use super::node_props::{
-    apply_set_node_token, apply_set_span_data_ref, apply_set_span_link, apply_set_span_text,
+    SpanFormatArgs, apply_set_node_token, apply_set_span_data_ref, apply_set_span_format,
+    apply_set_span_link, apply_set_span_text,
 };
 use super::path::{
     MakePathSymmetricArgs, MovePathAnchorArgs, MovePathHandleArgs, PathBooleanArgs,
@@ -142,6 +143,26 @@ pub(super) fn apply_op(
                 node_id,
                 *span,
                 data_ref.as_ref().map(Option::as_deref),
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::SetSpanFormat {
+            node: node_id,
+            span,
+            format,
+            locale,
+            precision,
+        } => {
+            apply_set_span_format(
+                node_id,
+                *span,
+                SpanFormatArgs {
+                    format: format.as_ref().map(Option::as_deref),
+                    locale: locale.as_ref().map(Option::as_deref),
+                    precision: precision.as_ref().copied(),
+                },
                 doc,
                 diagnostics,
                 affected,

@@ -256,6 +256,53 @@ pub fn format_money_with_digits_parts(
     })
 }
 
+/// Convert ASCII digits and decimal/group punctuation to Eastern Arabic-Indic
+/// (`٠..=٩`, `٫` U+066B, `٬` U+066C).
+pub fn to_arabic_indic(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for ch in s.chars() {
+        match ch {
+            '0'..='9' => {
+                if let Some(d) = char::from_u32(0x0660 + (ch as u32 - '0' as u32)) {
+                    out.push(d);
+                }
+            }
+            '.' => out.push('\u{066b}'),
+            ',' => out.push('\u{066c}'),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Format minor units honoring [`crate::NumberingSystem`] (`Auto` follows CLDR
+/// `defaultNumberingSystem`, `Latn` forces Western digits, `Native` forces
+/// Eastern Arabic-Indic digits for RTL locales).
+pub fn format_money_with_numbers(
+    negative: bool,
+    abs_minor_digits: &str,
+    currency: &str,
+    locale: &LocaleData,
+    display: CurrencyDisplay,
+    sign: SignStyle,
+    numbers: crate::NumberingSystem,
+) -> Result<FormattedAmount, MoneyError> {
+    let mut res = format_money_parts(negative, abs_minor_digits, currency, locale, display, sign)?;
+    let use_native = match numbers {
+        crate::NumberingSystem::Auto => locale.default_native_digits,
+        crate::NumberingSystem::Latn => false,
+        crate::NumberingSystem::Native => locale.rtl,
+    };
+    if use_native {
+        let prefix = to_arabic_indic(&res.text[..res.integer_end]);
+        let suffix = to_arabic_indic(&res.text[res.integer_end..]);
+        let new_int_end = prefix.len();
+        res.text = format!("{prefix}{suffix}");
+        res.integer_end = new_int_end;
+    }
+    Ok(res)
+}
+
 /// Apply CLDR `currencySpacing` (`[[:^S:]&[:^Z:]]` adjacent to `[:digit:]`
 /// inserts U+00A0). Handles `{s}{n}` and `{n}{s}` adjacency cleanly.
 fn needs_currency_spacing(ch: char) -> bool {

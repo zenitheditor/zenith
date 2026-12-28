@@ -128,9 +128,14 @@ fn currency_never_changes_with_language_matrix_5x13() {
                 );
             }
             if ccy == "KWD" {
+                let want = if loc == "ar-EG" {
+                    "١٢٣٫٤٥٦"
+                } else {
+                    "123.456"
+                };
                 assert!(
-                    line.contains("123.456"),
-                    "KWD in {loc} lost exact 3 minor digits: {line:?}"
+                    line.contains(want),
+                    "KWD in {loc} lost exact 3 minor digits (want {want:?}): {line:?}"
                 );
             }
             let pdf = render_pdf(host, &src, None, 1, opts)
@@ -567,7 +572,7 @@ fn align_decimal_lines_up_myr_kwd_jpy_in_ltr_and_rtl() {
         for cmd in &compiled.pages[0].scene.commands {
             if let SceneCommand::DrawGlyphRun { x, glyphs, .. } = cmd {
                 for g in glyphs {
-                    if g.text == "." {
+                    if g.text == "." || g.text == "\u{066b}" {
                         dot_xs.push(*x + f64::from(g.dx));
                     }
                 }
@@ -676,7 +681,238 @@ fn align_right_emits_diagnostic_through_public_library_call() {
         val.diagnostics
             .iter()
             .any(|d| d.message.contains("align") || d.code.contains("invalid")),
-        "expected diagnostic for align=\"right\", got {:?}",
+        "expected diagnostic for align=\"bogus\", got {:?}",
         val.diagnostics
     );
+}
+
+#[test]
+fn numbers_auto_latn_native_and_never_touches_iban_phone_id() {
+    let cases = [
+        ("ar-SA", "", "٤٬٥٠٠٫٠٠", "ar-SA-auto"),
+        ("ar-SA", r#"numbers="latn""#, "4,500.00", "ar-SA-latn"),
+        ("ar-AE", "", "4,500.00", "ar-AE-auto"),
+        ("ar-AE", r#"numbers="native""#, "٤٬٥٠٠٫٠٠", "ar-AE-native"),
+    ];
+    let data = parse_data_context_json(
+        r#"{"iban":"MY12-3456-7890","phone":"+60 12-345 6789","ref_id":"INV-2026-09","pay":{"net":{"amount_minor":"450000","currency":"MYR"}}}"#,
+    )
+    .unwrap();
+    let out_dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/z3-payslips");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    for (loc, num_attr, expected_digits, stem) in cases {
+        let src = format!(
+            r##"zenith version=1 page-progression="rtl" {num_attr} {{
+  project id="intl.nums" name="Numbers"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)15
+  }}
+  styles {{}}
+  document id="doc.nums" title="Numbers" {{
+    page id="p1" w=(px)500 h=(px)220 background=(token)"color.bg" {{
+      frame id="shell" layout="column" x=(px)20 y=(px)20 w=(px)460 h=(px)180 gap=(px)10 {{
+        text id="net" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "0" data-ref="pay.net" format="currency" locale="{loc}"
+        }}
+        text id="iban" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "IBAN" data-ref="iban"
+        }}
+        text id="phone" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "PHONE" data-ref="phone"
+        }}
+        text id="ref" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "REF" data-ref="ref_id"
+        }}
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+        let email = render_email(host, &src, None, None, opts)
+            .unwrap_or_else(|e| panic!("{stem} email failed: {:?}", e.diagnostics));
+        let txt = String::from_utf8_lossy(&email.text);
+        assert!(
+            txt.contains(expected_digits),
+            "{stem}: expected {expected_digits:?} in {txt:?}"
+        );
+        assert!(
+            txt.contains("MY12-3456-7890"),
+            "{stem}: IBAN mutated in {txt:?}"
+        );
+        assert!(
+            txt.contains("+60 12-345 6789"),
+            "{stem}: phone mutated in {txt:?}"
+        );
+        assert!(
+            txt.contains("INV-2026-09"),
+            "{stem}: ref_id mutated in {txt:?}"
+        );
+
+        let pdf = render_pdf(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("{stem} pdf failed: {:?}", e.diagnostics));
+        assert!(pdf.pdf.starts_with(b"%PDF-"));
+
+        let png = render_png(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("{stem} png failed: {:?}", e.diagnostics));
+        std::fs::write(out_dir.join(format!("payslip-{stem}.png")), &png.png).unwrap();
+    }
+
+    // Invalid numbers="..." MUST fail validation with document.invalid_numbers.
+    let bad = r##"zenith version=1 numbers="roman" {
+  project id="p" name="Bad"
+  document id="d" title="Bad" { page id="p1" w=(px)200 h=(px)200 {} }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let val = zenith_pipeline::validate_source(host, bad, None, &PolicyFlags::default());
+    assert!(
+        val.diagnostics
+            .iter()
+            .any(|d| d.code == "document.invalid_numbers"),
+        "expected document.invalid_numbers, got {:?}",
+        val.diagnostics
+    );
+}
+
+#[test]
+fn real_ar_sa_and_ar_ae_payslips_with_sar_aed_kwd_and_native_pdf_digits() {
+    let cases = [
+        ("ar-SA", "SAR", "ar-SA-payslip", "\u{066b}", "١٬٢٣٤٫٥٠"),
+        ("ar-AE", "AED", "ar-AE-payslip", ".", "1,234.50"),
+    ];
+    let out_dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/z3-payslips");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    for (loc, ccy, stem, dec_sep, _expected_sample) in cases {
+        let data = parse_data_context_json(&format!(
+            r#"{{
+                "employee":{{"name":"خالد السعيد"}},
+                "iban":"SA03-8000-0000-6080-1016-7519",
+                "rate":"0.06",
+                "items":[
+                    {{"label":"الراتب الأساسي","amount":{{"amount_minor":"450000","currency":"{ccy}"}}}},
+                    {{"label":"بدل السكن","amount":{{"amount_minor":"123450","currency":"{ccy}"}}}},
+                    {{"label":"بدل النقل","amount":{{"amount_minor":"30000","currency":"{ccy}"}}}},
+                    {{"label":"حوالة خارجية","amount":{{"amount_minor":"123456","currency":"KWD"}}}},
+                    {{"label":"خصم التأمين","amount":{{"amount_minor":"-55000","currency":"{ccy}"}}}},
+                    {{"label":"خصم أخرى","amount":{{"amount_minor":"-2000","currency":"{ccy}"}}}}
+                ],
+                "net":{{"amount_minor":"546450","currency":"{ccy}"}}
+            }}"#
+        ))
+        .unwrap();
+        let src = format!(
+            r##"zenith version=1 page-progression="rtl" {{
+  project id="intl.gulf" name="Payslip"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="color.muted" type="color" value="#52525b"
+    token id="type.h1" type="dimension" value=(px)20
+    token id="type.body" type="dimension" value=(px)13
+    token id="weight.bold" type="fontWeight" value=700
+  }}
+  styles {{}}
+  document id="doc.gulf" title="Payslip" {{
+    page id="p1" w=(px)600 h=(px)440 background=(token)"color.bg" {{
+      frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)392 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)10 {{
+        text id="title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
+          span "قسيمة راتب"
+        }}
+        text id="employee" font-size=(token)"type.body" fill=(token)"color.muted" {{
+          span "Employee" data-ref="employee.name"
+        }}
+        text id="iban" font-size=(token)"type.body" fill=(token)"color.muted" {{
+          span "IBAN" data-ref="iban"
+        }}
+        table id="rows" w=(px)512 h=(px)210 {{
+          column width=(px)312
+          column width=(px)200
+          row repeat="items" {{
+            cell {{
+              text id="lbl" font-size=(token)"type.body" fill=(token)"color.ink" {{
+                span "L" data-ref="label"
+              }}
+            }}
+            cell h-align="decimal" {{
+              text id="amt" align="decimal" font-size=(token)"type.body" fill=(token)"color.ink" {{
+                span "0" data-ref="amount" format="currency" locale="{loc}"
+              }}
+            }}
+          }}
+        }}
+        text id="net" font-size=(token)"type.body" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
+          span "صافي الراتب: "
+          span "0" data-ref="net" format="currency" locale="{loc}"
+        }}
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+
+        let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
+            .unwrap_or_else(|e| panic!("{stem} compile failed: {:?}", e.diagnostics));
+        let mut sep_xs: Vec<f64> = Vec::new();
+        for cmd in &compiled.pages[0].scene.commands {
+            if let SceneCommand::DrawGlyphRun { x, y, glyphs, .. } = cmd {
+                for g in glyphs {
+                    assert_ne!(g.glyph_id, 0, "missing glyph (.notdef) in {stem}");
+                    if *y > 120.0 && *y < 320.0 && g.text == dec_sep {
+                        sep_xs.push(*x + f64::from(g.dx));
+                    }
+                }
+            }
+        }
+        assert!(
+            sep_xs.len() >= 6,
+            "{stem}: expected >= 6 decimal separators ({dec_sep:?}), got {sep_xs:?}"
+        );
+        let min_x = sep_xs.iter().copied().reduce(f64::min).unwrap();
+        let max_x = sep_xs.iter().copied().reduce(f64::max).unwrap();
+        assert!(
+            (max_x - min_x).abs() <= 0.5,
+            "{stem}: decimal separators misaligned (min={min_x:.2}, max={max_x:.2}, xs={sep_xs:?})"
+        );
+
+        let email = render_email(host, &src, None, None, opts)
+            .unwrap_or_else(|e| panic!("{stem} email failed: {:?}", e.diagnostics));
+        let txt = String::from_utf8_lossy(&email.text);
+        assert!(
+            txt.contains("SA03-8000-0000-6080-1016-7519"),
+            "{stem}: IBAN mutated in {txt:?}"
+        );
+
+        let pdf = render_pdf(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("{stem} pdf failed: {:?}", e.diagnostics));
+        assert!(pdf.pdf.starts_with(b"%PDF-"));
+        if loc == "ar-SA" {
+            let pdf_lossy = String::from_utf8_lossy(&pdf.pdf);
+            assert!(
+                pdf_lossy.contains("0664") || pdf_lossy.contains("0660"),
+                "ar-SA PDF ToUnicode should carry native Arabic-Indic digit mappings"
+            );
+        }
+
+        let png = render_png(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("{stem} png failed: {:?}", e.diagnostics));
+        std::fs::write(out_dir.join(format!("payslip-{stem}.png")), &png.png).unwrap();
+    }
 }
