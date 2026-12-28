@@ -25,6 +25,9 @@ pub fn op_summary(name: &str) -> Option<&'static str> {
         "set_span_data_ref" => Some(
             "Set or clear `data-ref` on one span (0-based) of a text or shape node; null clears.",
         ),
+        "set_span_format" => Some(
+            "Set or clear display formatting (`format`, `locale`, `precision`) on one span (0-based) of a text or shape node.",
+        ),
         "set_span_link" => Some(
             "Set or clear `link` and/or `link-ref` on one span (0-based) of a text or shape node; \
              null clears.",

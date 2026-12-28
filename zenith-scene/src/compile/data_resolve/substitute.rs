@@ -34,11 +34,7 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
     include_pages: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let numbers = match doc.numbers.as_deref() {
-        Some("latn") => zenith_intl::NumberingSystem::Latn,
-        Some("native") => zenith_intl::NumberingSystem::Native,
-        _ => zenith_intl::NumberingSystem::Auto,
-    };
+    let numbers = super::super::util::resolve_doc_numbers(doc);
     let sc = SubCtx {
         ctx,
         mode,

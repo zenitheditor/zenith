@@ -507,6 +507,7 @@ fn op_name(op: &zenith_tx::Op) -> &'static str {
         zenith_tx::Op::ClearNodeMotion { .. } => "clear_node_motion",
         zenith_tx::Op::SetSpanLink { .. } => "set_span_link",
         zenith_tx::Op::SetSpanDataRef { .. } => "set_span_data_ref",
+        zenith_tx::Op::SetSpanFormat { .. } => "set_span_format",
     }
 }
 
