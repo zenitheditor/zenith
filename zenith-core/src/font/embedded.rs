@@ -10,8 +10,10 @@
 //! feature, which is on by default.
 
 /// Noto Sans Regular — `"Noto Sans"`, weight 400, normal.
+#[cfg(feature = "bundled-fonts")]
 pub const NOTO_SANS_REGULAR: &[u8] = include_bytes!("../../assets/fonts/NotoSans-Regular.ttf");
 /// Noto Sans Bold — `"Noto Sans"`, weight 700, normal.
+#[cfg(feature = "bundled-fonts")]
 pub const NOTO_SANS_BOLD: &[u8] = include_bytes!("../../assets/fonts/NotoSans-Bold.ttf");
 /// Noto Sans Italic — `"Noto Sans"`, weight 400, italic.
 #[cfg(feature = "bundled-fonts-extended")]

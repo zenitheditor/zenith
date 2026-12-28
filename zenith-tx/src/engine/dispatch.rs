@@ -18,7 +18,9 @@ use super::motion::{
     NodeMotionInput, PageTransitionInput, apply_clear_node_motion, apply_set_node_motion,
     apply_set_page_notes, apply_set_page_transition,
 };
-use super::node_props::{apply_set_node_token, apply_set_span_text};
+use super::node_props::{
+    apply_set_node_token, apply_set_span_data_ref, apply_set_span_link, apply_set_span_text,
+};
 use super::path::{
     MakePathSymmetricArgs, MovePathAnchorArgs, MovePathHandleArgs, PathBooleanArgs,
     apply_insert_path_anchor, apply_insert_path_anchor_at_point, apply_make_path_symmetric,
@@ -114,6 +116,36 @@ pub(super) fn apply_op(
             text,
         } => {
             apply_set_span_text(node_id, *span, text, doc, diagnostics, affected);
+        }
+        Op::SetSpanLink {
+            node: node_id,
+            span,
+            link,
+            link_ref,
+        } => {
+            apply_set_span_link(
+                node_id,
+                *span,
+                link.as_ref().map(Option::as_deref),
+                link_ref.as_ref().map(Option::as_deref),
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::SetSpanDataRef {
+            node: node_id,
+            span,
+            data_ref,
+        } => {
+            apply_set_span_data_ref(
+                node_id,
+                *span,
+                data_ref.as_ref().map(Option::as_deref),
+                doc,
+                diagnostics,
+                affected,
+            );
         }
         Op::SetVisible {
             node: node_id,

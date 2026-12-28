@@ -18,21 +18,36 @@ description = "Zenith core: KDL parser adapter, semantic AST, canonical formatte
 # 5.2 MB). It is on by default so the native build renders as before. A
 # size-sensitive build (the browser module) depends on `zenith-core` with
 # `default-features = false` and fetches the dropped faces on demand.
-default = ["bundled-fonts-extended"]
-bundled-fonts-extended = []
+default = [
+    "bundled-fonts",
+    "bundled-fonts-extended",
+    "local-fonts",
+    "syntax-highlight",
+    "link-policy",
+]
+# Noto Sans Regular and Bold (~1.25 MB). Enabled by default and via workspace
+# deps for every renderer. A parse/validate/edit-only WASM build disables this.
+bundled-fonts = []
+bundled-fonts-extended = ["bundled-fonts"]
+# Local/system font scanning and OS/2 fsType reading via `ttf-parser`.
+local-fonts = ["dep:ttf-parser"]
+# Code-block syntax highlighting via `oxidoc-highlight`.
+syntax-highlight = ["dep:oxidoc-highlight"]
+# Full WHATWG URL policy checking via `url` (+ ICU/IDNA tables).
+link-policy = ["dep:url"]
 
 [dependencies]
 kdl = "6.7.1"
-oxidoc-highlight = "0.1.1"
+oxidoc-highlight = { version = "0.1.1", optional = true }
 serde = { version = "1", features = ["derive"] }
 # Pure-Rust, C-free URL parser. Already present in Cargo.lock transitively;
 # declaring it here introduces NO new crate to the graph.
-url = "2.5"
+url = { version = "2.5", optional = true }
 # Pure-Rust, C-free font parser. Already present in Cargo.lock transitively via
 # rustybuzz (zenith-layout); declaring it here as a direct dependency introduces
 # NO new crate to the graph. Used to read family/weight/style from local/system
 # font files during the local-font scan.
-ttf-parser = "0.25"
+ttf-parser = { version = "0.25", optional = true }
 # Pure geometry (C-free). Used by contrast path-fill containment — exact
 # compound fill locate + extrema-aware bounds (doc 24 Unit 2).
 zenith-geometry = { workspace = true }

@@ -3642,6 +3642,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenith-core-engine"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zenith-core",
+ "zenith-tx",
+]
+
+[[package]]
+name = "zenith-core-wasm"
+version = "0.4.0"
+dependencies = [
+ "serde_json",
+ "zenith-core-engine",
+]
+
+[[package]]
 name = "zenith-editor"
 version = "0.4.0"
 dependencies = [
@@ -3684,6 +3702,9 @@ dependencies = [
 [[package]]
 name = "zenith-embed"
 version = "0.4.0"
+dependencies = [
+ "zenith-core-engine",
+]
 
 [[package]]
 name = "zenith-fonts-fallback"

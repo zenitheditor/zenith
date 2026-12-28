@@ -66,6 +66,8 @@ pub fn op_names() -> &'static [&'static str] {
         "set_path_anchor_kind",
         "set_path_anchors",
         "set_points",
+        "set_span_data_ref",
+        "set_span_link",
         "set_span_text",
         "set_stroke",
         "set_stroke_width",

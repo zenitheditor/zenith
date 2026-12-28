@@ -1,0 +1,18 @@
+[package]
+name = "zenith-core-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared core-only .zen engine protocol (parse, validate, apply Op, lossless patch_source, canonical verification, and server permission checks)."
+
+[dependencies]
+zenith-core = { version = "=0.4.0", path = "../zenith-core", default-features = false }
+zenith-tx = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

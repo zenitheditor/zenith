@@ -20,6 +20,12 @@ pub fn op_example(name: &str) -> Option<&'static str> {
         "set_node_token" => Some(
             r#"{"op":"set_node_token","node":"title","property":"font-size","token":"size.title"}"#,
         ),
+        "set_span_data_ref" => {
+            Some(r#"{"op":"set_span_data_ref","node":"title","span":0,"data_ref":"user.name"}"#)
+        }
+        "set_span_link" => Some(
+            r#"{"op":"set_span_link","node":"cta","span":0,"link_ref":"cta_url","link":"https://example.com"}"#,
+        ),
         "set_span_text" => Some(r#"{"op":"set_span_text","node":"title","span":0,"text":"Hello"}"#),
         "set_visible" => Some(r#"{"op":"set_visible","node":"caption","visible":false}"#),
         "set_locked" => Some(r#"{"op":"set_locked","node":"bg","locked":true}"#),

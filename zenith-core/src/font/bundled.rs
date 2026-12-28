@@ -65,15 +65,21 @@ static FACES: [BundledFace; 10] = [
         "Noto Sans",
         400,
         FontStyle::Normal,
-        Some(embedded::NOTO_SANS_REGULAR),
+        {
+            #[cfg(feature = "bundled-fonts")]
+            let bytes = Some(embedded::NOTO_SANS_REGULAR);
+            #[cfg(not(feature = "bundled-fonts"))]
+            let bytes = None;
+            bytes
+        },
     ),
-    face(
-        "NotoSans-Bold.ttf",
-        "Noto Sans",
-        700,
-        FontStyle::Normal,
-        Some(embedded::NOTO_SANS_BOLD),
-    ),
+    face("NotoSans-Bold.ttf", "Noto Sans", 700, FontStyle::Normal, {
+        #[cfg(feature = "bundled-fonts")]
+        let bytes = Some(embedded::NOTO_SANS_BOLD);
+        #[cfg(not(feature = "bundled-fonts"))]
+        let bytes = None;
+        bytes
+    }),
     face(
         "NotoSans-Italic.ttf",
         "Noto Sans",

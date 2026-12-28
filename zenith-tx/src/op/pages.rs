@@ -24,6 +24,8 @@ impl Op {
             | Op::SetStrokeWidth { .. }
             | Op::SetNodeToken { .. }
             | Op::SetSpanText { .. }
+            | Op::SetSpanLink { .. }
+            | Op::SetSpanDataRef { .. }
             | Op::SetVisible { .. }
             | Op::SetLocked { .. }
             | Op::SetGeometry { .. }

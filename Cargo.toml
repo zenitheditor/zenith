@@ -19,6 +19,8 @@ members = [
     "zenith-editor",
     "zenith-editor/benches",
     "zenith-editor-wasm",
+    "zenith-core-engine",
+    "zenith-core-wasm",
     "zenith-axp",
     "zenith-embed",
 ]
@@ -41,7 +43,7 @@ publish = true
 # Default features off: the bundled-font set is chosen per binary. A crate that
 # needs the full set (the CLI) adds `features = ["bundled-fonts-extended"]`.
 # Test builds of library crates add it as a dev-dependency.
-zenith-core = { version = "=0.4.0", path = "zenith-core", default-features = false }
+zenith-core = { version = "=0.4.0", path = "zenith-core", default-features = false, features = ["bundled-fonts", "local-fonts", "syntax-highlight", "link-policy"] }
 zenith-layout = { version = "=0.4.0", path = "zenith-layout" }
 zenith-raster = { version = "=0.4.0", path = "zenith-raster" }
 zenith-perception = { version = "=0.4.0", path = "zenith-perception" }

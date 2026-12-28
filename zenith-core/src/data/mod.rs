@@ -10,11 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod fields;
 pub mod format;
 pub mod lang;
+#[cfg(feature = "link-policy")]
 pub mod link_policy;
 
 pub use fields::{TemplateField, TemplateFieldKind};
 pub use format::{DataFormat, format_data_value, try_format_data_value};
 pub use lang::{TextDirection, resolve_direction, validate_bcp47};
+#[cfg(feature = "link-policy")]
 pub use link_policy::{LinkPolicy, LinkValidationError};
 
 /// Controls how missing, null, or invalid data bindings are handled.

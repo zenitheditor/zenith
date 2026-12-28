@@ -272,6 +272,115 @@ pub(super) fn apply_set_span_text(
     }
 }
 
+fn spans_mut_for<'a>(
+    node_id: &str,
+    op_name: &str,
+    doc: &'a mut Document,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<(&'a str, &'a mut Vec<TextSpan>)> {
+    let Some(node) = find_node_any_mut(doc, node_id) else {
+        diagnostics.push(unknown_node(node_id));
+        return None;
+    };
+    let kind = node.kind_str();
+    match node {
+        Node::Text(n) => Some((kind, &mut n.spans)),
+        Node::Shape(n) => Some((kind, &mut n.spans)),
+        Node::Rect(_)
+        | Node::Ellipse(_)
+        | Node::Line(_)
+        | Node::Code(_)
+        | Node::Frame(_)
+        | Node::Group(_)
+        | Node::Image(_)
+        | Node::Polygon(_)
+        | Node::Polyline(_)
+        | Node::Path(_)
+        | Node::Instance(_)
+        | Node::Field(_)
+        | Node::Toc(_)
+        | Node::Footnote(_)
+        | Node::Table(_)
+        | Node::Connector(_)
+        | Node::Pattern(_)
+        | Node::Chart(_)
+        | Node::Light(_)
+        | Node::Mesh(_)
+        | Node::Unknown(_) => {
+            diagnostics.push(Diagnostic::error(
+                "tx.unsupported_property",
+                format!("{op_name} is not supported on a {kind} node"),
+                None,
+                Some(node_id.to_owned()),
+            ));
+            None
+        }
+    }
+}
+
+/// Set or clear `link` and/or `link-ref` on span `index` of `node_id` (a `text`
+/// or `shape`).
+pub(super) fn apply_set_span_link(
+    node_id: &str,
+    index: usize,
+    link: Option<Option<&str>>,
+    link_ref: Option<Option<&str>>,
+    doc: &mut Document,
+    diagnostics: &mut Vec<Diagnostic>,
+    affected: &mut Vec<String>,
+) {
+    let Some((kind, spans)) = spans_mut_for(node_id, "set_span_link", doc, diagnostics) else {
+        return;
+    };
+    let count = spans.len();
+    match spans.get_mut(index) {
+        Some(span) => {
+            if let Some(new_link) = link {
+                span.link = new_link.map(str::to_owned);
+            }
+            if let Some(new_ref) = link_ref {
+                span.link_ref = new_ref.map(str::to_owned);
+            }
+            record_affected(node_id, affected);
+        }
+        None => diagnostics.push(Diagnostic::error(
+            "tx.invalid_value",
+            format!("{kind} {node_id:?} has {count} span(s); span {index} does not exist"),
+            None,
+            Some(node_id.to_owned()),
+        )),
+    }
+}
+
+/// Set or clear `data-ref` on span `index` of `node_id` (a `text` or `shape`).
+pub(super) fn apply_set_span_data_ref(
+    node_id: &str,
+    index: usize,
+    data_ref: Option<Option<&str>>,
+    doc: &mut Document,
+    diagnostics: &mut Vec<Diagnostic>,
+    affected: &mut Vec<String>,
+) {
+    let Some((kind, spans)) = spans_mut_for(node_id, "set_span_data_ref", doc, diagnostics) else {
+        return;
+    };
+    let count = spans.len();
+    match spans.get_mut(index) {
+        Some(span) => {
+            if let Some(new_ref) = data_ref {
+                span.data_ref = new_ref.map(str::to_owned);
+            }
+            record_affected(node_id, affected);
+        }
+        None => diagnostics.push(Diagnostic::error(
+            "tx.invalid_value",
+            format!("{kind} {node_id:?} has {count} span(s); span {index} does not exist"),
+            None,
+            Some(node_id.to_owned()),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

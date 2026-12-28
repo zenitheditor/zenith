@@ -63,28 +63,36 @@ pub use color_interp::{
     Oklab, lerp_color_oklab, lerp_gradient_oklab, oklab_to_srgb, solid_as_gradient, srgb_to_oklab,
 };
 pub use data::{
-    DataContext, DataFormat, DataMode, DataValueKind, LinkPolicy, LinkValidationError,
-    TemplateField, TemplateFieldKind, TextDirection, format_data_value, resolve_direction,
-    try_format_data_value, validate_bcp47,
+    DataContext, DataFormat, DataMode, DataValueKind, TemplateField, TemplateFieldKind,
+    TextDirection, format_data_value, resolve_direction, try_format_data_value, validate_bcp47,
 };
+#[cfg(feature = "link-policy")]
+pub use data::{LinkPolicy, LinkValidationError};
 pub use diagnostics::{Diagnostic, DiagnosticExtra, FixHint, Severity};
 pub use error::{FormatError, ParseError, ParseErrorCode};
 pub use font::{
     BundledFace, BytesFontProvider, FaceRequest, FallbackGlyph, FontAlternateFeature,
-    FontAlternateParseError, FontData, FontEmbedding, FontMissLog, FontProvider, FontSource,
-    FontStyle, LocalFontEntry, bundled_face_by_file, bundled_face_for, bundled_faces,
-    default_provider, filter_wanted_families, font_embedding, parse_font_alternate_spec,
-    scan_font_dirs,
+    FontAlternateParseError, FontData, FontMissLog, FontProvider, FontSource, FontStyle,
+    bundled_face_by_file, bundled_face_for, bundled_faces, default_provider,
+    parse_font_alternate_spec,
+};
+#[cfg(feature = "local-fonts")]
+pub use font::{
+    FontEmbedding, LocalFontEntry, filter_wanted_families, font_embedding, scan_font_dirs,
 };
 pub use markdown::{ListKind, MdBlock, parse_block_markdown, parse_inline_markdown};
 pub use parse::{KdlAdapter, KdlSource, parse_brand_contract, parse_diagnostic_policy};
 pub use patch::{PatchError, PatchErrorCode, Patched, patch_source, try_patch_source};
 pub use suggest::{find_suggestion, format_candidate_list, nearest_names};
+#[cfg(feature = "syntax-highlight")]
 pub use tokens::{
-    HighlightToken, ResolvedFilter, ResolvedFilterOp, ResolvedGradient, ResolvedMask,
-    ResolvedShadow, ResolvedShadowLayer, ResolvedToken, ResolvedValue, SyntaxTheme, TokenKind,
-    TokenResolution, apply_token_overrides, builtin_color, is_supported, resolve_tokens, scan,
-    supported_languages, token_id_for_kind,
+    HighlightToken, SyntaxTheme, TokenKind, builtin_color, is_supported, scan, supported_languages,
+    token_id_for_kind,
+};
+pub use tokens::{
+    ResolvedFilter, ResolvedFilterOp, ResolvedGradient, ResolvedMask, ResolvedShadow,
+    ResolvedShadowLayer, ResolvedToken, ResolvedValue, TokenResolution, apply_token_overrides,
+    resolve_tokens,
 };
 pub use util::pattern::{PatternLayout, pattern_positions};
 pub use util::{LineIndex, hash_unit, line_col};

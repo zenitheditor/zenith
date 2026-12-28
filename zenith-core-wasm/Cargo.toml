@@ -1,0 +1,22 @@
+[package]
+name = "zenith-core-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Core-only WASM module for parsing, validating, editing, and format-preserving patching of .zen templates (no renderer, no fonts)."
+
+[[bin]]
+name = "zenith-core-wasm"
+path = "src/main.rs"
+
+[dependencies]
+zenith-core-engine = { version = "=0.4.0", path = "../zenith-core-engine" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

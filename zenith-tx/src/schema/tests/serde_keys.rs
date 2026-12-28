@@ -71,6 +71,23 @@ fn op_fields_names_match_serde_keys() {
             },
         ),
         (
+            "set_span_data_ref",
+            Op::SetSpanDataRef {
+                node: "n".into(),
+                span: 0,
+                data_ref: Some(Some("user.name".into())),
+            },
+        ),
+        (
+            "set_span_link",
+            Op::SetSpanLink {
+                node: "n".into(),
+                span: 0,
+                link: Some(Some("https://example.com".into())),
+                link_ref: Some(Some("cta_url".into())),
+            },
+        ),
+        (
             "set_span_text",
             Op::SetSpanText {
                 node: "n".into(),
