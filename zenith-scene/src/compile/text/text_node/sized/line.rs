@@ -95,6 +95,8 @@ fn x_offset(layout: BoxLayout, total_advance: f64, is_rtl: bool) -> f64 {
     let free = box_w - total_advance;
     match (layout.align, is_rtl) {
         ("center", _) => free / 2.0,
+        ("left", _) => 0.0,
+        ("right", _) => free,
         ("end", false) => free,
         ("end", true) => 0.0,
         // `start` / `justify` / unknown: a single fitting line is start-aligned.
