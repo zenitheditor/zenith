@@ -351,7 +351,16 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             motion_states: motion_states.as_ref(),
         };
 
-        let root_ctx = root_render_ctx(page, bleed);
+        let doc_dir = if doc
+            .page_progression
+            .as_deref()
+            .is_some_and(|d| d.eq_ignore_ascii_case("rtl"))
+        {
+            zenith_core::TextDirection::Rtl
+        } else {
+            zenith_core::TextDirection::Ltr
+        };
+        let root_ctx = root_render_ctx(page, bleed).with_direction(doc_dir);
 
         // Indices of each top-level connector's `StrokePolyline`, for the
         // opt-in line-jump post-pass.

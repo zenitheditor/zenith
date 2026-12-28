@@ -46,7 +46,8 @@ pub enum MoneyError {
     PrecisionLoss,
 }
 
-/// Return official SIX ISO 4217 minor-unit digits for a 3-letter ASCII uppercase code.
+/// Return official SIX ISO 4217 minor-unit digits for a known 3-letter ASCII uppercase code.
+/// Unknown codes (e.g. `"ABC"`) return [`MoneyError::UnknownCurrency`].
 pub fn iso_minor_units(code: &str) -> Result<u8, MoneyError> {
     if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(MoneyError::UnknownCurrency);
@@ -56,25 +57,19 @@ pub fn iso_minor_units(code: &str) -> Result<u8, MoneyError> {
             return Ok(digits);
         }
     }
-    Ok(2)
+    Err(MoneyError::UnknownCurrency)
 }
 
-/// Return CLDR short display digits for a currency code (NEVER used to read `amount_minor`).
+/// Return CLDR short display digits for a known ISO 4217 currency code
+/// (NEVER used to read `amount_minor`). Unknown codes return [`MoneyError::UnknownCurrency`].
 pub fn cldr_display_digits(code: &str) -> Result<u8, MoneyError> {
-    if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_uppercase()) {
-        return Err(MoneyError::UnknownCurrency);
-    }
+    iso_minor_units(code)?;
     for &(c, digits) in CLDR_DISPLAY_DIGITS {
         if c == code {
             return Ok(digits);
         }
     }
     Ok(2)
-}
-
-/// Backwards-compatible alias for [`iso_minor_units`].
-pub fn currency_minor_units(code: &str) -> Result<u8, MoneyError> {
-    iso_minor_units(code)
 }
 
 /// Validate a signed base-10 minor-unit digit string (`"-12345"` or `"0"`).
