@@ -44,7 +44,22 @@ pub(in crate::compile) fn node_direction_with_default(
     explicit_direction(text).unwrap_or_else(|| {
         text.spans
             .iter()
-            .find_map(|span| detect_direction(&span.text))
+            .find_map(|span| {
+                // Ignore invisible bidi control marks (such as CLDR's LRM around `%`
+                // in `ar-AE`) when choosing paragraph direction so purely numeric
+                // Arabic text inherits `default_dir` instead of flipping to LTR.
+                let stripped: String = span
+                    .text
+                    .chars()
+                    .filter(|c| {
+                        !matches!(
+                            *c,
+                            '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{2066}'..='\u{2069}'
+                        )
+                    })
+                    .collect();
+                detect_direction(&stripped)
+            })
             .unwrap_or(default_dir)
     })
 }

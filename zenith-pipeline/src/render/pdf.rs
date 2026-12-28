@@ -203,7 +203,7 @@ fn render_pages(
                 .unwrap_or_else(|| doc.colorspace.as_deref() == Some("cmyk")),
             icc_profile: opts.icc_profile.map(<[u8]>::to_vec),
             metadata: {
-                let validated_lang = match opts.lang {
+                let validated_lang = match opts.lang.or(doc.locale.as_deref()) {
                     Some(tag) => Some(zenith_core::validate_bcp47(tag).map_err(|reason| {
                         PipelineError::new(
                             "render.invalid_language",

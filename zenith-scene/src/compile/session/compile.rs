@@ -352,11 +352,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             motion_states: motion_states.as_ref(),
         };
 
-        let doc_dir = if doc
-            .page_progression
-            .as_deref()
-            .is_some_and(|d| d.eq_ignore_ascii_case("rtl"))
-        {
+        let doc_dir = if crate::compile::util::doc_is_rtl(doc) {
             zenith_core::TextDirection::Rtl
         } else {
             zenith_core::TextDirection::Ltr
