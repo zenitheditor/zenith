@@ -123,6 +123,11 @@ pub struct TextSpan {
     /// with the resolved value (`link` stays as the preview fallback).
     /// KDL: `span "Reset" link-ref="reset_url" link="https://example.com"`.
     pub link_ref: Option<String>,
+    /// Runtime-only UTF-8 byte offset where the formatted integer part ends
+    /// (populated by `zenith_intl::money::format_money_parts` during data
+    /// resolution for exact `align="decimal"` alignment). Never parsed or
+    /// serialized into `.zen`.
+    pub integer_end: Option<usize>,
 }
 
 /// How an `image` node aligns its content within the declared box when the
