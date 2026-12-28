@@ -385,7 +385,8 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "link-ref" => "string",
         "repeat" => "string",
         // span data format; text `format` is overridden per kind above.
-        "format" => "enum: currency|percent|number",
+        "format" => "enum: currency|percent|number|date",
+        "date-style" => "enum: short|medium|long",
         "precision" => "i64",
 
         // ── Field / TOC / Footnote ────────────────────────────────────────

@@ -191,6 +191,7 @@ fn visit_spans(spans: &[TextSpan], node_id: &str, scope: Option<&str>, acc: &mut
                 Some(DataFormat::Currency { .. }) => TemplateFieldKind::Currency,
                 Some(DataFormat::Percent { .. }) => TemplateFieldKind::Percent,
                 Some(DataFormat::Number { .. }) => TemplateFieldKind::Number,
+                Some(DataFormat::Date { .. }) => TemplateFieldKind::Text,
                 None => TemplateFieldKind::Text,
             };
             acc.record(path, kind, node_id, scope);
