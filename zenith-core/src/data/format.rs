@@ -18,6 +18,11 @@ pub enum DataFormat {
     Percent { precision: Option<u8> },
     /// Plain number with thousands separators. `precision` defaults to 0.
     Number { precision: Option<u8> },
+    /// Civil ISO 8601 date (`YYYY-MM-DD`) formatted via `zenith-intl`.
+    Date {
+        locale: Option<String>,
+        date_style: Option<String>,
+    },
 }
 
 /// Format `raw` according to `fmt`.
@@ -72,6 +77,7 @@ fn format_f64_value(value: f64, fmt: &DataFormat) -> String {
                 formatted
             }
         }
+        DataFormat::Date { .. } => value.to_string(),
     }
 }
 

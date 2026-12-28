@@ -35,6 +35,7 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let numbers = super::super::util::resolve_doc_numbers(doc);
+    let native_digits = super::super::util::doc_uses_native_digits(doc);
     let sc = SubCtx {
         ctx,
         mode,
@@ -42,6 +43,7 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
         in_row: false,
         numbers,
         doc_locale: doc.locale.as_deref(),
+        native_digits,
     };
     if include_pages {
         for page in &mut doc.body.pages {
@@ -482,6 +484,7 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
                         in_row: true,
                         numbers: ctx.numbers,
                         doc_locale: ctx.doc_locale,
+                        native_digits: ctx.native_digits,
                     };
                     for cell in &mut cloned.cells {
                         for child in &mut cell.children {
@@ -748,7 +751,7 @@ fn substitute_spans(
     for span in spans.iter_mut() {
         if let Some(path) = span.data_ref.as_deref() {
             if let Some(fmt) = &span.data_format
-                && let Some(intl_res) = try_format_money_obj(sc, path, fmt)
+                && let Some(intl_res) = try_format_intl_span(sc, path, fmt)
             {
                 match intl_res {
                     Ok((formatted, int_end)) => {
@@ -779,7 +782,7 @@ fn substitute_spans(
                         span.text = match &span.data_format {
                             Some(fmt) => {
                                 let formatted = format_data_value(value, fmt);
-                                apply_numbers_to_formatted(formatted, fmt, sc.numbers)
+                                apply_numbers_to_formatted(formatted, fmt, sc.native_digits)
                             }
                             None => value.to_owned(),
                         };
@@ -802,8 +805,11 @@ fn substitute_spans(
                             } else {
                                 match try_format_data_value(value, fmt) {
                                     Some(formatted) => {
-                                        span.text =
-                                            apply_numbers_to_formatted(formatted, fmt, sc.numbers);
+                                        span.text = apply_numbers_to_formatted(
+                                            formatted,
+                                            fmt,
+                                            sc.native_digits,
+                                        );
                                     }
                                     None => diagnostics.push(delivery_format_diag(
                                         subject_id,
@@ -858,7 +864,48 @@ fn substitute_spans(
 /// Returns `None` when `locale` is absent so legacy documents stay byte-identical.
 type MoneyObjResult = Result<(String, usize), (&'static str, String)>;
 
-fn try_format_money_obj(sc: SubCtx<'_>, path: &str, fmt: &DataFormat) -> Option<MoneyObjResult> {
+fn try_format_intl_span(sc: SubCtx<'_>, path: &str, fmt: &DataFormat) -> Option<MoneyObjResult> {
+    if let DataFormat::Date { locale, date_style } = fmt {
+        let tag = locale.as_deref().or(sc.doc_locale)?;
+        let Some(loc) = zenith_intl::resolve_locale(tag) else {
+            return Some(Err((
+                "data.unknown_locale",
+                format!("locale '{tag}' is not supported"),
+            )));
+        };
+        let Some(raw) = sc.ctx.get(path) else {
+            return Some(Err((
+                "data.invalid_date",
+                format!("missing date field '{path}'"),
+            )));
+        };
+        let style = match date_style.as_deref().unwrap_or("medium") {
+            "short" => zenith_intl::date::DateStyle::Short,
+            "medium" => zenith_intl::date::DateStyle::Medium,
+            "long" => zenith_intl::date::DateStyle::Long,
+            other => {
+                return Some(Err((
+                    "data.invalid_date",
+                    format!("unknown date-style {other:?}; expected short, medium, or long"),
+                )));
+            }
+        };
+        return match zenith_intl::date::parse_date_time(raw) {
+            Ok(dt) => {
+                let s = zenith_intl::date::format_date_with_numbers(&dt, loc, style, sc.numbers);
+                let len = s.len();
+                Some(Ok((s, len)))
+            }
+            Err(zenith_intl::date::DateError::TzNameUnsupported) => Some(Err((
+                "data.tz_name_unsupported",
+                "IANA zone names without numeric offset are not supported".to_owned(),
+            ))),
+            Err(_) => Some(Err((
+                "data.invalid_date",
+                format!("invalid ISO date value at '{path}'"),
+            ))),
+        };
+    }
     let DataFormat::Currency { locale, precision } = fmt else {
         return None;
     };
@@ -995,14 +1042,8 @@ fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
     (format!("{prefix}\u{2066}{number}\u{2069}{suffix}"), delta)
 }
 
-fn apply_numbers_to_formatted(
-    formatted: String,
-    fmt: &DataFormat,
-    numbers: zenith_intl::NumberingSystem,
-) -> String {
-    if numbers == zenith_intl::NumberingSystem::Native
-        && matches!(fmt, DataFormat::Number { .. } | DataFormat::Percent { .. })
-    {
+fn apply_numbers_to_formatted(formatted: String, fmt: &DataFormat, native_digits: bool) -> String {
+    if native_digits && matches!(fmt, DataFormat::Number { .. } | DataFormat::Percent { .. }) {
         zenith_intl::money::to_arabic_indic(&formatted)
     } else {
         formatted
@@ -1014,6 +1055,7 @@ fn format_expected_kind(fmt: &DataFormat) -> &'static str {
         DataFormat::Currency { .. } => "currency",
         DataFormat::Percent { .. } => "percent",
         DataFormat::Number { .. } => "number",
+        DataFormat::Date { .. } => "date",
     }
 }
 

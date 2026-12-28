@@ -1039,3 +1039,111 @@ fn page_numbers_follow_document_locale_not_first_span() {
         val.diagnostics
     );
 }
+
+#[test]
+fn all_five_kinds_follow_document_locale_and_numbers() {
+    let data = parse_data_context_json(
+        r#"{"net":{"amount_minor":"450000","currency":"SAR"},"qty":"1234.5","rate":"0.06","dt":"2026-12-28"}"#,
+    )
+    .unwrap();
+    for (name, root_attrs, want_money, want_num, want_pct, want_date, want_page) in [
+        (
+            "ar-SA-auto",
+            r#"locale="ar-SA" numbers="auto""#,
+            "٤٬٥٠٠٫٠٠",
+            "١٬٢٣٤٫٥",
+            "٦٫٠",
+            "٢٠٢٦",
+            "١",
+        ),
+        (
+            "ar-AE-auto",
+            r#"locale="ar-AE" numbers="auto""#,
+            "4,500.00",
+            "1,234.5",
+            "6.0%",
+            "2026",
+            "1",
+        ),
+    ] {
+        let src = format!(
+            r##"zenith version=1 {root_attrs} {{
+  project id="intl.five" name="Five Kinds"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="doc.five" title="Five Kinds" {{
+    page id="p1" w=(px)400 h=(px)260 background=(token)"color.bg" {{
+      text id="money" x=(px)20 y=(px)20 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "0" data-ref="net" format="currency"
+      }}
+      text id="qty" x=(px)20 y=(px)60 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "0" data-ref="qty" format="number" precision=1
+      }}
+      text id="rate" x=(px)20 y=(px)100 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "0" data-ref="rate" format="percent" precision=1
+      }}
+      text id="dt" x=(px)20 y=(px)140 w=(px)360 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "0" data-ref="dt" format="date" date-style="long"
+      }}
+      field id="f1" type="page-number" x=(px)20 y=(px)180 w=(px)100 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink"
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+        let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
+            .unwrap_or_else(|e| panic!("{name} failed: {:?}", e.diagnostics));
+        let all_text = compiled.pages[0]
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                    Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            all_text.contains(want_money),
+            "{name}: money missing {want_money:?} in {all_text:?}"
+        );
+        assert!(
+            all_text.contains(want_num),
+            "{name}: number missing {want_num:?} in {all_text:?}"
+        );
+        assert!(
+            all_text.contains(want_pct),
+            "{name}: percent missing {want_pct:?} in {all_text:?}"
+        );
+        assert!(
+            all_text.contains(want_date),
+            "{name}: date missing {want_date:?} in {all_text:?}"
+        );
+        let page_texts: Vec<String> = compiled.pages[0]
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { y, glyphs, .. } if *y > 180.0 => {
+                    Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            page_texts.iter().any(|t| t == want_page),
+            "{name}: page number missing {want_page:?} in {page_texts:?}"
+        );
+    }
+}

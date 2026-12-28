@@ -96,7 +96,7 @@ mod tests {
     use crate::schema::{attribute_type, attribute_type_for_kind};
 
     /// Span data-binding `format` values, as read by `parse_span_data_format`.
-    const SPAN_DATA_FORMATS: &[&str] = &["currency", "percent", "number"];
+    const SPAN_DATA_FORMATS: &[&str] = &["currency", "percent", "number", "date"];
 
     fn hint(list: &[&str]) -> String {
         format!("enum: {}", list.join("|"))
