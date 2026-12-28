@@ -88,6 +88,13 @@ fn op_tag_strings_match_exhaustive_set() {
             span: 0,
             data_ref: None,
         },
+        Op::SetSpanFormat {
+            node: String::new(),
+            span: 0,
+            format: None,
+            locale: None,
+            precision: None,
+        },
         Op::SetSpanLink {
             node: String::new(),
             span: 0,

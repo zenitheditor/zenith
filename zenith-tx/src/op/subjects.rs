@@ -58,6 +58,7 @@ impl Op {
             | Op::SetSpanText { .. }
             | Op::SetSpanLink { .. }
             | Op::SetSpanDataRef { .. }
+            | Op::SetSpanFormat { .. }
             | Op::SetVisible { .. }
             | Op::SetLocked { .. }
             | Op::SetGeometry { .. }

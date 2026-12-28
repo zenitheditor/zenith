@@ -228,6 +228,60 @@ pub(crate) fn resolve_property_dimension_px(
 /// core resolver, shared with validation and the layout writer.
 pub(crate) use zenith_core::resolve_geometry_px;
 
+/// Single source of truth for resolving document-level `numbers="auto|latn|native"`.
+pub(in crate::compile) fn resolve_doc_numbers(
+    doc: &zenith_core::Document,
+) -> zenith_intl::NumberingSystem {
+    match doc.numbers.as_deref() {
+        Some("latn") => zenith_intl::NumberingSystem::Latn,
+        Some("native") => zenith_intl::NumberingSystem::Native,
+        _ => zenith_intl::NumberingSystem::Auto,
+    }
+}
+
+/// True when document-level folios (page numbers / counts) and plain formatted
+/// numbers should render with Eastern Arabic-Indic digits (`٠..=٩`).
+/// For explicit `"native"` / `"latn"` the setting wins; for `"auto"` (or absent)
+/// it follows the CLDR `defaultNumberingSystem` of the document's first
+/// locale-tagged currency span (if any).
+pub(in crate::compile) fn doc_uses_native_digits(doc: &zenith_core::Document) -> bool {
+    match resolve_doc_numbers(doc) {
+        zenith_intl::NumberingSystem::Native => true,
+        zenith_intl::NumberingSystem::Latn => false,
+        zenith_intl::NumberingSystem::Auto => doc_first_locale(doc)
+            .and_then(zenith_intl::resolve_locale)
+            .is_some_and(|loc| loc.default_native_digits),
+    }
+}
+
+fn doc_first_locale(doc: &zenith_core::Document) -> Option<&str> {
+    fn find_in_node(node: &zenith_core::Node) -> Option<&str> {
+        use zenith_core::{DataFormat, Node};
+        match node {
+            Node::Text(t) => t.spans.iter().find_map(|s| match &s.data_format {
+                Some(DataFormat::Currency {
+                    locale: Some(loc), ..
+                }) => Some(loc.as_str()),
+                _ => None,
+            }),
+            Node::Frame(f) => f.children.iter().find_map(find_in_node),
+            Node::Group(g) => g.children.iter().find_map(find_in_node),
+            Node::Table(tb) => tb
+                .rows
+                .iter()
+                .flat_map(|r| r.cells.iter())
+                .flat_map(|c| c.children.iter())
+                .find_map(find_in_node),
+            _ => None,
+        }
+    }
+    doc.body
+        .pages
+        .iter()
+        .flat_map(|p| p.children.iter())
+        .find_map(find_in_node)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

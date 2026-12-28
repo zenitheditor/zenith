@@ -26,6 +26,7 @@ pub(crate) fn op_lock_targets(op: &Op) -> Vec<&str> {
         | Op::SetSpanText { node, .. }
         | Op::SetSpanLink { node, .. }
         | Op::SetSpanDataRef { node, .. }
+        | Op::SetSpanFormat { node, .. }
         | Op::SetGeometry { node, .. }
         | Op::NudgeGeometry { node, .. }
         | Op::NudgeAnchorGap { node, .. }

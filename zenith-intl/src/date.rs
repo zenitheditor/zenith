@@ -146,6 +146,28 @@ pub fn parse_date_time(raw: &str) -> Result<CivilDateTime, DateError> {
     })
 }
 
+/// Format a civil date honoring [`crate::NumberingSystem`] (`Auto` follows CLDR
+/// `defaultNumberingSystem`, `Latn` keeps Western digits, `Native` uses
+/// Eastern Arabic-Indic digits for RTL locales).
+pub fn format_date_with_numbers(
+    dt: &CivilDateTime,
+    locale: &LocaleData,
+    style: DateStyle,
+    numbers: crate::NumberingSystem,
+) -> String {
+    let raw = format_date(dt, locale, style);
+    let use_native = match numbers {
+        crate::NumberingSystem::Auto => locale.default_native_digits,
+        crate::NumberingSystem::Latn => false,
+        crate::NumberingSystem::Native => locale.rtl,
+    };
+    if use_native {
+        crate::money::to_arabic_indic(&raw)
+    } else {
+        raw
+    }
+}
+
 pub fn format_date(dt: &CivilDateTime, locale: &LocaleData, style: DateStyle) -> String {
     let tpl = match style {
         DateStyle::Short => locale.date_short,

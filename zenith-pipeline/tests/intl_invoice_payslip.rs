@@ -48,7 +48,7 @@ fn make_payslip(locale: &str) -> String {
       frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)172 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)12 {{
         text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
           span "Payslip - "
-          span "EMP-01" data-ref="employee.name"
+          span "STAFF-01" data-ref="employee.name"
         }}
         text id="pay.net" font-size=(token)"type.body" fill=(token)"color.ink" {{
           span "Net Pay: "
@@ -396,7 +396,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
         text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
           span "{title}"
         }}
-        text id="pay.emp" font-size=(token)"type.body" fill=(token)"color.muted" {{
+        text id="pay.employee" font-size=(token)"type.body" fill=(token)"color.muted" {{
           span "Employee" data-ref="employee.name"
         }}
         table id="pay.rows" w=(px)512 h=(px)210 {{
@@ -914,5 +914,71 @@ fn real_ar_sa_and_ar_ae_payslips_with_sar_aed_kwd_and_native_pdf_digits() {
         let png = render_png(host, &src, None, 1, opts)
             .unwrap_or_else(|e| panic!("{stem} png failed: {:?}", e.diagnostics));
         std::fs::write(out_dir.join(format!("payslip-{stem}.png")), &png.png).unwrap();
+    }
+}
+
+#[test]
+fn page_numbers_honor_numbers_native_and_latn() {
+    for (num_attr, locale_tag, want_page_1, want_total_2) in [
+        (r#"numbers="auto""#, "ar-SA", "١", "٢"),
+        (r#"numbers="auto""#, "ar-AE", "1", "2"),
+        (r#"numbers="native""#, "ar-AE", "١", "٢"),
+        (r#"numbers="latn""#, "ar-SA", "1", "2"),
+    ] {
+        let data = parse_data_context_json(r#"{"net":{"amount_minor":"450000","currency":"SAR"}}"#)
+            .unwrap();
+        let src = format!(
+            r##"zenith version=1 {num_attr} {{
+  project id="intl.folio" name="Folio"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="doc.folio" title="Folio" {{
+    page id="p1" w=(px)300 h=(px)200 background=(token)"color.bg" {{
+      text id="amt" x=(px)20 y=(px)60 w=(px)200 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "0" data-ref="net" format="currency" locale="{locale_tag}"
+      }}
+      field id="f1" type="page-number" x=(px)20 y=(px)20 w=(px)100 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="f2" type="page-count" x=(px)140 y=(px)20 w=(px)100 h=(px)30 font-size=(token)"type.body" fill=(token)"color.ink"
+    }}
+    page id="p2" w=(px)300 h=(px)200 background=(token)"color.bg" {{}}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+        let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "folio compile failed for {locale_tag} {num_attr}: {:?}",
+                    e.diagnostics
+                )
+            });
+        let texts: Vec<String> = compiled.pages[0]
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                    Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == want_page_1),
+            "{num_attr}: expected page-number {want_page_1:?}, got {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == want_total_2),
+            "{num_attr}: expected page-count {want_total_2:?}, got {texts:?}"
+        );
     }
 }
