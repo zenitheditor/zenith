@@ -164,6 +164,22 @@ pub fn govern_compile_diagnostics(
     apply_policy(diagnostics, policy)
 }
 
+/// In [`zenith_core::DataMode::Delivery`], missing glyphs must fail the render
+/// instead of shipping boxes on paper. In [`zenith_core::DataMode::Preview`]
+/// they remain warnings.
+pub(crate) fn elevate_delivery_diagnostics(
+    diagnostics: &mut [Diagnostic],
+    mode: zenith_core::DataMode,
+) {
+    if mode == zenith_core::DataMode::Delivery {
+        for d in diagnostics {
+            if d.code == "font.glyph_missing" && d.severity == zenith_core::Severity::Warning {
+                d.severity = zenith_core::Severity::Error;
+            }
+        }
+    }
+}
+
 /// The 0-based index of 1-based `page` in `doc`.
 ///
 /// # Errors

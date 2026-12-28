@@ -227,6 +227,10 @@ pub fn compile_pages(
             boxes: recorded,
         });
     }
+    opts.limits
+        .check_pages(pages.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    crate::prepare::elevate_delivery_diagnostics(&mut diagnostics, opts.data_mode);
     Ok(CompiledPages {
         pages,
         page_count,

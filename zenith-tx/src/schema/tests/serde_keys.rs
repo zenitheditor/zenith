@@ -89,6 +89,12 @@ fn op_fields_names_match_serde_keys() {
             },
         ),
         (
+            "set_document_locale",
+            Op::SetDocumentLocale {
+                locale: Some("ar-SA".into()),
+            },
+        ),
+        (
             "set_span_link",
             Op::SetSpanLink {
                 node: "n".into(),

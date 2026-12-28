@@ -573,6 +573,19 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
         pct_pat = nums["percentFormats-numberSystem-latn"]["standard"]
         if not pct_pat.endswith("%") and not pct_pat.startswith("%"):
             raise SystemExit(f"unsupported percent pattern in {tag}: {pct_pat!r}")
+        if pct_pat.startswith("%"):
+            # Split prefix up to the first digit placeholder (`#` or `0`).
+            first_digit = min(
+                (i for i, c in enumerate(pct_pat) if c in "#0"), default=len(pct_pat)
+            )
+            pct_prefix = pct_pat[:first_digit].replace("%", sym["percentSign"])
+            pct_suffix = ""
+        else:
+            last_digit = max(
+                (i for i, c in enumerate(pct_pat) if c in "#0"), default=-1
+            )
+            pct_prefix = ""
+            pct_suffix = pct_pat[last_digit + 1 :].replace("%", sym["percentSign"])
 
         legal_tender = legal_tender_for_region(currency_data, region)
         native_curr = native_currency_for_region(currency_data, region)
@@ -612,7 +625,8 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
             f"        minus_sign: {rs_str(sym.get('minusSign', '-'))},",
             f"        primary_group: {primary},",
             f"        secondary_group: {secondary},",
-            f"        percent_suffix: {rs_str(sym['percentSign'])},",
+            f"        percent_prefix: {rs_str(pct_prefix)},",
+            f"        percent_suffix: {rs_str(pct_suffix)},",
             f"        native_currency: {rs_str(native_curr)},",
             f"        native_symbol: {rs_str(native_sym)},",
             f"        currency_std_pos: {rs_str(split_currency_pattern(nums['currencyFormats-numberSystem-latn']['standard'])[0])},",

@@ -68,6 +68,7 @@ pub fn op_names() -> &'static [&'static str] {
         "set_points",
         "set_span_data_ref",
         "set_span_format",
+        "set_document_locale",
         "set_span_link",
         "set_span_text",
         "set_stroke",

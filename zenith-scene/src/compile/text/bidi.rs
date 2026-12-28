@@ -35,8 +35,12 @@ pub(in crate::compile) fn node_direction(text: &TextNode) -> TextDirection {
 }
 
 /// The base direction of `text`, falling back to `default_dir` (the document
-/// direction) when the text has no explicit `direction` and no strong
-/// directional characters (e.g. purely numeric cells in an RTL document).
+/// direction) when no non-data-formatted span has strong directional chars.
+///
+/// Explicit `direction` always wins. Spans bound to formatted data
+/// (`currency`, `number`, `percent`, `date`) never vote on paragraph direction
+/// so codes like `SAR` or CLDR LRM marks around `%` cannot flip an RTL cell
+/// to LTR or vice versa; literal labels around them still vote normally.
 pub(in crate::compile) fn node_direction_with_default(
     text: &TextNode,
     default_dir: TextDirection,
@@ -44,6 +48,7 @@ pub(in crate::compile) fn node_direction_with_default(
     explicit_direction(text).unwrap_or_else(|| {
         text.spans
             .iter()
+            .filter(|span| span.data_format.is_none())
             .find_map(|span| detect_direction(&span.text))
             .unwrap_or(default_dir)
     })

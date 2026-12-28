@@ -91,6 +91,7 @@ pub(crate) fn op_lock_targets(op: &Op) -> Vec<&str> {
         | Op::MovePage { .. }
         | Op::SwapPages { .. }
         | Op::SetPageSize { .. }
+        | Op::SetDocumentLocale { .. }
         // AddAsset creates new content and never mutates a node; exempt like AddNode.
         | Op::AddAsset { .. }
         // Token ops mutate the token block, not the node tree; no per-node lock target.

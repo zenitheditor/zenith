@@ -170,6 +170,7 @@ fn is_content_only_op(op: &Op) -> bool {
             | Op::SetSpanLink { .. }
             | Op::SetSpanDataRef { .. }
             | Op::SetSpanFormat { .. }
+            | Op::SetDocumentLocale { .. }
             | Op::SetAsset { .. }
     )
 }

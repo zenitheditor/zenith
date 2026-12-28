@@ -34,6 +34,7 @@ pub struct LocaleData {
     pub minus_sign: &'static str,
     pub primary_group: u8,
     pub secondary_group: u8,
+    pub percent_prefix: &'static str,
     pub percent_suffix: &'static str,
     pub native_currency: &'static str,
     pub native_symbol: &'static str,

@@ -162,6 +162,12 @@ pub enum Op {
         )]
         precision: Option<Option<u8>>,
     },
+    /// Set or clear the document-level BCP 47 `locale` attribute.
+    SetDocumentLocale {
+        /// BCP 47 locale tag (e.g. `"ar-SA"`, `"de-DE"`), or `None` to clear.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locale: Option<String>,
+    },
     /// Show or hide a node by setting its `visible` property.
     SetVisible {
         /// The stable node `id` to target.

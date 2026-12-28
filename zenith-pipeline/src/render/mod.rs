@@ -42,7 +42,7 @@ pub use html::{HtmlArtifact, render_html};
 pub use impose::{
     DEFAULT_GRID, DuplexMode, ImposeMode, ImposeOptions, impose_scenes, parse_grid_spec,
 };
-pub use options::{RenderOptions, SpreadOptions};
+pub use options::{RenderLimits, RenderOptions, SpreadOptions};
 pub use pdf::{PdfArtifact, pdf_rasterization_diagnostics, render_pdf, render_pdf_pages};
 pub use png::{
     PngArtifact, PngPagesArtifact, SceneArtifact, render_png, render_png_pages, render_png_spread,

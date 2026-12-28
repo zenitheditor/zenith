@@ -186,6 +186,7 @@ pub fn format_percent(
     if neg && !is_zero {
         out.push_str(locale.minus_sign);
     }
+    out.push_str(locale.percent_prefix);
     out.push_str(&grouped);
     if !frac_f.is_empty() {
         out.push_str(locale.decimal_sep);

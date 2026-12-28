@@ -8,6 +8,69 @@ use zenith_render::PdfMetadata;
 use super::impose::ImposeOptions;
 use crate::policy::PolicyFlags;
 
+/// Upper bounds for a single library render call.
+///
+/// The default has no limits, so existing documents render as before. A service
+/// that renders untrusted documents should start from [`RenderLimits::recommended`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RenderLimits {
+    /// Maximum number of output pages rendered in one call.
+    pub max_pages: Option<usize>,
+    /// Maximum estimated pixel/scene memory budget in bytes.
+    pub max_memory_bytes: Option<u64>,
+}
+
+impl RenderLimits {
+    /// Bounds for services that render untrusted documents: 2,000 pages and 2 GiB.
+    #[must_use]
+    pub const fn recommended() -> Self {
+        Self {
+            max_pages: Some(2_000),
+            max_memory_bytes: Some(2 * 1024 * 1024 * 1024),
+        }
+    }
+
+    /// Rejects a page count above `max_pages` with `render.limit_exceeded`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::PipelineError`] with code `render.limit_exceeded` (exit 2).
+    pub fn check_pages(self, page_count: usize) -> Result<(), crate::PipelineError> {
+        if let Some(max) = self.max_pages
+            && page_count > max
+        {
+            return Err(crate::PipelineError::new(
+                "render.limit_exceeded",
+                format!(
+                    "document has {page_count} page(s), exceeding render limit max_pages={max}"
+                ),
+                2,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Rejects an estimated allocation above `max_memory_bytes` with `render.limit_exceeded`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::PipelineError`] with code `render.limit_exceeded` (exit 2).
+    pub fn check_memory(self, estimated_bytes: u64) -> Result<(), crate::PipelineError> {
+        if let Some(max) = self.max_memory_bytes
+            && estimated_bytes > max
+        {
+            return Err(crate::PipelineError::new(
+                "render.limit_exceeded",
+                format!(
+                    "estimated render memory {estimated_bytes} bytes exceeds limit max_memory_bytes={max}"
+                ),
+                2,
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Options of one render call. Each field has the meaning of the CLI flag
 /// named beside it.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +125,8 @@ pub struct RenderOptions<'a> {
     pub token_overrides: Option<&'a BTreeMap<String, String>>,
     /// Optional deterministic PDF `/Info` metadata.
     pub pdf_metadata: Option<&'a PdfMetadata>,
+    /// Safe upper bounds on pages, memory, and optional host timeout.
+    pub limits: RenderLimits,
 }
 
 impl<'a> RenderOptions<'a> {
@@ -89,7 +154,15 @@ impl<'a> RenderOptions<'a> {
             parsed: None,
             token_overrides: None,
             pdf_metadata: None,
+            limits: RenderLimits::default(),
         }
+    }
+
+    /// This options set with explicit [`RenderLimits`].
+    #[must_use]
+    pub fn with_limits(mut self, limits: RenderLimits) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// This options set with deterministic PDF `/Info` metadata.

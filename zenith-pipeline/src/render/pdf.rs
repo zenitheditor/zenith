@@ -179,10 +179,14 @@ fn render_pages(
         (results, source_pages)
     };
     let mut scenes = Vec::with_capacity(compiled.len());
+    opts.limits
+        .check_pages(compiled.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     for result in compiled {
         diagnostics.extend(govern_compile_diagnostics(result.diagnostics, &policy));
         scenes.push(result.scene);
     }
+    crate::prepare::elevate_delivery_diagnostics(&mut diagnostics, opts.data_mode);
     if Diagnostic::has_errors(&diagnostics) {
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
@@ -203,7 +207,7 @@ fn render_pages(
                 .unwrap_or_else(|| doc.colorspace.as_deref() == Some("cmyk")),
             icc_profile: opts.icc_profile.map(<[u8]>::to_vec),
             metadata: {
-                let validated_lang = match opts.lang {
+                let validated_lang = match opts.lang.or(doc.locale.as_deref()) {
                     Some(tag) => Some(zenith_core::validate_bcp47(tag).map_err(|reason| {
                         PipelineError::new(
                             "render.invalid_language",

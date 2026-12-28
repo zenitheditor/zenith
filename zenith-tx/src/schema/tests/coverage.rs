@@ -95,6 +95,9 @@ fn op_tag_strings_match_exhaustive_set() {
             locale: None,
             precision: None,
         },
+        Op::SetDocumentLocale {
+            locale: Some("ar-SA".into()),
+        },
         Op::SetSpanLink {
             node: String::new(),
             span: 0,

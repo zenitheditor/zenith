@@ -100,6 +100,13 @@ pub(super) fn op_fields(name: &str) -> Option<&'static [OpFieldSchema]> {
             ];
             Some(F)
         }
+        "set_document_locale" => {
+            static F: &[OpFieldSchema] = &[nullable(
+                "locale",
+                "string | null (BCP 47 locale tag, or null to clear)",
+            )];
+            Some(F)
+        }
         "set_span_format" => {
             static F: &[OpFieldSchema] = &[
                 NODE,

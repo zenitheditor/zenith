@@ -80,6 +80,7 @@ fn opts(flags: &PolicyFlags) -> RenderOptions<'_> {
         parsed: None,
         token_overrides: None,
         pdf_metadata: None,
+        limits: zenith_pipeline::RenderLimits::default(),
     }
 }
 

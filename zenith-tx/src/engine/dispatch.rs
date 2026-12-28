@@ -168,6 +168,20 @@ pub(super) fn apply_op(
                 affected,
             );
         }
+        Op::SetDocumentLocale { locale } => {
+            if let Some(tag) = locale.as_deref()
+                && let Err(reason) = zenith_core::validate_bcp47(tag)
+            {
+                diagnostics.push(Diagnostic::error(
+                    "document.invalid_locale",
+                    format!("invalid BCP 47 locale tag {tag:?}: {reason}"),
+                    None,
+                    None,
+                ));
+            } else {
+                doc.locale.clone_from(locale);
+            }
+        }
         Op::SetVisible {
             node: node_id,
             visible,

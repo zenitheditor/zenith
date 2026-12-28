@@ -23,6 +23,7 @@ pub fn op_example(name: &str) -> Option<&'static str> {
         "set_span_data_ref" => {
             Some(r#"{"op":"set_span_data_ref","node":"title","span":0,"data_ref":"user.name"}"#)
         }
+        "set_document_locale" => Some(r#"{"op":"set_document_locale","locale":"ar-SA"}"#),
         "set_span_format" => Some(
             r#"{"op":"set_span_format","node":"total","span":0,"format":"currency","locale":"en-MY"}"#,
         ),
