@@ -100,6 +100,7 @@ fn write_document(doc: &Document, out: &mut String) {
     write_opt_dimension(out, "margin-bottom", &doc.margin_bottom);
     write_opt_str(out, "page-progression", &doc.page_progression);
     write_opt_str(out, "numbers", &doc.numbers);
+    write_opt_str(out, "locale", &doc.locale);
     write_opt_str(out, "page-parity-start", &doc.page_parity_start);
     out.push_str(" {\n");
 

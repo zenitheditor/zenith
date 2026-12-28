@@ -157,6 +157,16 @@ fn validate_pass(
             None,
         ));
     }
+    if let Some(tag) = &doc.locale
+        && crate::data::validate_bcp47(tag).is_err()
+    {
+        diagnostics.push(Diagnostic::error(
+            "document.invalid_locale",
+            format!("document 'locale' value {tag:?} is not a valid BCP 47 locale tag"),
+            None,
+            None,
+        ));
+    }
 
     // ── Document page-parity-start ────────────────────────────────────────
     // `page_parity_start` selects whether page 1 is a recto (default) or a verso.

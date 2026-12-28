@@ -23,6 +23,8 @@ pub(super) struct SubCtx<'a> {
     pub(super) in_row: bool,
     /// Document-level numbering system (`auto` | `latn` | `native`).
     pub(super) numbers: zenith_intl::NumberingSystem,
+    /// Document-level BCP 47 locale fallback for formatted spans without their own `locale`.
+    pub(super) doc_locale: Option<&'a str>,
 }
 
 /// Check a scalar lookup in `Delivery` mode before accepting a string value.

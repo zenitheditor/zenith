@@ -381,6 +381,100 @@ pub(super) fn apply_set_span_data_ref(
     }
 }
 
+/// Arguments for [`apply_set_span_format`].
+#[derive(Clone, Copy)]
+pub(super) struct SpanFormatArgs<'a> {
+    pub(super) format: Option<Option<&'a str>>,
+    pub(super) locale: Option<Option<&'a str>>,
+    pub(super) precision: Option<Option<u8>>,
+}
+
+/// Set or clear `data_format` (`format`, `locale`, `precision`) on span `index`
+/// of `node_id`. Validates format kind (`currency`, `percent`, `number`) and
+/// rejects `precision` combined with locale-aware `currency`.
+pub(super) fn apply_set_span_format(
+    node_id: &str,
+    index: usize,
+    args: SpanFormatArgs<'_>,
+    doc: &mut Document,
+    diagnostics: &mut Vec<Diagnostic>,
+    affected: &mut Vec<String>,
+) {
+    let Some((kind, spans)) = spans_mut_for(node_id, "set_span_format", doc, diagnostics) else {
+        return;
+    };
+    let count = spans.len();
+    let Some(span) = spans.get_mut(index) else {
+        diagnostics.push(Diagnostic::error(
+            "tx.invalid_value",
+            format!("{kind} {node_id:?} has {count} span(s); span {index} does not exist"),
+            None,
+            Some(node_id.to_owned()),
+        ));
+        return;
+    };
+    match args.format {
+        Some(None) => {
+            span.data_format = None;
+            span.integer_end = None;
+            record_affected(node_id, affected);
+        }
+        Some(Some("currency")) => {
+            let loc = args.locale.flatten().map(str::to_owned);
+            let prec = args.precision.flatten();
+            if loc.is_some() && prec.is_some() {
+                diagnostics.push(Diagnostic::error(
+                    "tx.invalid_value",
+                    "precision cannot be combined with locale-aware currency format",
+                    None,
+                    Some(node_id.to_owned()),
+                ));
+                return;
+            }
+            span.data_format = Some(zenith_core::DataFormat::Currency {
+                locale: loc,
+                precision: prec,
+            });
+            record_affected(node_id, affected);
+        }
+        Some(Some("percent")) => {
+            span.data_format = Some(zenith_core::DataFormat::Percent {
+                precision: args.precision.flatten(),
+            });
+            record_affected(node_id, affected);
+        }
+        Some(Some("number")) => {
+            span.data_format = Some(zenith_core::DataFormat::Number {
+                precision: args.precision.flatten(),
+            });
+            record_affected(node_id, affected);
+        }
+        Some(Some(other)) => {
+            diagnostics.push(Diagnostic::error(
+                "tx.invalid_value",
+                format!("unknown span format {other:?}; expected currency, percent, or number"),
+                None,
+                Some(node_id.to_owned()),
+            ));
+        }
+        None => {
+            if let Some(zenith_core::DataFormat::Currency {
+                locale: cur_loc,
+                precision: cur_prec,
+            }) = &mut span.data_format
+            {
+                if let Some(l) = args.locale {
+                    *cur_loc = l.map(str::to_owned);
+                }
+                if let Some(p) = args.precision {
+                    *cur_prec = p;
+                }
+                record_affected(node_id, affected);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

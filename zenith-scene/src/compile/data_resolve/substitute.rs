@@ -34,17 +34,14 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
     include_pages: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let numbers = match doc.numbers.as_deref() {
-        Some("latn") => zenith_intl::NumberingSystem::Latn,
-        Some("native") => zenith_intl::NumberingSystem::Native,
-        _ => zenith_intl::NumberingSystem::Auto,
-    };
+    let numbers = super::super::util::resolve_doc_numbers(doc);
     let sc = SubCtx {
         ctx,
         mode,
         row_index: None,
         in_row: false,
         numbers,
+        doc_locale: doc.locale.as_deref(),
     };
     if include_pages {
         for page in &mut doc.body.pages {
@@ -484,6 +481,7 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
                         row_index: Some(orig_idx),
                         in_row: true,
                         numbers: ctx.numbers,
+                        doc_locale: ctx.doc_locale,
                     };
                     for cell in &mut cloned.cells {
                         for child in &mut cell.children {
@@ -861,13 +859,10 @@ fn substitute_spans(
 type MoneyObjResult = Result<(String, usize), (&'static str, String)>;
 
 fn try_format_money_obj(sc: SubCtx<'_>, path: &str, fmt: &DataFormat) -> Option<MoneyObjResult> {
-    let DataFormat::Currency {
-        locale: Some(tag),
-        precision,
-    } = fmt
-    else {
+    let DataFormat::Currency { locale, precision } = fmt else {
         return None;
     };
+    let tag = locale.as_deref().or(sc.doc_locale)?;
     if precision.is_some() {
         return Some(Err((
             "data.currency_precision_forbidden",

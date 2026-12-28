@@ -197,6 +197,7 @@ fn record_op_scope(op: &Op, scopes: &mut BTreeSet<String>) {
         | Op::SetSpanText { .. }
         | Op::SetSpanLink { .. }
         | Op::SetSpanDataRef { .. }
+        | Op::SetSpanFormat { .. }
         | Op::SetVisible { .. }
         | Op::SetLocked { .. }
         | Op::SetGeometry { .. }
