@@ -146,5 +146,8 @@ fn extra_repo_zen_documents_compile_clean_with_pages() {
         );
         checked += 1;
     }
-    assert!(checked > 0, "expected at least one complete document");
+    assert!(
+        checked >= 25,
+        "expected >= 25 complete .zen documents across asset dirs, checked only {checked}"
+    );
 }

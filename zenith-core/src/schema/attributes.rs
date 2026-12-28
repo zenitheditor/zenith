@@ -355,6 +355,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "parity" => "enum: recto|verso",
         "page-parity-start" => "enum: recto|verso",
         "page-progression" => "enum: ltr|rtl",
+        "numbers" => "enum: auto|latn|native",
         "colorspace" => "enum: srgb|cmyk",
         "direction" => "enum: ltr|rtl (absent: the first strong char decides)",
         "overflow-wrap" => "enum: normal|break-word",
