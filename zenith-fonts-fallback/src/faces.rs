@@ -64,7 +64,7 @@ macro_rules! embedded {
 /// wins for a symbol both cover.
 ///
 /// A `static`, not a `const`: every use of a `const` copies the array.
-static FACES: [FallbackFace; 4] = [
+static FACES: [FallbackFace; 8] = [
     FallbackFace {
         id: "noto-sans-arabic-400-normal",
         file: "NotoSansArabic-Regular.ttf",
@@ -73,6 +73,15 @@ static FACES: [FallbackFace; 4] = [
         sha256: "bdca411e84c02a4fc78337f06babbb9384a4c125a49cd288bc10ec3711c5fe8b",
         bytes: embedded!(NOTO_SANS_ARABIC),
         coverage: &coverage::ARABIC,
+    },
+    FallbackFace {
+        id: "noto-sans-arabic-700-normal",
+        file: "NotoSansArabic-Bold.ttf",
+        family: "Noto Sans Arabic",
+        weight: 700,
+        sha256: "4e5462d2e8be880317b9f49b5b2da109ddb6a3563d91cc604b67f3535832a555",
+        bytes: embedded!(NOTO_SANS_ARABIC_BOLD),
+        coverage: &coverage::ARABIC_BOLD,
     },
     FallbackFace {
         id: "noto-sans-hebrew-400-normal",
@@ -84,6 +93,15 @@ static FACES: [FallbackFace; 4] = [
         coverage: &coverage::HEBREW,
     },
     FallbackFace {
+        id: "noto-sans-hebrew-700-normal",
+        file: "NotoSansHebrew-Bold.ttf",
+        family: "Noto Sans Hebrew",
+        weight: 700,
+        sha256: "da9226e886c245a7e11673c24dec82bded64d8574c1e1f03983bf89297d2aaa8",
+        bytes: embedded!(NOTO_SANS_HEBREW_BOLD),
+        coverage: &coverage::HEBREW_BOLD,
+    },
+    FallbackFace {
         id: "noto-sans-cjk-sc-400-normal",
         file: "NotoSansCJKsc-Fallback.otf",
         family: "Noto Sans CJK SC",
@@ -91,6 +109,24 @@ static FACES: [FallbackFace; 4] = [
         sha256: "2e827dfaab2a1f3195c09fab6efd20e78f087069bb3f6bbaeac3692fde3ac128",
         bytes: embedded!(NOTO_SANS_CJK_SC),
         coverage: &coverage::CJK_SC,
+    },
+    FallbackFace {
+        id: "noto-sans-tamil-400-normal",
+        file: "NotoSansTamil-Regular.ttf",
+        family: "Noto Sans Tamil",
+        weight: 400,
+        sha256: "3c0a186feb3c63c7f6d63e1511dcdc144e745ae09b98e217c83f3e317974f6f9",
+        bytes: embedded!(NOTO_SANS_TAMIL),
+        coverage: &coverage::TAMIL,
+    },
+    FallbackFace {
+        id: "noto-sans-tamil-700-normal",
+        file: "NotoSansTamil-Bold.ttf",
+        family: "Noto Sans Tamil",
+        weight: 700,
+        sha256: "683682d585698b8b44da066d4903762d8aaa471bdffb919ac869753689ba3950",
+        bytes: embedded!(NOTO_SANS_TAMIL_BOLD),
+        coverage: &coverage::TAMIL_BOLD,
     },
     FallbackFace {
         id: "noto-emoji-400-normal",

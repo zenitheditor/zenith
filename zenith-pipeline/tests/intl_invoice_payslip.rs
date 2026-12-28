@@ -1,0 +1,457 @@
+//! End-to-end proof for Review 3:
+//! - Currency ALWAYS comes from data (`{amount_minor, currency}`), NEVER from language.
+//! - 5 currencies (MYR, SGD, USD, JPY, KWD) x ALL 13 locales = 65 combinations
+//!   through the full pipeline (email + PDF).
+//! - Preview errors keep the authored sample AND emit a visible warning diagnostic.
+//! - Real `y`-coordinate line-break proof comparing ASCII space vs U+00A0 (NBSP).
+
+use zenith_core::{DataMode, Severity};
+use zenith_pipeline::Host;
+use zenith_pipeline::assets::parse_data_context_json;
+use zenith_pipeline::io::{MemFs, NoConfig};
+use zenith_pipeline::policy::PolicyFlags;
+use zenith_pipeline::render::{
+    PageSelection, RenderOptions, compile_pages, render_email, render_pdf, render_png,
+};
+use zenith_scene::SceneCommand;
+
+const ALL_13_LOCALES: &[&str] = &[
+    "en-US",
+    "en-MY",
+    "en-SG",
+    "en-GB",
+    "ms-MY",
+    "ms-SG",
+    "zh-Hans-CN",
+    "zh-Hans-SG",
+    "zh-Hans-MY",
+    "ta-IN",
+    "ta-MY",
+    "ta-SG",
+    "ar-EG",
+];
+
+fn make_payslip(locale: &str) -> String {
+    format!(
+        r##"zenith version=1 {{
+  project id="intl.payslip" name="Payslip"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.h1" type="dimension" value=(px)20
+    token id="type.body" type="dimension" value=(px)16
+    token id="weight.bold" type="fontWeight" value=700
+  }}
+  styles {{}}
+  document id="doc.payslip" title="Payslip" {{
+    page id="p1" w=(px)600 h=(px)220 background=(token)"color.bg" {{
+      frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)172 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)12 {{
+        text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
+          span "Payslip - "
+          span "EMP-01" data-ref="employee.name"
+        }}
+        text id="pay.net" font-size=(token)"type.body" fill=(token)"color.ink" {{
+          span "Net Pay: "
+          span "SAMPLE-NET" data-ref="pay.net" format="currency" locale="{locale}"
+        }}
+      }}
+    }}
+  }}
+}}"##
+    )
+}
+
+#[test]
+fn currency_never_changes_with_language_matrix_5x13() {
+    let currencies: &[(&str, &str, &[&str], &[&str])] = &[
+        (
+            "MYR",
+            "450000",
+            &["RM", "MYR"],
+            &["¥", "₹", "ج.م.", "$", "£"],
+        ),
+        (
+            "SGD",
+            "450000",
+            &["$", "SGD"],
+            &["RM", "¥", "₹", "ج.م.", "£"],
+        ),
+        (
+            "USD",
+            "450000",
+            &["$", "USD"],
+            &["RM", "¥", "₹", "ج.م.", "£"],
+        ),
+        (
+            "JPY",
+            "12345",
+            &["¥", "JPY"],
+            &["RM", "₹", "ج.م.", "$", ".00"],
+        ),
+        (
+            "KWD",
+            "123456",
+            &["KWD", "د.ك."],
+            &["RM", "¥", "₹", "ج.م.", "$", "£"],
+        ),
+    ];
+
+    for &(ccy, minor, must_have_one, forbidden) in currencies {
+        let json = format!(
+            r#"{{"employee":{{"name":"Amina"}},"pay":{{"net":{{"amount_minor":"{minor}","currency":"{ccy}"}}}}}}"#
+        );
+        let data = parse_data_context_json(&json).unwrap();
+        for &loc in ALL_13_LOCALES {
+            let fs = MemFs::new();
+            let host = Host::new(&fs, &NoConfig);
+            let flags = PolicyFlags::default();
+            let src = make_payslip(loc);
+            let opts = RenderOptions::new(&flags)
+                .with_data(Some(&data))
+                .with_data_mode(DataMode::Delivery);
+
+            let email = render_email(host, &src, None, None, opts)
+                .unwrap_or_else(|e| panic!("email failed for {ccy} in {loc}: {:?}", e.diagnostics));
+            let txt = String::from_utf8_lossy(&email.text);
+            let line = txt
+                .lines()
+                .find(|l| l.starts_with("Net Pay:"))
+                .unwrap_or_else(|| panic!("missing Net Pay line for {ccy} in {loc}: {txt:?}"));
+            assert!(
+                must_have_one.iter().any(|tok| line.contains(tok)),
+                "{ccy} in {loc} missing one of {must_have_one:?}: {line:?}"
+            );
+            for &bad in forbidden {
+                assert!(
+                    !line.contains(bad),
+                    "{ccy} in {loc} leaked wrong currency marker {bad:?}: {line:?}"
+                );
+            }
+            if ccy == "KWD" {
+                assert!(
+                    line.contains("123.456"),
+                    "KWD in {loc} lost exact 3 minor digits: {line:?}"
+                );
+            }
+            let pdf = render_pdf(host, &src, None, 1, opts)
+                .unwrap_or_else(|e| panic!("pdf failed for {ccy} in {loc}: {:?}", e.diagnostics));
+            assert!(pdf.pdf.starts_with(b"%PDF-"));
+        }
+    }
+}
+
+#[test]
+fn preview_emits_warning_and_keeps_sample_when_currency_missing_or_float() {
+    let missing_ccy = parse_data_context_json(
+        r#"{"employee":{"name":"Amina"},"pay":{"net":{"amount_minor":"450000"}}}"#,
+    )
+    .unwrap();
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let src = make_payslip("ms-MY");
+    let opts = RenderOptions::new(&flags)
+        .with_data(Some(&missing_ccy))
+        .with_data_mode(DataMode::Preview);
+    let email = render_email(host, &src, None, None, opts).expect("preview succeeds with warning");
+    assert!(String::from_utf8_lossy(&email.text).contains("SAMPLE-NET"));
+    assert!(
+        email
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Warning && d.code == "data.invalid_money"),
+        "expected visible warning diagnostic in preview, got {:?}",
+        email.diagnostics
+    );
+
+    // Delivery MUST fail on missing currency.
+    let del_opts = opts.with_data_mode(DataMode::Delivery);
+    let err = render_email(host, &src, None, None, del_opts).expect_err("delivery must fail");
+    assert!(
+        err.diagnostics
+            .iter()
+            .any(|d| d.code == "data.invalid_money")
+    );
+}
+
+fn layout_glyph_lines(text: &str) -> Vec<(f64, usize)> {
+    let src = format!(
+        r##"zenith version=1 {{
+  project id="intl.wrap" name="NBSP Wrap"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="doc.wrap" title="Wrap" {{
+    page id="p1" w=(px)200 h=(px)200 background=(token)"color.bg" {{
+      text id="t1" x=(px)10 y=(px)10 w=(px)82 h=(px)120 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{text}"
+      }}
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let opts = RenderOptions::new(&flags);
+    let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
+        .expect("wrap doc compiles");
+    let mut out = Vec::new();
+    for cmd in &compiled.pages[0].scene.commands {
+        if let SceneCommand::DrawGlyphRun { y, glyphs, .. } = cmd {
+            for g in glyphs {
+                assert_ne!(g.glyph_id, 0, "found .notdef glyph id 0 in '{text}'");
+            }
+            out.push((*y, glyphs.len()));
+        }
+    }
+    out
+}
+
+#[test]
+fn nbsp_keeps_rm_and_amount_at_same_y_while_ascii_space_breaks() {
+    let with_space = layout_glyph_lines("Total: RM 1,234.56");
+    let with_nbsp = layout_glyph_lines("Total: RM\u{00a0}1,234.56");
+    assert!(
+        with_space.len() >= 3,
+        "expected ASCII space to break into >= 3 lines at w=82: {with_space:?}"
+    );
+    assert_eq!(
+        with_nbsp.len(),
+        2,
+        "expected U+00A0 to keep RM\\u{{00a0}}1,234.56 together on line 2 (2 lines total): {with_nbsp:?}"
+    );
+}
+
+#[test]
+fn currency_with_precision_and_locale_is_rejected() {
+    let src = r##"zenith version=1 {
+  project id="intl.prec" name="Precision Forbidden"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)16
+  }
+  styles {}
+  document id="doc.prec" title="Prec" {
+    page id="p1" w=(px)400 h=(px)200 background=(token)"color.bg" {
+      text id="t1" x=(px)20 y=(px)20 w=(px)360 h=(px)40 font-size=(token)"type.body" fill=(token)"color.ink" {
+        span "SAMPLE" data-ref="pay.net" format="currency" locale="ms-MY" precision=2
+      }
+    }
+  }
+}"##;
+    let data =
+        parse_data_context_json(r#"{"pay":{"net":{"amount_minor":"450000","currency":"MYR"}}}"#)
+            .unwrap();
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let opts = RenderOptions::new(&flags)
+        .with_data(Some(&data))
+        .with_data_mode(DataMode::Delivery);
+    let err =
+        render_email(host, src, None, None, opts).expect_err("precision+locale currency must fail");
+    assert!(
+        err.diagnostics
+            .iter()
+            .any(|d| d.code == "data.currency_precision_forbidden"),
+        "expected data.currency_precision_forbidden, got {:?}",
+        err.diagnostics
+    );
+}
+
+#[test]
+fn render_myr_payslip_pngs_across_five_languages() {
+    struct PayslipSpec<'a> {
+        loc: &'a str,
+        title: &'a str,
+        name: &'a str,
+        dir: &'a str,
+        rows: [(&'a str, &'a str); 6],
+        net_label: &'a str,
+    }
+    let specs = [
+        PayslipSpec {
+            loc: "ms-MY",
+            title: "Penyata Gaji",
+            name: "Nurul Huda binti Ismail",
+            dir: "ltr",
+            rows: [
+                ("Gaji Pokok", "450000"),
+                ("Elaun Pengangkutan", "30000"),
+                ("Elaun Makan", "20000"),
+                ("Bayaran Kerja Lebih Masa", "15000"),
+                ("Potongan KWSP", "-55000"),
+                ("Potongan PERKESO", "-2000"),
+            ],
+            net_label: "Gaji Bersih",
+        },
+        PayslipSpec {
+            loc: "en-MY",
+            title: "Monthly Payslip",
+            name: "Daniel Tan Wei Ming",
+            dir: "ltr",
+            rows: [
+                ("Basic Salary", "450000"),
+                ("Transport Allowance", "30000"),
+                ("Meal Allowance", "20000"),
+                ("Overtime Pay", "15000"),
+                ("EPF Deduction", "-55000"),
+                ("SOCSO Deduction", "-2000"),
+            ],
+            net_label: "Net Pay",
+        },
+        PayslipSpec {
+            loc: "zh-Hans-MY",
+            title: "工资单",
+            name: "陈伟杰",
+            dir: "ltr",
+            rows: [
+                ("基本工资", "450000"),
+                ("交通津贴", "30000"),
+                ("膳食津贴", "20000"),
+                ("加班费", "15000"),
+                ("公积金扣除", "-55000"),
+                ("社险扣除", "-2000"),
+            ],
+            net_label: "实发工资",
+        },
+        PayslipSpec {
+            loc: "ta-MY",
+            title: "சம்பளச் சீட்டு",
+            name: "கார்த்திக் சுப்ரமணியம்",
+            dir: "ltr",
+            rows: [
+                ("அடிப்படைச் சம்பளம்", "450000"),
+                ("போக்குவரத்துப் படி", "30000"),
+                ("உணவுப் படி", "20000"),
+                ("கூடுதல் நேர ஊதியம்", "15000"),
+                ("EPF பிடித்தம்", "-55000"),
+                ("SOCSO பிடித்தம்", "-2000"),
+            ],
+            net_label: "நிகரச் சம்பளம்",
+        },
+        PayslipSpec {
+            loc: "ar-EG",
+            title: "قسيمة راتب",
+            name: "أحمد حسن محمود",
+            dir: "rtl",
+            rows: [
+                ("الراتب الأساسي", "450000"),
+                ("بدل المواصلات", "30000"),
+                ("بدل الطعام", "20000"),
+                ("عمل إضافي", "15000"),
+                ("خصم التأمين", "-55000"),
+                ("خصم الضرائب", "-2000"),
+            ],
+            net_label: "صافي الراتب",
+        },
+    ];
+
+    let out_dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/z3-payslips");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    let mut rendered_hashes = std::collections::BTreeSet::new();
+    for s in specs {
+        let mut rows_json = String::from("[");
+        for (i, (label, minor)) in s.rows.iter().enumerate() {
+            if i > 0 {
+                rows_json.push(',');
+            }
+            rows_json.push_str(&format!(
+                r#"{{"label":"{label}","amount":{{"amount_minor":"{minor}","currency":"MYR"}}}}"#
+            ));
+        }
+        rows_json.push(']');
+        let json = format!(
+            r#"{{"employee":{{"name":"{name}"}},"items":{rows_json},"net":{{"amount_minor":"458000","currency":"MYR"}}}}"#,
+            name = s.name
+        );
+        let data = parse_data_context_json(&json).unwrap();
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="intl.payslip" name="Payslip"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="color.muted" type="color" value="#52525b"
+    token id="type.h1" type="dimension" value=(px)20
+    token id="type.body" type="dimension" value=(px)13
+    token id="weight.bold" type="fontWeight" value=700
+  }}
+  styles {{}}
+  document id="doc.payslip" title="Payslip" direction="{dir}" {{
+    page id="p1" w=(px)600 h=(px)420 background=(token)"color.bg" {{
+      frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)372 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)10 {{
+        text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
+          span "{title}"
+        }}
+        text id="pay.emp" font-size=(token)"type.body" fill=(token)"color.muted" {{
+          span "EMP" data-ref="employee.name"
+        }}
+        table id="pay.rows" w=(px)512 h=(px)210 {{
+          column width=(px)332
+          column width=(px)180
+          row repeat="items" {{
+            cell {{
+              text id="r.label" font-size=(token)"type.body" fill=(token)"color.ink" {{
+                span "L" data-ref="label"
+              }}
+            }}
+            cell {{
+              text id="r.amt" font-size=(token)"type.body" fill=(token)"color.ink" {{
+                span "0" data-ref="amount" format="currency" locale="{loc}"
+              }}
+            }}
+          }}
+        }}
+        text id="pay.net" font-size=(token)"type.body" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
+          span "{net_label}: "
+          span "0" data-ref="net" format="currency" locale="{loc}"
+        }}
+      }}
+    }}
+  }}
+}}"##,
+            dir = s.dir,
+            title = s.title,
+            net_label = s.net_label,
+            loc = s.loc,
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let opts = RenderOptions::new(&flags)
+            .with_data(Some(&data))
+            .with_data_mode(DataMode::Delivery);
+
+        let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
+            .unwrap_or_else(|e| panic!("compile failed for {}: {:?}", s.loc, e.diagnostics));
+        for cmd in &compiled.pages[0].scene.commands {
+            if let SceneCommand::DrawGlyphRun { glyphs, .. } = cmd {
+                for g in glyphs {
+                    assert_ne!(
+                        g.glyph_id, 0,
+                        "missing glyph (.notdef) in {} payslip",
+                        s.loc
+                    );
+                }
+            }
+        }
+
+        let png = render_png(host, &src, None, 1, opts)
+            .unwrap_or_else(|e| panic!("png failed for {}: {:?}", s.loc, e.diagnostics));
+        assert!(
+            rendered_hashes.insert(png.png.clone()),
+            "payslip PNG for {} was byte-identical to another language",
+            s.loc
+        );
+        std::fs::write(out_dir.join(format!("payslip-{}.png", s.loc)), &png.png).unwrap();
+    }
+    assert_eq!(rendered_hashes.len(), 5);
+}

@@ -3722,6 +3722,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenith-intl"
+version = "0.4.0"
+
+[[package]]
 name = "zenith-layout"
 version = "0.4.0"
 dependencies = [
@@ -3764,6 +3768,7 @@ dependencies = [
  "zenith-core",
  "zenith-fonts-fallback",
  "zenith-geometry",
+ "zenith-intl",
  "zenith-layout",
  "zenith-motion",
  "zenith-perception",
@@ -3821,6 +3826,7 @@ dependencies = [
  "zenith-core",
  "zenith-fonts-fallback",
  "zenith-geometry",
+ "zenith-intl",
  "zenith-layout",
  "zenith-motion",
 ]

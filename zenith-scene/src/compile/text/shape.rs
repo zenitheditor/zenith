@@ -15,7 +15,9 @@ use zenith_layout::{
 use crate::ir::{Color, SceneCommand, SceneGlyph};
 
 use super::super::util::resolve_property_dimension_px;
-use super::bidi::{ParagraphLevels, break_pieces, shape_leveled, split_whitespace_indexed};
+use super::bidi::{
+    ParagraphLevels, break_pieces, is_breakable_whitespace, shape_leveled, split_whitespace_indexed,
+};
 use super::ctx::{NodeShape, ShapeEnv};
 
 /// The bundled monospace family used for `code` spans and the `code` node.
@@ -371,12 +373,12 @@ pub(in crate::compile) fn shape_words(
             .text
             .chars()
             .next()
-            .is_some_and(|c| c.is_whitespace());
+            .is_some_and(is_breakable_whitespace);
         let span_ends_with_ws = shaped
             .text
             .chars()
             .next_back()
-            .is_some_and(|c| c.is_whitespace());
+            .is_some_and(is_breakable_whitespace);
         // The first word produced from THIS span is glued to the previous word
         // only when this span is source-adjacent to the previous one: neither
         // side had whitespace at the boundary. All later words of this span are
