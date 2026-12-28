@@ -31,11 +31,21 @@ pub(in crate::compile) fn explicit_direction(text: &TextNode) -> Option<TextDire
 /// span text decides (UAX #9 rules P2 and P3). Text with no strong character
 /// is LTR.
 pub(in crate::compile) fn node_direction(text: &TextNode) -> TextDirection {
+    node_direction_with_default(text, TextDirection::Ltr)
+}
+
+/// The base direction of `text`, falling back to `default_dir` (the document
+/// direction) when the text has no explicit `direction` and no strong
+/// directional characters (e.g. purely numeric cells in an RTL document).
+pub(in crate::compile) fn node_direction_with_default(
+    text: &TextNode,
+    default_dir: TextDirection,
+) -> TextDirection {
     explicit_direction(text).unwrap_or_else(|| {
         text.spans
             .iter()
             .find_map(|span| detect_direction(&span.text))
-            .unwrap_or(TextDirection::Ltr)
+            .unwrap_or(default_dir)
     })
 }
 

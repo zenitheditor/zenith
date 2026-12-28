@@ -34,6 +34,23 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
     include_pages: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    if let Some(tag) = doc.locale.as_deref()
+        && zenith_intl::resolve_locale(tag).is_none()
+    {
+        let supported: Vec<&str> = zenith_intl::data_generated::LOCALES
+            .iter()
+            .map(|l| l.tag)
+            .collect();
+        diagnostics.push(Diagnostic::error(
+            "document.invalid_locale",
+            format!(
+                "document 'locale' value {tag:?} is not supported; expected one of: {}",
+                supported.join(", ")
+            ),
+            None,
+            None,
+        ));
+    }
     let numbers = super::super::util::resolve_doc_numbers(doc);
     let native_digits = super::super::util::doc_uses_native_digits(doc);
     let sc = SubCtx {
@@ -803,13 +820,15 @@ fn substitute_spans(
                                     sc.row_index,
                                 ));
                             } else {
-                                match try_format_data_value(value, fmt) {
+                                match try_format_number_or_percent_locale(value, fmt, sc).or_else(
+                                    || {
+                                        try_format_data_value(value, fmt).map(|f| {
+                                            apply_numbers_to_formatted(f, fmt, sc.native_digits)
+                                        })
+                                    },
+                                ) {
                                     Some(formatted) => {
-                                        span.text = apply_numbers_to_formatted(
-                                            formatted,
-                                            fmt,
-                                            sc.native_digits,
-                                        );
+                                        span.text = formatted;
                                     }
                                     None => diagnostics.push(delivery_format_diag(
                                         subject_id,
@@ -1040,6 +1059,71 @@ fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
     // LRI adds 3 UTF-8 bytes before the signed number; stripped LRM removed `stripped`.
     let delta = 3isize - stripped;
     (format!("{prefix}\u{2066}{number}\u{2069}{suffix}"), delta)
+}
+
+fn try_format_number_or_percent_locale(
+    raw: &str,
+    fmt: &DataFormat,
+    sc: SubCtx<'_>,
+) -> Option<String> {
+    let loc = sc.doc_locale.and_then(zenith_intl::resolve_locale)?;
+    let (precision, is_percent) = match fmt {
+        DataFormat::Number { precision } => (precision.unwrap_or(0) as usize, false),
+        DataFormat::Percent { precision } => (precision.unwrap_or(1) as usize, true),
+        DataFormat::Currency { .. } | DataFormat::Date { .. } => return None,
+    };
+    let val: f64 = raw.trim().parse().ok()?;
+    if !val.is_finite() {
+        return None;
+    }
+    let scaled = if is_percent { val * 100.0 } else { val };
+    let negative = scaled < 0.0;
+    let fixed = format!("{:.*}", precision, scaled.abs());
+    let (int_part, frac_part) = match fixed.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (fixed.as_str(), None),
+    };
+    let grouped = apply_locale_grouping(int_part, loc);
+    let mut out = String::with_capacity(grouped.len() + precision + 8);
+    if negative {
+        out.push_str(loc.minus_sign);
+    }
+    out.push_str(&grouped);
+    if let Some(frac) = frac_part
+        && !frac.is_empty()
+    {
+        out.push_str(loc.decimal_sep);
+        out.push_str(frac);
+    }
+    if is_percent {
+        out.push_str(loc.percent_suffix);
+    }
+    if sc.native_digits {
+        out = zenith_intl::money::to_arabic_indic(&out);
+    }
+    Some(out)
+}
+
+fn apply_locale_grouping(digits: &str, loc: &zenith_intl::LocaleData) -> String {
+    let primary = loc.primary_group as usize;
+    let secondary = loc.secondary_group as usize;
+    if primary == 0 || digits.len() <= primary {
+        return digits.to_owned();
+    }
+    let bytes = digits.as_bytes();
+    let mut chunks: Vec<&str> = Vec::new();
+    let mut end = bytes.len();
+    let first_start = end - primary;
+    chunks.push(&digits[first_start..end]);
+    end = first_start;
+    let step = if secondary > 0 { secondary } else { primary };
+    while end > 0 {
+        let start = end.saturating_sub(step);
+        chunks.push(&digits[start..end]);
+        end = start;
+    }
+    chunks.reverse();
+    chunks.join(loc.group_sep)
 }
 
 fn apply_numbers_to_formatted(formatted: String, fmt: &DataFormat, native_digits: bool) -> String {

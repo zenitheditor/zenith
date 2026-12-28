@@ -234,7 +234,7 @@ fn lower_page(
             page_h,
             is_recto,
             doc.mirror_margins.unwrap_or(false),
-            doc.page_progression.as_deref() == Some("rtl"),
+            crate::compile::util::doc_is_rtl(doc),
         ),
         footnote_markers: collect_footnote_markers(page),
         no_boxes: NodeBoxes::new(),

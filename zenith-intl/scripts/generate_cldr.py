@@ -41,6 +41,87 @@ PINNED_SHA256: dict[str, str] = {
     "cldr-json/cldr-numbers-full/main/ar-SA/numbers.json": "1524aabf596f00e375a998dbdbeab5a2b71015ca72663f44df26422af46d9ca7",
     "cldr-json/cldr-numbers-full/main/ar-SA/currencies.json": "94af76c4333c081b8175c3e35a07b496544cc9f235eea72c7dc3f5deee38c7e0",
     "cldr-json/cldr-dates-full/main/ar-SA/ca-gregorian.json": "ffb788d15cf6307aa8f27e964717163f805a0d16c8eea44a3f136198e3382bc9",
+    "cldr-json/cldr-dates-full/main/ar-BH/ca-gregorian.json": "8707a2d9cb1b64218a14b20c14780369a08e129251bbd75cd030cae6330bc9c3",
+    "cldr-json/cldr-dates-full/main/ar-KW/ca-gregorian.json": "45fe8bfd8d34fda9152b59dc794a14d336ad75090c54a4ee9f0cff1fc8ee4d68",
+    "cldr-json/cldr-dates-full/main/ar-OM/ca-gregorian.json": "b0b0fe43fbcc7897af7755f704cccc04fbf177177aec640a9c9932fff0bbbd7d",
+    "cldr-json/cldr-dates-full/main/ar-QA/ca-gregorian.json": "326c98ba139ce7dc82cba0febba9350cb02eb7c648396aa74c9aa841e32590c5",
+    "cldr-json/cldr-dates-full/main/de-AT/ca-gregorian.json": "cbfc09dde54cc12874254317bb66426df3d5d5703a69964d71bec9f6fbcca73a",
+    "cldr-json/cldr-dates-full/main/de-CH/ca-gregorian.json": "7de8857ce2dd9339c5155f24c45f73a1827064e02d4273092258005209669af2",
+    "cldr-json/cldr-dates-full/main/de/ca-gregorian.json": "0ce683becd73d18ab80a9224e02d40ae5ece0b06e6a4da402382bb8defe95aa4",
+    "cldr-json/cldr-dates-full/main/en-AU/ca-gregorian.json": "e5430b7f04b2408ff3df929fe92b60ab54cbb2b32d91fb871936a571a7e67f96",
+    "cldr-json/cldr-dates-full/main/en-CA/ca-gregorian.json": "d821b600ef5f47a2e5ce7103e17558b168824b182564f06116b3bfc23b24f85e",
+    "cldr-json/cldr-dates-full/main/en-IN/ca-gregorian.json": "5eb5d61e8c535b1211661a75ddf8cbc78c51d0829329ee8fbc38097d3bc33f23",
+    "cldr-json/cldr-dates-full/main/es/ca-gregorian.json": "7c71a54a232254006ddf14a5905af158c12d01be979266805f0db54a28b3bcb3",
+    "cldr-json/cldr-dates-full/main/fil/ca-gregorian.json": "e9d66621fbaa6739b47086d339e8bf58fbe4622e6b18fb4527d7f74be2af27f5",
+    "cldr-json/cldr-dates-full/main/fr/ca-gregorian.json": "8abdc66eaf000f18dd4903aee02287118a05c37fd67c89a7acaa0a61dc98b66d",
+    "cldr-json/cldr-dates-full/main/hi/ca-gregorian.json": "0276b7a5905fec5f380bcb22f746081e0240a452a8b6035c802da823a8d0b819",
+    "cldr-json/cldr-dates-full/main/id/ca-gregorian.json": "06ac0e047658bf1bd1c479f3a0e73267b90d6ee49af47e46264198e9e0c0118a",
+    "cldr-json/cldr-dates-full/main/it/ca-gregorian.json": "c64788c05c0e231ba88212591cef1f96a9e23353bc5352f520b3b0eef2cba9e7",
+    "cldr-json/cldr-dates-full/main/ja/ca-gregorian.json": "2b24156ac6cf7a02fa7e8fb680225e07fc6fe3589aa6c95b9cf02a596e237434",
+    "cldr-json/cldr-dates-full/main/ko/ca-gregorian.json": "4529762675b680cc82d7facd4412acd1c3d5f734d7b7c05490dbca2c80d8b502",
+    "cldr-json/cldr-dates-full/main/nl/ca-gregorian.json": "c8a74a22acdd54791f24e28e49dfb98673134665480e094b0e68fa737f796627",
+    "cldr-json/cldr-dates-full/main/pl/ca-gregorian.json": "d9bfd609e1b8f8d8ce773b4b769e24a0fbc664ede12b6b6fd3fd6bd4aeea2fd2",
+    "cldr-json/cldr-dates-full/main/pt-PT/ca-gregorian.json": "869a8e2fe919f5f80725ae1c0eb1c87a0b6e53ecc397b6ca4056982262b2708c",
+    "cldr-json/cldr-dates-full/main/pt/ca-gregorian.json": "72752f98a7effecabda1bdd6226e34231d343a4f7371792d65290280223d4f4b",
+    "cldr-json/cldr-dates-full/main/th/ca-gregorian.json": "3b78cac22c6c03dfbde34e92adfe19ca5a8a6aac12db19fa92ca20e8d387689c",
+    "cldr-json/cldr-dates-full/main/tr/ca-gregorian.json": "1e5380cd5fc55f7d99125f2a9f28f5137c882c43585ada14a613f0af5fbc137a",
+    "cldr-json/cldr-dates-full/main/vi/ca-gregorian.json": "9507538dab476623d46823658daffaee17fddc114f1ad5ba541701ee59a4d1c5",
+    "cldr-json/cldr-dates-full/main/zh-Hant-HK/ca-gregorian.json": "b9f58088e1cf82a232ccb0353079fda0488da3111f4dde04a77a4755894f30a4",
+    "cldr-json/cldr-dates-full/main/zh-Hant/ca-gregorian.json": "c387c7751521d62e12d2e395dd1a79b051bdfd47627bb2bfaf7de7594edd1119",
+    "cldr-json/cldr-numbers-full/main/ar-BH/currencies.json": "c8594efbecccfbbeeff7633050b178ccd9633a54abbc612776c4b4be923dd49e",
+    "cldr-json/cldr-numbers-full/main/ar-BH/numbers.json": "8f30ad19fb75d17ea24cf26da0d4a4c99db6cc7e3d1d67600313f84d02ac8372",
+    "cldr-json/cldr-numbers-full/main/ar-KW/currencies.json": "47c02fecda127a6a4efaf46438da61ccb6e959cdad50a4297fc47493769b6c49",
+    "cldr-json/cldr-numbers-full/main/ar-KW/numbers.json": "68bdb638c927a6d9422b7ac55fa0db43f80c7e1fd2faf9ee813cf553be342628",
+    "cldr-json/cldr-numbers-full/main/ar-OM/currencies.json": "3df7d807c0dca581aad4bcfcd090a6bf9b2575258043dcaee94f58ffb49230d0",
+    "cldr-json/cldr-numbers-full/main/ar-OM/numbers.json": "82f7dfe2528fe0d3b0df966b718457777053fd6579f63f8efa2f0dd933c3c300",
+    "cldr-json/cldr-numbers-full/main/ar-QA/currencies.json": "c59895713fb959b4eeda8cee602ca90fa93b4b24de9158cf55eb7bfcd3ea87ac",
+    "cldr-json/cldr-numbers-full/main/ar-QA/numbers.json": "edfd9c41bed4c57da4e18f9336657afed0f49e38fceab604532ca002928d2c60",
+    "cldr-json/cldr-numbers-full/main/de-AT/currencies.json": "d818ae1fa58ffbd31af688c1f52f573763fca68286deee4a74a2d43c9c4efd26",
+    "cldr-json/cldr-numbers-full/main/de-AT/numbers.json": "dabf5fbdac0ef929e0e23f84f0ba7e161f76768292c53a104dc78632d037e6ba",
+    "cldr-json/cldr-numbers-full/main/de-CH/currencies.json": "bc9840be660a86fef98eb40f16820a69e3e22e10189909a245e9a61ae86e1e82",
+    "cldr-json/cldr-numbers-full/main/de-CH/numbers.json": "78cc97217b4db7208562aafb4271b8fe406891cd9541324a5a43950082f9cda5",
+    "cldr-json/cldr-numbers-full/main/de/currencies.json": "3789758ee750ddd2a3aa27f6610eae40e5f70cd585b6573ad1e5734f743e5d00",
+    "cldr-json/cldr-numbers-full/main/de/numbers.json": "e8ab22c6d7a1ed1f1fc71c4bf0da7ba57a32a46c7ead5ad8e36f40563c18c00f",
+    "cldr-json/cldr-numbers-full/main/en-AU/currencies.json": "a7995cc8438fe9c20c9c7b813687b0b44c1a8aad49daeb2dbb24a27735f952f4",
+    "cldr-json/cldr-numbers-full/main/en-AU/numbers.json": "1b59c9a17b61f6214dbe0c6cbae4dd26797fe3d07423ab6bcb39b5cc3f81e9af",
+    "cldr-json/cldr-numbers-full/main/en-CA/currencies.json": "74db1e8acba57e265ded96ece4124a386cf5f8ced1424163b4af3b43adfea5cc",
+    "cldr-json/cldr-numbers-full/main/en-CA/numbers.json": "245835be7c56ec02a617316dcda93ba27b34a332d6db794884f41b3c990550e1",
+    "cldr-json/cldr-numbers-full/main/en-IN/currencies.json": "af6048b8fba8a400608f0a8c6f4183bcc249fc3a820ff14975511869cee864f1",
+    "cldr-json/cldr-numbers-full/main/en-IN/numbers.json": "599388d3368e9cd97a6834887395cff21d8d4d06ba319b33111c50cae050f71d",
+    "cldr-json/cldr-numbers-full/main/es/currencies.json": "9f7e9eea22088036ad7c4a2ae5e9bc4b8b7469be56bd5ce00a1f652a0aa9cfe0",
+    "cldr-json/cldr-numbers-full/main/es/numbers.json": "5b4cbfbb9ae7b858ad9f76ffc93a24c91346c2c4c2fcbc5630084929f9f3d635",
+    "cldr-json/cldr-numbers-full/main/fil/currencies.json": "fbfb5dce903927bc5efc04373d2b83b17f46a104432bb1c4f1ad53a1d4559afa",
+    "cldr-json/cldr-numbers-full/main/fil/numbers.json": "38e144d24e5d941d55149b44a8a7bf9e8c73f70e8b3d1928748796406537a957",
+    "cldr-json/cldr-numbers-full/main/fr/currencies.json": "c0445e7d65373794f9a1616c52867e90f790a843769957db064253c37d8f460f",
+    "cldr-json/cldr-numbers-full/main/fr/numbers.json": "f18f89da2e35b477626c21577e509583cd7831e651caccef2d82799b5c8c93e8",
+    "cldr-json/cldr-numbers-full/main/hi/currencies.json": "a122947d4f8d04084efd330ffedde829f80f8e8fd752d5338d6683115246d9ad",
+    "cldr-json/cldr-numbers-full/main/hi/numbers.json": "8aa092c2e983e0c3d9deb5d6f95ed61f0070557a8ac7045e2bba7f93013d0efc",
+    "cldr-json/cldr-numbers-full/main/id/currencies.json": "5d42fe4ce23381ef72f285f70b48cca2df0eae3746370208008606e6ebf60fde",
+    "cldr-json/cldr-numbers-full/main/id/numbers.json": "f9d04452e21b29203467897286e6d2abc0a653bfa7f9c324a047cbe33075252d",
+    "cldr-json/cldr-numbers-full/main/it/currencies.json": "c3d7857a6cb425599d61d7fce4ae5ea5e66bb8c32627d60024f8474ee2abddfb",
+    "cldr-json/cldr-numbers-full/main/it/numbers.json": "a0a4e8d32f24807436247bcc1e188e8cb7191bd069e07e9eda0b3973b4692bc2",
+    "cldr-json/cldr-numbers-full/main/ja/currencies.json": "b2c7f45398ba1dd45eeae99c06acf4e352b87d9bfb31e8bf543d01dc32181c0c",
+    "cldr-json/cldr-numbers-full/main/ja/numbers.json": "5892d4e7a0a6768eb10f4d471c8b15c1642f30eaccf5e44d17bb1ce17f08a376",
+    "cldr-json/cldr-numbers-full/main/ko/currencies.json": "365543899b6a2494e3c741ac46fad90c0644ff951547a051cd10c7018020dd26",
+    "cldr-json/cldr-numbers-full/main/ko/numbers.json": "2d6014a9d294f011f93524d6c642a1263b4e7f80f490a46dce5ea404800f5edf",
+    "cldr-json/cldr-numbers-full/main/nl/currencies.json": "d776e892ca7261e093968a6dd0994a7cbb926e8d0e953c57bfafe85ac29054bc",
+    "cldr-json/cldr-numbers-full/main/nl/numbers.json": "13d755dac1f0b9fd314d7cee083ddc530a924d3797978ce4a254c13656ad83b8",
+    "cldr-json/cldr-numbers-full/main/pl/currencies.json": "80590fba0b61ff3f6497db169d0b81871413db618767a9248e89a5115ba58ae9",
+    "cldr-json/cldr-numbers-full/main/pl/numbers.json": "aebf983ac811e4711fad6c4778cec82fd8c10b0edd476f1d446e50bab6dd4e65",
+    "cldr-json/cldr-numbers-full/main/pt-PT/currencies.json": "3b465f58a7851d75a8aedb8f5a3c9487a4c2cfb41a437c429670973e2477df0d",
+    "cldr-json/cldr-numbers-full/main/pt-PT/numbers.json": "c6e79037fea5b67f438c518f0e815b945297f812eb96d1b532549367941e8a4d",
+    "cldr-json/cldr-numbers-full/main/pt/currencies.json": "56511efcc42adcfb216c7f67c3e2a0b18e34a6aaa537600106b5f1a9a9640974",
+    "cldr-json/cldr-numbers-full/main/pt/numbers.json": "a9ffb67f72a8c8d185e0d12100ebe131c9b49115d2b75001fcf7782b7d63afdc",
+    "cldr-json/cldr-numbers-full/main/th/currencies.json": "c08ccb063d0f9b32bc2f141d9498df851d8bd063cba7865dc43377013f06bd77",
+    "cldr-json/cldr-numbers-full/main/th/numbers.json": "26e45e9e5ef83e01225d927acce57104a76ea4db60b6088ae20251a61ad38f49",
+    "cldr-json/cldr-numbers-full/main/tr/currencies.json": "ce420a9f11898173146fa6f89f955bd857a6788a7ec1edf6f5b3ed870950238e",
+    "cldr-json/cldr-numbers-full/main/tr/numbers.json": "88d5658ec7e6f1cb6f9056986ceae636b3d4b0cb07199a433074d6d21da3d204",
+    "cldr-json/cldr-numbers-full/main/vi/currencies.json": "eb84fa0572840f4ba6aca587788f7c3b2fbfea62f52629fd1c778097401d3ddc",
+    "cldr-json/cldr-numbers-full/main/vi/numbers.json": "881c15c0770f6439ecf56c62dd293c7ee8e629ee1ad88296099ff8c1d788946a",
+    "cldr-json/cldr-numbers-full/main/zh-Hant-HK/currencies.json": "37584dcb821da0f532b7c007496dfe2a64e2ba6cfa5459507bba530f9f9e4ef3",
+    "cldr-json/cldr-numbers-full/main/zh-Hant-HK/numbers.json": "643ffde5cb26a9e65ca315d9d79f777dac3ad1b5aca0bf623cdc1d4b84af0c33",
+    "cldr-json/cldr-numbers-full/main/zh-Hant/currencies.json": "e73609919627c7403c470d37b3d30cc8f5f1e6df0da68624756a466768c8b7d8",
+    "cldr-json/cldr-numbers-full/main/zh-Hant/numbers.json": "705585a92dd04b04383ada2900f743b70f42bd3928e95294fcc3e747d2bf8a4d",
     "cldr-json/cldr-numbers-full/main/ar-AE/numbers.json": "bc8c53eb0b83f0fd4b782b151efcd4ab2fe398f1527d38332e59c2e10623f760",
     "cldr-json/cldr-numbers-full/main/ar-AE/currencies.json": "1538602cf58b9ce53170197fb456bd4c5f1974cd59bbfda8a16e77254c7596d2",
     "cldr-json/cldr-dates-full/main/ar-AE/ca-gregorian.json": "6ddc94354cca6306abac1daad11c7d1fbfa2c074f40de4ff2a571cb86beb174c",
@@ -102,6 +183,33 @@ LOCALE_SPECS: list[tuple[str, str, str, str, bool]] = [
     ("ar-EG", "ar-EG", "EG", "ar", True),
     ("ar-SA", "ar-SA", "SA", "ar", True),
     ("ar-AE", "ar-AE", "AE", "ar", True),
+    ("de-DE", "de", "DE", "de", False),
+    ("de-AT", "de-AT", "AT", "de", False),
+    ("de-CH", "de-CH", "CH", "de", False),
+    ("fr-FR", "fr", "FR", "fr", False),
+    ("es-ES", "es", "ES", "es", False),
+    ("it-IT", "it", "IT", "it", False),
+    ("nl-NL", "nl", "NL", "nl", False),
+    ("pt-BR", "pt", "BR", "pt", False),
+    ("pt-PT", "pt-PT", "PT", "pt", False),
+    ("pl-PL", "pl", "PL", "pl", False),
+    ("tr-TR", "tr", "TR", "tr", False),
+    ("id-ID", "id", "ID", "id", False),
+    ("th-TH", "th", "TH", "th", False),
+    ("vi-VN", "vi", "VN", "vi", False),
+    ("fil-PH", "fil", "PH", "fil", False),
+    ("hi-IN", "hi", "IN", "hi", False),
+    ("en-IN", "en-IN", "IN", "en", False),
+    ("en-AU", "en-AU", "AU", "en", False),
+    ("en-CA", "en-CA", "CA", "en", False),
+    ("ja-JP", "ja", "JP", "ja", False),
+    ("ko-KR", "ko", "KR", "ko", False),
+    ("zh-Hant-TW", "zh-Hant", "TW", "zh", False),
+    ("zh-Hant-HK", "zh-Hant-HK", "HK", "zh", False),
+    ("ar-QA", "ar-QA", "QA", "ar", True),
+    ("ar-KW", "ar-KW", "KW", "ar", True),
+    ("ar-BH", "ar-BH", "BH", "ar", True),
+    ("ar-OM", "ar-OM", "OM", "ar", True),
 ]
 
 LIKELY_KEYS = ["ar", "en", "ms", "ta", "zh"]
@@ -113,8 +221,8 @@ DATE_TOKENS = {
     "d": "{d}", "dd": "{dd}",
 }
 TIME_TOKENS = {
-    "HH": "{HH}", "H": "{HH}", "h": "{h}", "hh": "{h}",
-    "mm": "{MM}", "a": "{ampm}",
+    "HH": "{HH}", "H": "{HH}", "h": "{h}", "hh": "{h}", "K": "{h}",
+    "mm": "{MM}", "a": "{ampm}", "B": "{ampm}",
 }
 
 
@@ -264,9 +372,10 @@ def parse_plural_rule(expr: str) -> list[list[dict]]:
     or_groups: list[list[dict]] = []
     for or_part in body.split(" or "):
         rels: list[dict] = []
+        drop_group = False
         for and_part in or_part.split(" and "):
             m = re.fullmatch(
-                r"\s*([nivwft])\s*(?:%\s*(\d+)\s*)?(=|!=)\s*([0-9.,~ ]+)\s*",
+                r"\s*([nivwfte])\s*(?:%\s*(\d+)\s*)?(=|!=)\s*([0-9.,~ ]+)\s*",
                 and_part.strip(),
             )
             if not m:
@@ -281,13 +390,22 @@ def parse_plural_rule(expr: str) -> list[list[dict]]:
                 else:
                     val = int(item)
                     ranges.append((val, val))
+            # Non-compact formatting always has compact exponent e == 0.
+            if op == "e":
+                in_range = any(lo <= 0 <= hi for lo, hi in ranges)
+                ok = (not in_range) if cmp_op == "!=" else in_range
+                if not ok:
+                    drop_group = True
+                    break
+                continue
             rels.append({
                 "operand": op.upper(),
                 "modulo": int(mod) if mod else 0,
                 "negated": cmp_op == "!=",
                 "ranges": ranges,
             })
-        or_groups.append(rels)
+        if not drop_group and rels:
+            or_groups.append(rels)
     return or_groups
 
 
@@ -453,7 +571,7 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
         dec_pat = nums["decimalFormats-numberSystem-latn"]["standard"]
         primary, secondary = parse_grouping(dec_pat)
         pct_pat = nums["percentFormats-numberSystem-latn"]["standard"]
-        if not pct_pat.endswith("%"):
+        if not pct_pat.endswith("%") and not pct_pat.startswith("%"):
             raise SystemExit(f"unsupported percent pattern in {tag}: {pct_pat!r}")
 
         legal_tender = legal_tender_for_region(currency_data, region)
@@ -470,9 +588,13 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
         df = greg["dateFormats"]
         tf = greg["timeFormats"]
         day_periods = greg["dayPeriods"]["format"]["abbreviated"]
-        d_short = translate_pattern(df["short"], DATE_TOKENS, f"{tag} dateFormats.short")
-        d_medium = translate_pattern(df["medium"], DATE_TOKENS, f"{tag} dateFormats.medium")
-        d_long = translate_pattern(df["long"], DATE_TOKENS, f"{tag} dateFormats.long")
+        date_tokens = dict(DATE_TOKENS)
+        era_ad = greg.get("eras", {}).get("eraAbbr", {}).get("1", "")
+        if era_ad:
+            date_tokens["G"] = era_ad
+        d_short = translate_pattern(df["short"], date_tokens, f"{tag} dateFormats.short")
+        d_medium = translate_pattern(df["medium"], date_tokens, f"{tag} dateFormats.medium")
+        d_long = translate_pattern(df["long"], date_tokens, f"{tag} dateFormats.long")
         t12_src = tf["short"]
         if "h" not in t12_src:
             t12_src = greg["dateTimeFormats"]["availableFormats"]["hm"]
