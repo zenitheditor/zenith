@@ -145,8 +145,8 @@ def load_iso4217_minor_units(cldr_dir: Path, fetch: bool) -> tuple[str, list[tup
         if ccy in units and units[ccy] != val:
             raise SystemExit(f"conflicting ISO 4217 minor units for {ccy}: {units[ccy]} vs {val}")
         units[ccy] = val
-    non_two = sorted((code, d) for code, d in units.items() if d != 2)
-    return published, non_two
+    all_units = sorted((code, d) for code, d in units.items())
+    return published, all_units
 
 
 def locale_currency_symbols(
@@ -383,8 +383,8 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
     lines += [
         "];",
         "",
-        "/// Official ISO 4217 minor units (all currencies not equal to 2).",
-        "/// Used to READ `amount_minor` and as the default exact display precision.",
+        "/// Complete official SIX ISO 4217 List One minor units (all active currencies).",
+        "/// Used to READ `amount_minor` and validate currency codes (unknown -> error).",
         "pub const ISO_MINOR_UNITS: &[(&str, u8)] = &[",
     ]
     for code, digits in iso_non_two:

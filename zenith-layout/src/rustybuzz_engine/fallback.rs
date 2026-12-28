@@ -163,11 +163,24 @@ pub(super) fn shape_with_fallback_in(
                 }
                 // Coverage uses ttf-parser's `Face::glyph_index`, exposed on
                 // `rustybuzz::Face` via Deref. Each probe parses at most once.
-                let covering = fallback_slots.iter().copied().find(|&slot| {
-                    cache
-                        .face(slot)
-                        .is_some_and(|face| face.glyph_index(ch).is_some())
-                });
+                // Prefer the covering fallback face whose weight is closest to
+                // the primary face's weight; `min_by_key` keeps chain order on
+                // ties so weight-400 documents stay byte-identical.
+                let target_weight = primary_face.weight().to_number();
+                let covering = fallback_slots
+                    .iter()
+                    .copied()
+                    .filter(|&slot| {
+                        cache
+                            .face(slot)
+                            .is_some_and(|face| face.glyph_index(ch).is_some())
+                    })
+                    .min_by_key(|&slot| {
+                        cache
+                            .face(slot)
+                            .map(|f| f.weight().to_number().abs_diff(target_weight))
+                            .unwrap_or(u16::MAX)
+                    });
                 match covering {
                     Some(slot) => {
                         if store
