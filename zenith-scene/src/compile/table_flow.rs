@@ -233,32 +233,104 @@ fn distribute_one_flow(
     };
     let src = source.table;
     let columns: Vec<TableColumn> = src.columns.clone();
-    let header_rows = (src.header_rows.unwrap_or(0) as usize).min(src.rows.len());
+    let total_rows = src.rows.len();
+    let header_rows = (src.header_rows.unwrap_or(0) as usize).min(total_rows);
+    let footer_rows =
+        (src.footer_rows.unwrap_or(0) as usize).min(total_rows.saturating_sub(header_rows));
+    let body_end = total_rows.saturating_sub(footer_rows);
     let header: Vec<TableRow> = src.rows.get(..header_rows).unwrap_or(&[]).to_vec();
-    let body: &[TableRow] = src.rows.get(header_rows..).unwrap_or(&[]);
+    let body: &[TableRow] = src.rows.get(header_rows..body_end).unwrap_or(&[]);
+    let footer: Vec<TableRow> = src.rows.get(body_end..).unwrap_or(&[]).to_vec();
     let repeat_header = src.repeat_header.unwrap_or(true);
+    let show_footer_every = footer_rows > 0 && src.footer_show.as_deref() == Some("every");
 
     let last_index = flow_members.len().saturating_sub(1);
-    // Cursor into `body`: the next body row this member's slice begins at.
+    let col_count = columns.len().max(1);
+
+    // Fast O(N) path: when every flow member has the same width, gap, and
+    // padding, measure all rows ONCE instead of re-shaping remaining rows for
+    // every continuation page (O(N^2)).
+    let uniform_geometry = flow_members.iter().all(|m| {
+        (m.w - source.w).abs() <= f64::EPSILON
+            && (m.gap - source.gap).abs() <= f64::EPSILON
+            && (m.pad - source.pad).abs() <= f64::EPSILON
+    });
+    let shared_heights: Option<Vec<f64>> = if uniform_geometry && flow_members.len() > 1 {
+        let total_rows = src.rows.len();
+        let placed = place_cells(&src.rows, col_count, total_rows);
+        let layout = compute_table_layout(
+            &columns,
+            &placed,
+            GridDims {
+                col_count,
+                row_count: total_rows,
+                gap: source.gap,
+                pad: source.pad,
+                table_w: source.w,
+                table_h: source.h,
+            },
+            env,
+            diagnostics,
+            header_rows,
+            src.header_style.as_deref(),
+        );
+        Some(layout.row_natural)
+    } else {
+        None
+    };
+
+    let footer_h = shared_heights.as_deref().map_or(0.0, |all| {
+        block_height(all, body_end, footer_rows, source.gap)
+    });
+    let footer_reserve = if footer_rows > 0 {
+        footer_h + source.gap
+    } else {
+        0.0
+    };
+
+    // Pass 1: compute body-row slice ranges `(start, end)` per member.
+    let mut slices: Vec<(usize, usize)> = Vec::with_capacity(flow_members.len());
     let mut cursor = 0usize;
 
     for (mi, member) in flow_members.iter().enumerate() {
         let is_last = mi == last_index;
         let include_header = mi == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };
-        let col_count = columns.len().max(1);
-
-        // The body rows still available to this (and later) members.
         let remaining_body: &[TableRow] = body.get(cursor..).unwrap_or(&[]);
 
         let take = if is_last {
-            // Last member keeps everything that remains (may overflow + clip).
             remaining_body.len()
+        } else if let Some(all_natural) = shared_heights.as_deref() {
+            let header_h = if include_header {
+                block_height(all_natural, 0, header_rows, member.gap)
+            } else {
+                0.0
+            };
+            let base_avail = (member.h - 2.0 * member.pad).max(0.0);
+            let avail = if show_footer_every {
+                (base_avail - footer_reserve).max(0.0)
+            } else {
+                base_avail
+            };
+            let after_header_gap = if eff_header_rows > 0 { member.gap } else { 0.0 };
+            let mut used = header_h + after_header_gap;
+            let body_heights = all_natural
+                .get(header_rows + cursor..body_end)
+                .unwrap_or(&[]);
+            greedy_take(
+                remaining_body,
+                body_heights,
+                GreedyCtx {
+                    header_rows: 0,
+                    gap: member.gap,
+                    avail,
+                    table_id: &src.id,
+                    source_span: src.source_span,
+                },
+                &mut used,
+                diagnostics,
+            )
         } else {
-            // Measure (optional) header + remaining body at THIS member's box
-            // to get the natural per-row heights, then greedily accumulate
-            // whole rowspan groups whose total height fits the member's body
-            // capacity.
             let mut candidate: Vec<TableRow> = if include_header {
                 header.clone()
             } else {
@@ -287,12 +359,10 @@ fn distribute_one_flow(
                     src.header_style.as_deref(),
                 );
                 let row_natural = &layout.row_natural;
-
                 let header_h = block_height(row_natural, 0, eff_header_rows, member.gap);
                 let avail = (member.h - 2.0 * member.pad).max(0.0);
                 let after_header_gap = if eff_header_rows > 0 { member.gap } else { 0.0 };
                 let mut used = header_h + after_header_gap;
-
                 greedy_take(
                     remaining_body,
                     row_natural,
@@ -310,13 +380,40 @@ fn distribute_one_flow(
         };
 
         let take = take.min(remaining_body.len());
+        slices.push((cursor, cursor.saturating_add(take)));
+        cursor = cursor.saturating_add(take);
+    }
+
+    // Orphan-footer guard: when showing footer rows, avoid leaving a single
+    // lone body row (or zero body rows) with the final footer if the previous
+    // page has at least 3 rows so moving 1 row leaves >= 2 on both pages.
+    if footer_rows > 0 && slices.len() >= 2 {
+        let last_idx = slices.len() - 1;
+        let last_len = slices[last_idx].1.saturating_sub(slices[last_idx].0);
+        let prev_len = slices[last_idx - 1]
+            .1
+            .saturating_sub(slices[last_idx - 1].0);
+        if last_len < 2 && prev_len >= 3 {
+            slices[last_idx - 1].1 -= 1;
+            slices[last_idx].0 -= 1;
+        }
+    }
+
+    // Pass 2: materialize assignments (header + body slice + optional footer).
+    for (mi, (member, (start, end))) in flow_members.iter().zip(slices).enumerate() {
+        let is_last = mi == last_index;
+        let include_header = mi == 0 || repeat_header;
+        let eff_header_rows = if include_header { header_rows } else { 0 };
+        let include_footer = footer_rows > 0 && (show_footer_every || is_last);
         let mut rows: Vec<TableRow> = if include_header {
             header.clone()
         } else {
             Vec::new()
         };
-        rows.extend_from_slice(remaining_body.get(..take).unwrap_or(&[]));
-
+        rows.extend_from_slice(body.get(start..end).unwrap_or(&[]));
+        if include_footer {
+            rows.extend_from_slice(&footer);
+        }
         assignments.insert(
             member.table.id.clone(),
             TableFlowAssignment {
@@ -325,8 +422,6 @@ fn distribute_one_flow(
                 header_rows: eff_header_rows,
             },
         );
-
-        cursor = cursor.saturating_add(take);
     }
 }
 

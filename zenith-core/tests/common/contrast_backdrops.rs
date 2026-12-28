@@ -450,6 +450,8 @@ pub fn table_with_cell_text(
         flows: None,
         paginate: None,
         repeat_header: None,
+        footer_rows: None,
+        footer_show: None,
         gap: None,
         cell_padding: None,
         border_collapse: None,
