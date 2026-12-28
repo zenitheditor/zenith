@@ -403,7 +403,7 @@ mod tests {
         }
         assert_eq!(
             v["enum_keys"]["align"],
-            serde_json::json!(["start", "center", "end", "justify"])
+            serde_json::json!(["start", "center", "end", "justify", "decimal"])
         );
         assert_eq!(
             v["enum_keys"]["v-align"],
