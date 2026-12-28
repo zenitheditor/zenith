@@ -1486,3 +1486,68 @@ fn mixed_label_and_sar_direction() {
         "en_label + SAR should start LEFT"
     );
 }
+
+#[test]
+fn fixed_line_height_wins_for_arabic_and_myanmar() {
+    // Explicit fixed line-height=20px must produce the exact same line step
+    // (20.0px) for Latin, Arabic (hhea 2.112em), and Burmese/Myanmar (hhea 2.184em).
+    for (name, sample) in [
+        ("latin", "First line here Second line here Third line here"),
+        ("arabic", "مرحبا بالعالم هذا نص عربي طويل للالتفاف"),
+        ("myanmar", "လူတိုင်းသည် တူညီလွတ်လပ်သော ဂုဏ်သိက္ခာဖြင့်"),
+    ] {
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="lh" name="LineHeight"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+    token id="lh.fixed" type="dimension" value=(px)20
+  }}
+  styles {{
+    style id="fixed" {{
+      line-height (token)"lh.fixed"
+    }}
+  }}
+  document id="d" title="LH" {{
+    page id="p1" w=(px)200 h=(px)240 background=(token)"color.bg" {{
+      text id="t" x=(px)10 y=(px)10 w=(px)90 h=(px)200 style="fixed" font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{sample}"
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let compiled = compile_pages(
+            host,
+            &src,
+            None,
+            PageSelection::All,
+            RenderOptions::new(&flags),
+            false,
+        )
+        .unwrap();
+        let mut ys: Vec<i64> = compiled.pages[0]
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { y, .. } => Some((y * 10.0).round() as i64),
+                _ => None,
+            })
+            .collect();
+        ys.sort_unstable();
+        ys.dedup();
+        if ys.len() >= 2 {
+            let step = (ys[1] - ys[0]) as f64 / 10.0;
+            assert!(
+                (step - 20.0).abs() < 0.5,
+                "{name}: expected fixed line-height step 20.0px, got {step:.2}px (ys={ys:?})"
+            );
+        }
+    }
+}

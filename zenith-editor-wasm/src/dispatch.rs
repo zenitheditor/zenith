@@ -215,9 +215,7 @@ mod tests {
     /// `true` when this build embeds the fallback chain, as when the
     /// workspace builds the CLI beside this crate.
     fn chain_embedded() -> bool {
-        zenith_fonts_fallback::fallback_faces()
-            .iter()
-            .all(|f| f.is_embedded())
+        zenith_fonts_fallback::fallback_face_for('ع').is_some_and(|f| f.is_embedded())
     }
 
     #[test]

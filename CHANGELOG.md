@@ -21,6 +21,8 @@ it.
 - **Data-bound links:** spans now accept `link-ref` for dynamic URLs (`link` stays as preview fallback). In delivery mode, `LinkPolicy` checks dynamic, fixed, and markdown links against allowed schemes and hosts.
 - **Language and direction:** pass `--lang` (BCP 47) and `--dir` (`ltr`, `rtl`, `auto`) to set HTML email `lang`/`dir` and PDF `/Lang`. Output is unchanged when omitted.
 - **Template field list:** run `zenith render --fields` (or call `zenith_scene::document_fields_with_imports`) to list every reachable data field, its kinds, and the nodes that use it.
+- **Internationalization (`zenith-intl`) & document `locale`:** added 42 CLDR 49.1.0 locales, document-level `locale="..."` and `numbers="auto|latn|native"` attributes, exact base-10 half-away-from-zero formatting for `currency`, `number`, `percent` (including CLDR NBSP and prefix `%`), and `date`, PDF `/Lang` fallback, `Op::SetDocumentLocale`, and `RenderLimits`.
+- **Opt-in Indic & Southeast Asian script packs:** default builds embed Arabic, Hebrew, Tamil, CJK SC subset, and monochrome Emoji (`0 B` added). Enable `--features indic` (Devanagari, Bengali, `834 KB`), `--features sea` (Thai, Lao, Myanmar, Khmer, `753 KB`, plus pure-Rust `icu_segmenter` LSTM line breaking), or `--features extended` (both) on `zenith-scene`, `zenith-pipeline`, or `zenith-cli`.
 
 ## [0.4.0] — 2026-12-18
 

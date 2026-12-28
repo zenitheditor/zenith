@@ -11,6 +11,16 @@ publish.workspace = true
 readme.workspace = true
 description = "Zenith backend-neutral scene IR and compilation (geometry, text wrap, anchors, opacity, clip)."
 
+[features]
+default = []
+# Forwarded opt-in support for Indic scripts (Devanagari, Bengali).
+indic = []
+# Forwarded opt-in support for Southeast Asian scripts (Thai, Lao, Myanmar, Khmer)
+# including pure-Rust LSTM line breaking.
+sea = ["zenith-layout/sea-linebreak"]
+# Convenience feature enabling both Indic and Southeast Asian script support.
+extended = ["indic", "sea"]
+
 [dependencies]
 zenith-core = { workspace = true }
 zenith-geometry = { workspace = true }
