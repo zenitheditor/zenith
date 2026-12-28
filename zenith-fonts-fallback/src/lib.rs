@@ -14,7 +14,7 @@
 //! that file.
 
 mod coverage;
-#[cfg(feature = "embed")]
+#[cfg(any(feature = "embed", feature = "embed-indic", feature = "embed-sea"))]
 mod embedded;
 mod faces;
 

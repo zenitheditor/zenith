@@ -27,10 +27,16 @@ include = [
 ]
 
 [features]
-# Embed the four font files (about 6.7 MB). Without it the manifest still
-# lists every face, with `bytes: None`, so a host can supply the files.
+# Embed the core fallback chain (Arabic, Hebrew, Tamil, CJK SC subset, mono Emoji).
+# Without it the manifest still lists every face, with `bytes: None`, so a host can supply the files.
 default = ["embed"]
 embed = []
+# Opt-in Indic fallback faces: Devanagari (445 KB) + Bengali (409 KB) = 854 KB (OFL-1.1).
+embed-indic = []
+# Opt-in Southeast Asian fallback faces: Thai (76 KB) + Lao (64 KB) + Myanmar (404 KB) + Khmer (227 KB) = 771 KB (OFL-1.1).
+embed-sea = []
+# Convenience feature enabling both Indic and Southeast Asian packs (1.55 MB total).
+embed-extended = ["embed-indic", "embed-sea"]
 
 [build-dependencies]
 # build.rs reads each face's coverage with the version the shaper uses.

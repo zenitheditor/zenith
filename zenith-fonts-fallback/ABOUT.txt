@@ -44,3 +44,41 @@ are reproducible.
    Command: fonttools varLib.instancer "NotoEmoji[wght].ttf" wght=400 --update-name-table -q -o NotoEmoji-Regular.ttf
    sha256(committed) = 73cd897c832fa39bb7f78f8aa3f039e298734873653b3351de49c90839f976db
    Noto Color Emoji is not bundled.
+
+Opt-in Indic and Southeast Asian fallback packs (all SIL OFL-1.1)
+-----------------------------------------------------------------
+
+Upstream repo: https://github.com/notofonts/noto-fonts/raw/main/hinted/ttf/
+Default `embed` does NOT embed these 12 files (0 B added to default builds).
+Manifest entries remain present with `bytes: None` so hosts can supply them
+via `LocalFontSource`.
+
+Feature `embed-indic` (854,092 B total = 834.1 KB):
+5. fonts/NotoSansDevanagari-Regular.ttf (family "Noto Sans Devanagari", 400, 219,212 B)
+   sha256 = 385e78e6359a9d88a0f243d53b1209d7548361ba2194e2b9ec779bcaa7e8949d
+6. fonts/NotoSansDevanagari-Bold.ttf (family "Noto Sans Devanagari", 700, 225,748 B)
+   sha256 = 19cc835a064c4af63e3c20feb54f5bf51dc25ffa52c0f493a23904572af8b26e
+7. fonts/NotoSansBengali-Regular.ttf (family "Noto Sans Bengali", 400, 200,048 B)
+   sha256 = 6300c5370cd688b0641343de4c786de6d412bb6c578d129dae75e93a0322dcab
+8. fonts/NotoSansBengali-Bold.ttf (family "Noto Sans Bengali", 700, 209,084 B)
+   sha256 = 7ad632c41ae1ac0931bfffb703470df0fd03e76bcb78f1fcd023d35fbed5ea8e
+
+Feature `embed-sea` (771,264 B total = 753.2 KB):
+9. fonts/NotoSansThai-Regular.ttf (family "Noto Sans Thai", 400, 37,752 B)
+   sha256 = 404ddfb5ed0aaa6b6ec8a85700d682978992062d67da93903967b56cbd9a4acc
+10. fonts/NotoSansThai-Bold.ttf (family "Noto Sans Thai", 700, 37,796 B)
+    sha256 = 2b67cfb22337a868c6c85709e648ea30c79e0a7c530a5fc169a73d3f461d7c52
+11. fonts/NotoSansLao-Regular.ttf (family "Noto Sans Lao", 400, 31,340 B)
+    sha256 = 4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2
+12. fonts/NotoSansLao-Bold.ttf (family "Noto Sans Lao", 700, 32,596 B)
+    sha256 = b6275642ccc7f773b59f67b3240f939342d89ddadc98e0a6c3ebca2e2ce10e19
+13. fonts/NotoSansMyanmar-Regular.ttf (family "Noto Sans Myanmar", 400, 195,408 B)
+    sha256 = 9dd2bc76a822a974efce803a4b07302d14d01d5c1fa9e33a258d15a9cb513a7d
+14. fonts/NotoSansMyanmar-Bold.ttf (family "Noto Sans Myanmar", 700, 209,068 B)
+    sha256 = 0f20a5e23dfa2efd0fd98b384d8c1c6ab379810985b79e0ae4369936dec6897b
+15. fonts/NotoSansKhmer-Regular.ttf (family "Noto Sans Khmer", 400, 114,096 B)
+    sha256 = 5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259
+16. fonts/NotoSansKhmer-Bold.ttf (family "Noto Sans Khmer", 700, 113,208 B)
+    sha256 = 2c622badc8c31ace01705c48924d8466f6e28c841a9bc81f276a950b4d6cf91d
+
+Feature `embed-extended` enables both `embed-indic` and `embed-sea` (1,625,356 B = 1.55 MB).
