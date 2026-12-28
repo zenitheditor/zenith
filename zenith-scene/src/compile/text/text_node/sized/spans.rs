@@ -75,6 +75,7 @@ fn marker_span(ref_span: &TextSpan, marker: &str) -> TextSpan {
         code: None,
         link: None,
         link_ref: None,
+        integer_end: None,
     }
 }
 
@@ -238,6 +239,13 @@ pub(super) fn shape_spans(
                     if !look.vertical_align && set.node_ascent.is_none() {
                         set.node_ascent = Some(run.ascent as f64);
                     }
+                    emit_weight_fallback(
+                        diagnostics,
+                        &text.id,
+                        text.source_span,
+                        look.weight,
+                        &run.font_id,
+                    );
                     let run_text = if i == 0 {
                         span.text.clone()
                     } else {

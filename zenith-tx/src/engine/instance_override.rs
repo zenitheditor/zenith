@@ -264,6 +264,7 @@ fn one_span(current: Option<&[TextSpan]>, text: &str) -> TextSpan {
             code: None,
             link: None,
             link_ref: None,
+            integer_end: None,
         },
     }
 }

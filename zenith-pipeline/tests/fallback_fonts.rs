@@ -60,7 +60,7 @@ fn every_fallback_face_shapes_a_run() {
     let opts = RenderOptions::new(&flags);
 
     let scene = render_scene_json(host, DOC, None, 1, opts).expect("scene");
-    for face in fallback_faces() {
+    for face in fallback_faces().iter().filter(|f| f.weight == 400) {
         assert!(
             scene.json.contains(face.id),
             "no run uses {} ({})",
@@ -68,4 +68,69 @@ fn every_fallback_face_shapes_a_run() {
             face.file
         );
     }
+}
+
+#[test]
+fn bold_fallback_faces_shape_weight_700_runs() {
+    let doc = r##"zenith version=1 {
+  project id="proj.fallback.bold" name="Fallback Bold"
+  tokens format="zenith-token-v1" {
+    token id="w.bold" type="fontWeight" value=700
+  }
+  styles {}
+  document id="doc.fallback.bold" title="Fallback Bold" {
+    page id="page.bold" w=(px)400 h=(px)200 {
+      text id="t.ar" x=(px)10 y=(px)10 w=(px)380 h=(px)45 font-weight=(token)"w.bold" { span "عربى" }
+      text id="t.he" x=(px)10 y=(px)60 w=(px)380 h=(px)45 font-weight=(token)"w.bold" { span "עברית" }
+      text id="t.ta" x=(px)10 y=(px)110 w=(px)380 h=(px)45 font-weight=(token)"w.bold" { span "தமிழ்" }
+    }
+  }
+}
+"##;
+    let fs = MemFs::new();
+    let config = FsConfig::new(&fs, None);
+    let host = Host::new(&fs, &config);
+    let flags = PolicyFlags::default();
+    let opts = RenderOptions::new(&flags);
+
+    let scene = render_scene_json(host, doc, None, 1, opts).expect("bold scene");
+    for id in [
+        "noto-sans-arabic-700-normal",
+        "noto-sans-hebrew-700-normal",
+        "noto-sans-tamil-700-normal",
+    ] {
+        assert!(scene.json.contains(id), "bold run did not select {id}");
+    }
+    assert!(
+        !scene
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "font.weight_fallback"),
+        "ar/he/ta bold should not emit weight_fallback: {:?}",
+        scene.diagnostics
+    );
+
+    // Chinese bold falls back to Regular (400) -> MUST emit font.weight_fallback.
+    let zh_doc = r##"zenith version=1 {
+  project id="proj.zh.bold" name="ZH Bold"
+  tokens format="zenith-token-v1" {
+    token id="w.bold" type="fontWeight" value=700
+  }
+  styles {}
+  document id="doc.zh.bold" title="ZH Bold" {
+    page id="page.zh" w=(px)400 h=(px)100 {
+      text id="t.zh" x=(px)10 y=(px)10 w=(px)380 h=(px)45 font-weight=(token)"w.bold" { span "中文" }
+    }
+  }
+}
+"##;
+    let zh_scene = render_scene_json(host, zh_doc, None, 1, opts).expect("zh bold scene");
+    assert!(
+        zh_scene
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "font.weight_fallback"),
+        "expected font.weight_fallback for bold CJK, got {:?}",
+        zh_scene.diagnostics
+    );
 }
