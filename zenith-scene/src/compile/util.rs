@@ -228,6 +228,33 @@ pub(crate) fn resolve_property_dimension_px(
 /// core resolver, shared with validation and the layout writer.
 pub(crate) use zenith_core::resolve_geometry_px;
 
+/// Single source of truth for resolving document-level `numbers="auto|latn|native"`.
+pub(in crate::compile) fn resolve_doc_numbers(
+    doc: &zenith_core::Document,
+) -> zenith_intl::NumberingSystem {
+    match doc.numbers.as_deref() {
+        Some("latn") => zenith_intl::NumberingSystem::Latn,
+        Some("native") => zenith_intl::NumberingSystem::Native,
+        _ => zenith_intl::NumberingSystem::Auto,
+    }
+}
+
+/// True when document-level folios (page numbers / counts) and plain formatted
+/// numbers should render with Eastern Arabic-Indic digits (`٠..=٩`).
+/// Explicit `"native"` / `"latn"` wins; `"auto"` (or absent) follows the
+/// document's own `locale` attribute (`None` → Western digits).
+pub(in crate::compile) fn doc_uses_native_digits(doc: &zenith_core::Document) -> bool {
+    match resolve_doc_numbers(doc) {
+        zenith_intl::NumberingSystem::Native => true,
+        zenith_intl::NumberingSystem::Latn => false,
+        zenith_intl::NumberingSystem::Auto => doc
+            .locale
+            .as_deref()
+            .and_then(zenith_intl::resolve_locale)
+            .is_some_and(|loc| loc.default_native_digits),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

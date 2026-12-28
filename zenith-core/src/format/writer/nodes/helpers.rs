@@ -87,6 +87,12 @@ fn write_span_data_format(out: &mut String, fmt: &Option<DataFormat>) {
         DataFormat::Currency { locale, precision } => ("currency", precision, locale),
         DataFormat::Percent { precision } => ("percent", precision, &None),
         DataFormat::Number { precision } => ("number", precision, &None),
+        DataFormat::Date { locale, date_style } => {
+            if let Some(ds) = date_style {
+                out.push_str(&format!(" date-style={}", kdl_quote(ds)));
+            }
+            ("date", &None, locale)
+        }
     };
     out.push_str(" format=\"");
     out.push_str(name);

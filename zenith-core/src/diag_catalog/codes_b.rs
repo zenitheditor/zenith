@@ -143,6 +143,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Document `numbers` value is unrecognized (expected auto, latn, or native).",
     ),
     info(
+        "document.invalid_locale",
+        Severity::Error,
+        "Document `locale` value is not a recognized BCP 47 locale tag.",
+    ),
+    info(
         "document.invalid_spread_gutter",
         Severity::Warning,
         "Document `spread-gutter` value is invalid.",

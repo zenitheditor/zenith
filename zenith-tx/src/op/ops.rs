@@ -132,6 +132,36 @@ pub enum Op {
         )]
         data_ref: Option<Option<String>>,
     },
+    /// Set or clear display formatting (`format`, `locale`, `precision`) on one
+    /// span (0-based) of a `text` node. Passing `format: null` clears the
+    /// entire `DataFormat`.
+    SetSpanFormat {
+        /// The stable node `id` to target.
+        node: String,
+        /// The 0-based span index.
+        span: usize,
+        /// Format kind (`"currency"`, `"percent"`, `"number"`, or `null` to clear).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        format: Option<Option<String>>,
+        /// Optional BCP 47 locale tag for `currency`.
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        locale: Option<Option<String>>,
+        /// Optional decimal precision (forbidden with locale-aware `currency`).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        precision: Option<Option<u8>>,
+    },
     /// Show or hide a node by setting its `visible` property.
     SetVisible {
         /// The stable node `id` to target.

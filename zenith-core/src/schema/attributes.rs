@@ -356,6 +356,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "page-parity-start" => "enum: recto|verso",
         "page-progression" => "enum: ltr|rtl",
         "numbers" => "enum: auto|latn|native",
+        "locale" => "BCP 47 locale tag (e.g. en-MY, ms-MY, zh-Hans-MY, ta-MY, ar-SA, ar-AE, ar-EG)",
         "colorspace" => "enum: srgb|cmyk",
         "direction" => "enum: ltr|rtl (absent: the first strong char decides)",
         "overflow-wrap" => "enum: normal|break-word",
@@ -384,9 +385,9 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "link-ref" => "string",
         "repeat" => "string",
         // span data format; text `format` is overridden per kind above.
-        "format" => "enum: currency|percent|number",
+        "format" => "enum: currency|percent|number|date",
+        "date-style" => "enum: short|medium|long",
         "precision" => "i64",
-        "locale" => "string",
 
         // ── Field / TOC / Footnote ────────────────────────────────────────
         "type" => "string",

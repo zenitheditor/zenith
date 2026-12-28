@@ -122,6 +122,11 @@ fn parse_span_data_format(node: &KdlNode) -> Option<DataFormat> {
         "currency" => Some(DataFormat::Currency { locale, precision }),
         "percent" => Some(DataFormat::Percent { precision }),
         "number" => Some(DataFormat::Number { precision }),
+        "date" => {
+            let date_style =
+                optional_string_prop_aliased(node, "date-style", "date_style").map(str::to_owned);
+            Some(DataFormat::Date { locale, date_style })
+        }
         _ => None,
     }
 }
