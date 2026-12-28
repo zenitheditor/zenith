@@ -142,6 +142,21 @@ fn validate_pass(
             None,
         ));
     }
+    if let Some(ns) = &doc.numbers
+        && !crate::schema::enums::NUMBERING_SYSTEMS.contains(&ns.as_str())
+    {
+        diagnostics.push(Diagnostic::error(
+            "document.invalid_numbers",
+            invalid_value_message(
+                "document",
+                "numbers",
+                ns,
+                crate::schema::enums::NUMBERING_SYSTEMS,
+            ),
+            None,
+            None,
+        ));
+    }
 
     // ── Document page-parity-start ────────────────────────────────────────
     // `page_parity_start` selects whether page 1 is a recto (default) or a verso.

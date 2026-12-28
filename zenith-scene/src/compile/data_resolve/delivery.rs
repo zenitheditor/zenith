@@ -21,6 +21,8 @@ pub(super) struct SubCtx<'a> {
     /// True while inside a repeated table row so `item.*` misses never fall
     /// back to outer scalar fields in `Delivery`.
     pub(super) in_row: bool,
+    /// Document-level numbering system (`auto` | `latn` | `native`).
+    pub(super) numbers: zenith_intl::NumberingSystem,
 }
 
 /// Check a scalar lookup in `Delivery` mode before accepting a string value.
