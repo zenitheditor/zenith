@@ -403,7 +403,9 @@ mod tests {
         }
         assert_eq!(
             v["enum_keys"]["align"],
-            serde_json::json!(["start", "center", "end", "justify"])
+            serde_json::json!([
+                "start", "center", "end", "left", "right", "justify", "decimal"
+            ])
         );
         assert_eq!(
             v["enum_keys"]["v-align"],
@@ -412,7 +414,7 @@ mod tests {
         let (text, _) = style(false);
         assert!(text.contains("Value forms:"), "{text}");
         assert!(
-            text.contains("align: start | center | end | justify"),
+            text.contains("align: start | center | end | left | right | justify | decimal"),
             "{text}"
         );
     }

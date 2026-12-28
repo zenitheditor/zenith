@@ -130,6 +130,7 @@ pub(in crate::compile) fn compile_group(
         baseline_grid: ctx.baseline_grid,
         page_origin: ctx.page_origin,
         motion_shift: ctx.motion_shift,
+        direction: ctx.direction,
     };
     if effect.is_none() && mask.is_none() {
         emit_live_symmetry_children(

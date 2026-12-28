@@ -14,11 +14,13 @@ pub(crate) const STROKE_ALIGNS: &[&str] = &["inside", "center", "outside"];
 /// `fill-rule` values.
 pub(crate) const FILL_RULES: &[&str] = &["nonzero", "evenodd"];
 /// `h-align` values (shape, table, cell).
-pub const H_ALIGNS: &[&str] = &["start", "center", "end"];
+pub const H_ALIGNS: &[&str] = &["start", "center", "end", "left", "right", "decimal"];
 /// `v-align` values (also the style `v-align` key).
 pub const V_ALIGNS: &[&str] = &["top", "middle", "bottom"];
 /// Text `align` values (also the style `align` key).
-pub const TEXT_ALIGNS: &[&str] = &["start", "center", "end", "justify"];
+pub const TEXT_ALIGNS: &[&str] = &[
+    "start", "center", "end", "left", "right", "justify", "decimal",
+];
 /// Path point `kind` values.
 pub(crate) const PATH_POINT_KINDS: &[&str] = &["corner", "smooth", "symmetric"];
 /// Group `symmetry` mode values.

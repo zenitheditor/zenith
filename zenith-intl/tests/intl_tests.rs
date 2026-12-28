@@ -68,6 +68,120 @@ fn expanded_edge_cases_18_digits_leap_day_years_offsets_indian_grouping() {
 }
 
 #[test]
+fn format_money_parts_reports_exact_integer_end_for_decimal_alignment() {
+    let en_us = resolve_locale("en-US").unwrap();
+    let jpy = zenith_intl::money::format_money_parts(
+        false,
+        "1234567",
+        "JPY",
+        en_us,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+    )
+    .unwrap();
+    assert_eq!(jpy.text, "¥1,234,567");
+    assert_eq!(&jpy.text[..jpy.integer_end], "¥1,234,567");
+
+    let myr = zenith_intl::money::format_money_parts(
+        false,
+        "1250",
+        "MYR",
+        en_us,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+    )
+    .unwrap();
+    assert_eq!(myr.text, "MYR\u{00a0}12.50");
+    assert_eq!(&myr.text[..myr.integer_end], "MYR\u{00a0}12");
+    assert_eq!(&myr.text[myr.integer_end..], ".50");
+
+    let kwd = zenith_intl::money::format_money_parts(
+        false,
+        "1234",
+        "KWD",
+        en_us,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+    )
+    .unwrap();
+    assert_eq!(kwd.text, "KWD\u{00a0}1.234");
+    assert_eq!(&kwd.text[..kwd.integer_end], "KWD\u{00a0}1");
+    assert_eq!(&kwd.text[kwd.integer_end..], ".234");
+
+    let ar_eg = resolve_locale("ar-EG").unwrap();
+    let ar_neg = zenith_intl::money::format_money_parts(
+        true,
+        "55000",
+        "MYR",
+        ar_eg,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+    )
+    .unwrap();
+    assert_eq!(&ar_neg.text[ar_neg.integer_end..], ".00\u{00a0}MYR");
+}
+
+#[test]
+fn ar_sa_and_ar_ae_and_latn_native_numbering_system() {
+    let ar_sa = resolve_locale("ar-SA").unwrap();
+    let ar_ae = resolve_locale("ar-AE").unwrap();
+    assert!(ar_sa.default_native_digits, "CLDR ar-SA defaults to arab");
+    assert!(!ar_ae.default_native_digits, "CLDR ar-AE defaults to latn");
+
+    let sa_auto = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_sa,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Auto,
+    )
+    .unwrap();
+    assert!(sa_auto.text.contains("٤٬٥٠٠٫٠٠"), "got {:?}", sa_auto.text);
+
+    let sa_latn = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_sa,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Latn,
+    )
+    .unwrap();
+    assert!(sa_latn.text.contains("4,500.00"), "got {:?}", sa_latn.text);
+
+    let ae_auto = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_ae,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Auto,
+    )
+    .unwrap();
+    assert!(ae_auto.text.contains("4,500.00"), "got {:?}", ae_auto.text);
+
+    let ae_native = zenith_intl::money::format_money_with_numbers(
+        false,
+        "450000",
+        "MYR",
+        ar_ae,
+        CurrencyDisplay::Auto,
+        SignStyle::Standard,
+        zenith_intl::NumberingSystem::Native,
+    )
+    .unwrap();
+    assert!(
+        ae_native.text.contains("٤٬٥٠٠٫٠٠"),
+        "got {:?}",
+        ae_native.text
+    );
+}
+
+#[test]
 fn cldr_metadata_and_likely_subtags_resolve() {
     assert_eq!(CLDR_VERSION, "49.1.0");
     assert_eq!(resolve_locale("en").unwrap().tag, "en-US");
@@ -163,6 +277,36 @@ fn iso_minor_units_separate_from_cldr_display_and_no_value_loss() {
     // CLDR short display digits differ for IDR (0) and IQD (0).
     assert_eq!(cldr_display_digits("IDR").unwrap(), 0);
     assert_eq!(cldr_display_digits("IQD").unwrap(), 0);
+    assert_eq!(iso_minor_units("ABC"), Err(MoneyError::UnknownCurrency));
+    assert_eq!(iso_minor_units("ZZZ"), Err(MoneyError::UnknownCurrency));
+    assert_eq!(cldr_display_digits("ABC"), Err(MoneyError::UnknownCurrency));
+    // Arabic negative currency keeps the same directional mark (U+200F, no extra LRM).
+    let ar = resolve_locale("ar-EG").unwrap();
+    assert_eq!(
+        format_money(
+            false,
+            "450000",
+            "MYR",
+            ar,
+            CurrencyDisplay::Auto,
+            SignStyle::Standard
+        )
+        .unwrap(),
+        "\u{200f}4,500.00\u{00a0}MYR"
+    );
+    // Matches ICU 78.3 byte-for-byte: ar-EG CLDR pattern emits RLM + minusSign (LRM + '-') + amount + NBSP + code.
+    assert_eq!(
+        format_money(
+            true,
+            "55000",
+            "MYR",
+            ar,
+            CurrencyDisplay::Auto,
+            SignStyle::Standard
+        )
+        .unwrap(),
+        "\u{200f}\u{200e}-550.00\u{00a0}MYR"
+    );
 
     let us = resolve_locale("en-US").unwrap();
     // Default exact ISO display preserves every minor digit.

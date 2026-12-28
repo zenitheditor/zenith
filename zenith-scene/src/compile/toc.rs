@@ -156,6 +156,7 @@ pub(super) fn resolve_toc_to_text(
             code: None,
             link: None,
             link_ref: None,
+            integer_end: None,
         }],
         source_span: toc.source_span,
         unknown_props: BTreeMap::new(),
@@ -282,6 +283,7 @@ mod tests {
             code: None,
             link: None,
             link_ref: None,
+            integer_end: None,
         }
     }
 

@@ -38,6 +38,12 @@ PINNED_SHA256: dict[str, str] = {
     "cldr-json/cldr-core/supplemental/currencyData.json": "c187138fb1a91508056924caa7e11a63d4d579c2f34176949afa817f7ed63715",
     "cldr-json/cldr-core/supplemental/likelySubtags.json": "95447c75a7e54f7f9900f696ca96881aa2f6fab26d3c1f897f5f3c2a21e876fb",
     "cldr-json/cldr-core/supplemental/plurals.json": "166cc4c4d7f45a3888c781e4e48974aab40f50bd42e592eacdcc79419f280353",
+    "cldr-json/cldr-numbers-full/main/ar-SA/numbers.json": "1524aabf596f00e375a998dbdbeab5a2b71015ca72663f44df26422af46d9ca7",
+    "cldr-json/cldr-numbers-full/main/ar-SA/currencies.json": "94af76c4333c081b8175c3e35a07b496544cc9f235eea72c7dc3f5deee38c7e0",
+    "cldr-json/cldr-dates-full/main/ar-SA/ca-gregorian.json": "ffb788d15cf6307aa8f27e964717163f805a0d16c8eea44a3f136198e3382bc9",
+    "cldr-json/cldr-numbers-full/main/ar-AE/numbers.json": "bc8c53eb0b83f0fd4b782b151efcd4ab2fe398f1527d38332e59c2e10623f760",
+    "cldr-json/cldr-numbers-full/main/ar-AE/currencies.json": "1538602cf58b9ce53170197fb456bd4c5f1974cd59bbfda8a16e77254c7596d2",
+    "cldr-json/cldr-dates-full/main/ar-AE/ca-gregorian.json": "6ddc94354cca6306abac1daad11c7d1fbfa2c074f40de4ff2a571cb86beb174c",
     "cldr-json/cldr-dates-full/main/ar-EG/ca-gregorian.json": "8faaf5289107366fe78d93bfc6f5999391b39d922fb3927b370c498d416eff31",
     "cldr-json/cldr-dates-full/main/en-GB/ca-gregorian.json": "4fe598c72479e96d52e03868a1427a3238d6295e515616c6c16a385c2ad4b2c3",
     "cldr-json/cldr-dates-full/main/en-MY/ca-gregorian.json": "bb3a62eb2e69332731c322c3ae113f295c8fba1739de9fc82bc404c0638f908f",
@@ -94,6 +100,8 @@ LOCALE_SPECS: list[tuple[str, str, str, str, bool]] = [
     ("ta-MY", "ta-MY", "MY", "ta", False),
     ("ta-SG", "ta-SG", "SG", "ta", False),
     ("ar-EG", "ar-EG", "EG", "ar", True),
+    ("ar-SA", "ar-SA", "SA", "ar", True),
+    ("ar-AE", "ar-AE", "AE", "ar", True),
 ]
 
 LIKELY_KEYS = ["ar", "en", "ms", "ta", "zh"]
@@ -145,8 +153,8 @@ def load_iso4217_minor_units(cldr_dir: Path, fetch: bool) -> tuple[str, list[tup
         if ccy in units and units[ccy] != val:
             raise SystemExit(f"conflicting ISO 4217 minor units for {ccy}: {units[ccy]} vs {val}")
         units[ccy] = val
-    non_two = sorted((code, d) for code, d in units.items() if d != 2)
-    return published, non_two
+    all_units = sorted((code, d) for code, d in units.items())
+    return published, all_units
 
 
 def locale_currency_symbols(
@@ -383,8 +391,8 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
     lines += [
         "];",
         "",
-        "/// Official ISO 4217 minor units (all currencies not equal to 2).",
-        "/// Used to READ `amount_minor` and as the default exact display precision.",
+        "/// Complete official SIX ISO 4217 List One minor units (all active currencies).",
+        "/// Used to READ `amount_minor` and validate currency codes (unknown -> error).",
         "pub const ISO_MINOR_UNITS: &[(&str, u8)] = &[",
     ]
     for code, digits in iso_non_two:
@@ -471,10 +479,12 @@ def emit_rust(cldr_dir: Path, fetch: bool) -> str:
         t_12h = translate_pattern(t12_src, TIME_TOKENS, f"{tag} time_12h")
         t_24h = "{HH}:{MM}"
 
+        default_ns = nums.get("defaultNumberingSystem", "latn")
         lines += [
             "    LocaleData {",
             f"        tag: {rs_str(tag)},",
             f"        rtl: {'true' if rtl else 'false'},",
+            f"        default_native_digits: {'true' if default_ns == 'arab' else 'false'},",
             f"        decimal_sep: {rs_str(sym['decimal'])},",
             f"        group_sep: {rs_str(sym['group'])},",
             f"        minus_sign: {rs_str(sym.get('minusSign', '-'))},",

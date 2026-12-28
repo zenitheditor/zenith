@@ -746,7 +746,10 @@ fn substitute_spans(
                 && let Some(intl_res) = try_format_money_obj(sc, path, fmt)
             {
                 match intl_res {
-                    Ok(formatted) => span.text = formatted,
+                    Ok((formatted, int_end)) => {
+                        span.text = formatted;
+                        span.integer_end = Some(int_end);
+                    }
                     Err((code, msg)) => {
                         if sc.mode == DataMode::Preview {
                             diagnostics.push(Diagnostic::warning(
@@ -842,11 +845,9 @@ fn substitute_spans(
 /// `{path}.currency` from DATA — NEVER taking the currency from the language.
 /// Zero silent rounding: minor-unit digits come strictly from ISO 4217.
 /// Returns `None` when `locale` is absent so legacy documents stay byte-identical.
-fn try_format_money_obj(
-    sc: SubCtx<'_>,
-    path: &str,
-    fmt: &DataFormat,
-) -> Option<Result<String, (&'static str, String)>> {
+type MoneyObjResult = Result<(String, usize), (&'static str, String)>;
+
+fn try_format_money_obj(sc: SubCtx<'_>, path: &str, fmt: &DataFormat) -> Option<MoneyObjResult> {
     let DataFormat::Currency {
         locale: Some(tag),
         precision,
@@ -915,7 +916,7 @@ fn try_format_money_obj(
             )));
         }
     };
-    match zenith_intl::money::format_money(
+    match zenith_intl::money::format_money_parts(
         neg,
         &digits,
         &ccy,
@@ -923,7 +924,15 @@ fn try_format_money_obj(
         zenith_intl::money::CurrencyDisplay::Auto,
         zenith_intl::money::SignStyle::Standard,
     ) {
-        Ok(s) => Some(Ok(s)),
+        Ok(parts) => {
+            if loc.rtl {
+                let (isolated, delta) = isolate_rtl_signed_number_with_delta(&parts.text);
+                let adjusted = (parts.integer_end as isize + delta).max(0) as usize;
+                Some(Ok((isolated, adjusted)))
+            } else {
+                Some(Ok((parts.text, parts.integer_end)))
+            }
+        }
         Err(zenith_intl::money::MoneyError::UnknownCurrency) => Some(Err((
             "data.unknown_currency",
             format!("unknown ISO 4217 currency '{ccy}'"),
@@ -933,6 +942,41 @@ fn try_format_money_obj(
             format!("invalid money value at '{path}'"),
         ))),
     }
+}
+
+/// In RTL currency strings (e.g. `ar-EG` `"\u{200f}\u{200e}-550.00\u{00a0}MYR"`),
+/// isolate ONLY the signed numeric core (`U+2066` LRI ... `U+2069` PDI) so the
+/// currency stays on the exact same side as positive amounts (`MYR -550.00`
+/// visually, matching positive `MYR 4,500.00`).
+/// `zenith_intl::money::format_money` itself stays plain CLDR for exports.
+fn isolate_rtl_signed_number_with_delta(raw: &str) -> (String, isize) {
+    let bytes = raw.as_bytes();
+    let Some(start) = bytes.iter().position(|b| b.is_ascii_digit() || *b == b'-') else {
+        return (raw.to_owned(), 0);
+    };
+    let mut end = start;
+    if raw[start..].starts_with('-') {
+        end += 1;
+    }
+    while let Some(ch) = raw[end..].chars().next() {
+        if ch.is_ascii_digit() || ch == ',' || ch == '.' {
+            end += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == start {
+        return (raw.to_owned(), 0);
+    }
+    // Drop a stray LRM immediately preceding the signed number so the outer
+    // RLM keeps NBSP + currency in the RTL run.
+    let prefix = raw[..start].trim_end_matches('\u{200e}');
+    let stripped = (start - prefix.len()) as isize;
+    let number = &raw[start..end];
+    let suffix = &raw[end..];
+    // LRI adds 3 UTF-8 bytes before the signed number; stripped LRM removed `stripped`.
+    let delta = 3isize - stripped;
+    (format!("{prefix}\u{2066}{number}\u{2069}{suffix}"), delta)
 }
 
 fn format_expected_kind(fmt: &DataFormat) -> &'static str {

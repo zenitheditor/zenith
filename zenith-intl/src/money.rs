@@ -46,7 +46,8 @@ pub enum MoneyError {
     PrecisionLoss,
 }
 
-/// Return official SIX ISO 4217 minor-unit digits for a 3-letter ASCII uppercase code.
+/// Return official SIX ISO 4217 minor-unit digits for a known 3-letter ASCII uppercase code.
+/// Unknown codes (e.g. `"ABC"`) return [`MoneyError::UnknownCurrency`].
 pub fn iso_minor_units(code: &str) -> Result<u8, MoneyError> {
     if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(MoneyError::UnknownCurrency);
@@ -56,25 +57,19 @@ pub fn iso_minor_units(code: &str) -> Result<u8, MoneyError> {
             return Ok(digits);
         }
     }
-    Ok(2)
+    Err(MoneyError::UnknownCurrency)
 }
 
-/// Return CLDR short display digits for a currency code (NEVER used to read `amount_minor`).
+/// Return CLDR short display digits for a known ISO 4217 currency code
+/// (NEVER used to read `amount_minor`). Unknown codes return [`MoneyError::UnknownCurrency`].
 pub fn cldr_display_digits(code: &str) -> Result<u8, MoneyError> {
-    if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_uppercase()) {
-        return Err(MoneyError::UnknownCurrency);
-    }
+    iso_minor_units(code)?;
     for &(c, digits) in CLDR_DISPLAY_DIGITS {
         if c == code {
             return Ok(digits);
         }
     }
     Ok(2)
-}
-
-/// Backwards-compatible alias for [`iso_minor_units`].
-pub fn currency_minor_units(code: &str) -> Result<u8, MoneyError> {
-    iso_minor_units(code)
 }
 
 /// Validate a signed base-10 minor-unit digit string (`"-12345"` or `"0"`).
@@ -124,6 +119,17 @@ fn currency_label(currency: &str, locale: &LocaleData, display: CurrencyDisplay)
         .to_owned()
 }
 
+/// Formatted monetary amount plus the exact UTF-8 byte offset where the
+/// integer part ends (before any fractional separator, or right after the last
+/// integer digit for 0-decimal currencies like `JPY`).
+/// Used by `align="decimal"` so thousands separators are never mistaken for
+/// decimal points (e.g. `JPY 1,234` vs `KWD 1.234`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormattedAmount {
+    pub text: String,
+    pub integer_end: usize,
+}
+
 /// Format minor units using exact ISO 4217 minor units for reading and display.
 pub fn format_money(
     negative: bool,
@@ -133,7 +139,20 @@ pub fn format_money(
     display: CurrencyDisplay,
     sign: SignStyle,
 ) -> Result<String, MoneyError> {
-    format_money_with_digits(
+    format_money_parts(negative, abs_minor_digits, currency, locale, display, sign).map(|f| f.text)
+}
+
+/// Format minor units with exact ISO 4217 minor units, returning both the
+/// formatted text and the exact `integer_end` byte offset.
+pub fn format_money_parts(
+    negative: bool,
+    abs_minor_digits: &str,
+    currency: &str,
+    locale: &LocaleData,
+    display: CurrencyDisplay,
+    sign: SignStyle,
+) -> Result<FormattedAmount, MoneyError> {
+    format_money_with_digits_parts(
         negative,
         abs_minor_digits,
         currency,
@@ -155,6 +174,29 @@ pub fn format_money_with_digits(
     sign: SignStyle,
     digits_policy: CurrencyDigits,
 ) -> Result<String, MoneyError> {
+    format_money_with_digits_parts(
+        negative,
+        abs_minor_digits,
+        currency,
+        locale,
+        display,
+        sign,
+        digits_policy,
+    )
+    .map(|f| f.text)
+}
+
+/// Format minor units with explicit [`CurrencyDigits`] policy, returning both
+/// the formatted text and the exact `integer_end` byte offset.
+pub fn format_money_with_digits_parts(
+    negative: bool,
+    abs_minor_digits: &str,
+    currency: &str,
+    locale: &LocaleData,
+    display: CurrencyDisplay,
+    sign: SignStyle,
+    digits_policy: CurrencyDigits,
+) -> Result<FormattedAmount, MoneyError> {
     let iso_minor = iso_minor_units(currency)? as usize;
     let is_zero = abs_minor_digits == "0";
     let (int_digits, mut frac_digits) = if iso_minor == 0 {
@@ -193,6 +235,7 @@ pub fn format_money_with_digits(
         locale.secondary_group,
     );
     let label = currency_label(currency, locale, display);
+    let int_len = grouped.len();
     let mut num = grouped;
     if !frac_digits.is_empty() {
         num.push_str(locale.decimal_sep);
@@ -205,12 +248,59 @@ pub fn format_money_with_digits(
         (SignStyle::Accounting, false) => locale.currency_acct_pos,
         (SignStyle::Accounting, true) => locale.currency_acct_neg,
     };
-    Ok(render_currency_pattern(
-        pat,
-        &label,
-        &num,
-        locale.minus_sign,
-    ))
+    let text = render_currency_pattern(pat, &label, &num, locale.minus_sign);
+    let num_start = text.find(&num).unwrap_or(0);
+    Ok(FormattedAmount {
+        text,
+        integer_end: num_start + int_len,
+    })
+}
+
+/// Convert ASCII digits and decimal/group punctuation to Eastern Arabic-Indic
+/// (`٠..=٩`, `٫` U+066B, `٬` U+066C).
+pub fn to_arabic_indic(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for ch in s.chars() {
+        match ch {
+            '0'..='9' => {
+                if let Some(d) = char::from_u32(0x0660 + (ch as u32 - '0' as u32)) {
+                    out.push(d);
+                }
+            }
+            '.' => out.push('\u{066b}'),
+            ',' => out.push('\u{066c}'),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Format minor units honoring [`crate::NumberingSystem`] (`Auto` follows CLDR
+/// `defaultNumberingSystem`, `Latn` forces Western digits, `Native` forces
+/// Eastern Arabic-Indic digits for RTL locales).
+pub fn format_money_with_numbers(
+    negative: bool,
+    abs_minor_digits: &str,
+    currency: &str,
+    locale: &LocaleData,
+    display: CurrencyDisplay,
+    sign: SignStyle,
+    numbers: crate::NumberingSystem,
+) -> Result<FormattedAmount, MoneyError> {
+    let mut res = format_money_parts(negative, abs_minor_digits, currency, locale, display, sign)?;
+    let use_native = match numbers {
+        crate::NumberingSystem::Auto => locale.default_native_digits,
+        crate::NumberingSystem::Latn => false,
+        crate::NumberingSystem::Native => locale.rtl,
+    };
+    if use_native {
+        let prefix = to_arabic_indic(&res.text[..res.integer_end]);
+        let suffix = to_arabic_indic(&res.text[res.integer_end..]);
+        let new_int_end = prefix.len();
+        res.text = format!("{prefix}{suffix}");
+        res.integer_end = new_int_end;
+    }
+    Ok(res)
 }
 
 /// Apply CLDR `currencySpacing` (`[[:^S:]&[:^Z:]]` adjacent to `[:digit:]`
