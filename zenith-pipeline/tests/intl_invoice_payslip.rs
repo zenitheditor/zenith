@@ -385,7 +385,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
     token id="weight.bold" type="fontWeight" value=700
   }}
   styles {{}}
-  document id="doc.payslip" title="Payslip" direction="{dir}" {{
+  document id="doc.payslip" title="Payslip" {page_prog} {{
     page id="p1" w=(px)600 h=(px)420 background=(token)"color.bg" {{
       frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)372 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)10 {{
         text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
@@ -404,7 +404,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
               }}
             }}
             cell {{
-              text id="r.amt" font-size=(token)"type.body" fill=(token)"color.ink" {{
+              text id="r.amt" align="{amt_align}" font-size=(token)"type.body" fill=(token)"color.ink" {{
                 span "0" data-ref="amount" format="currency" locale="{loc}"
               }}
             }}
@@ -418,10 +418,15 @@ fn render_myr_payslip_pngs_across_five_languages() {
     }}
   }}
 }}"##,
-            dir = s.dir,
+            page_prog = if s.dir == "rtl" {
+                r#"page-progression="rtl""#
+            } else {
+                ""
+            },
             title = s.title,
             net_label = s.net_label,
             loc = s.loc,
+            amt_align = if s.dir == "rtl" { "left" } else { "right" },
         );
         let fs = MemFs::new();
         let host = Host::new(&fs, &NoConfig);
