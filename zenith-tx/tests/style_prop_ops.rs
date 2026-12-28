@@ -276,7 +276,11 @@ fn set_style_property_accepts_enum_literals() {
 
 #[test]
 fn set_style_property_rejects_enum_value_outside_list() {
-    for (property, value) in [("align", "left"), ("v-align", "center")] {
+    for accepted in ["left", "right", "decimal"] {
+        let result = set_prop("align", accepted);
+        assert_eq!(result.status, TxStatus::Accepted, "align={accepted}");
+    }
+    for (property, value) in [("align", "diagonal"), ("v-align", "center")] {
         let result = set_prop(property, value);
         assert_eq!(result.status, TxStatus::Rejected, "{property}={value}");
         let d = result
