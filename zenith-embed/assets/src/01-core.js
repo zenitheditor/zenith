@@ -46,6 +46,20 @@
     clipWarn: "Approaching Gmail clip limit",
     clipOver: "Exceeds Gmail clip limit",
     parseErrorBanner: "Source has errors — Visual tab shows the last valid outline until fixed.",
+    formatShowAs: "Show as",
+    formatPlain: "Plain text",
+    formatMoney: "Money",
+    formatNumber: "Number",
+    formatPercent: "Percent",
+    formatDate: "Date",
+    formatTime: "Time",
+    formatNumbers: "Digits",
+    formatAuto: "Language default",
+    formatLatn: "Western (0-9)",
+    formatNative: "Local digits",
+    formatCurrency: "Currency",
+    formatSymbol: "Symbol",
+    formatCode: "Code",
   });
 
   const blockRegistry = new Map();

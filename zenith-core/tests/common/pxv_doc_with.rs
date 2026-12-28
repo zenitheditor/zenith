@@ -23,6 +23,7 @@ pub fn doc_with(tokens: Vec<Token>, pages: Vec<Page>) -> Document {
         spread_gutter: None,
         page_progression: None,
         numbers: None,
+        locale: None,
         page_parity_start: None,
         margin_inner: None,
         margin_outer: None,
