@@ -16,6 +16,48 @@ fn is_ideographic(ch: char) -> bool {
     )
 }
 
+/// Whether `ch` belongs to a Southeast Asian script that writes without spaces
+/// between words (Thai, Lao, Myanmar/Burmese, Khmer).
+#[must_use]
+pub fn is_sea_script(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0E00..=0x0E7F // Thai
+            | 0x0E80..=0x0EFF // Lao
+            | 0x1000..=0x109F // Myanmar
+            | 0xA9E0..=0xA9FF // Myanmar Extended-B
+            | 0xAA60..=0xAA7F // Myanmar Extended-A
+            | 0x1780..=0x17FF // Khmer
+            | 0x19E0..=0x19FF // Khmer Symbols
+    )
+}
+
+/// Word-break byte offsets inside a space-free Thai, Lao, Myanmar, or Khmer run.
+///
+/// With the `sea-linebreak` feature enabled, uses `icu_segmenter` LSTM
+/// segmentation (pure Rust, deterministic, wasm-safe). Without the feature,
+/// returns an empty `Vec`.
+#[must_use]
+pub fn sea_breaks(word: &str) -> Vec<usize> {
+    if !word.chars().any(is_sea_script) {
+        return Vec::new();
+    }
+    #[cfg(feature = "sea-linebreak")]
+    {
+        let segmenter = icu_segmenter::LineSegmenter::new_lstm(
+            icu_segmenter::options::LineBreakOptions::default(),
+        );
+        segmenter
+            .segment_str(word)
+            .filter(|&offset| offset > 0 && offset < word.len() && word.is_char_boundary(offset))
+            .collect()
+    }
+    #[cfg(not(feature = "sea-linebreak"))]
+    {
+        Vec::new()
+    }
+}
+
 /// The byte offsets inside `word` where a line can break.
 ///
 /// Each offset `b` satisfies `0 < b < word.len()` and lies on a char boundary.
@@ -100,5 +142,27 @@ mod tests {
     #[test]
     fn emoji_zwj_sequence_stays_whole() {
         assert!(ideographic_breaks("👨\u{200D}👩\u{200D}👧").is_empty());
+    }
+
+    #[test]
+    #[cfg(feature = "sea-linebreak")]
+    fn sea_lstm_breaks_thai_lao_myanmar_khmer_udhr() {
+        for (name, sample) in [
+            ("thai", "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ"),
+            ("lao", "ມະນຸດທຸກຄົນເກີດມາມີອິດສະຫຼະ"),
+            ("myanmar", "လူတိုင်းသည်တူညီလွတ်လပ်သော"),
+            ("khmer", "មនុស្សទាំងអស់កើតមកមានសេរីភាព"),
+        ] {
+            let breaks = sea_breaks(sample);
+            assert!(
+                !breaks.is_empty(),
+                "{name}: expected non-empty LSTM break offsets for {sample:?}"
+            );
+            for b in breaks {
+                assert!(b > 0 && b < sample.len() && sample.is_char_boundary(b));
+            }
+        }
+        // Pure Latin text produces zero SEA breaks (byte-identical).
+        assert!(sea_breaks("HelloWorld").is_empty());
     }
 }
