@@ -174,10 +174,44 @@ fn ar_sa_and_ar_ae_and_latn_native_numbering_system() {
         zenith_intl::NumberingSystem::Native,
     )
     .unwrap();
-    assert!(
-        ae_native.text.contains("٤٬٥٠٠٫٠٠"),
-        "got {:?}",
-        ae_native.text
+    assert!(ae_native.text.contains("٤٬٥٠٠٫٠٠"), "got {:?}", ae_native.text);
+
+    let dt = parse_date_time("2026-12-28").unwrap();
+    assert_eq!(
+        zenith_intl::date::format_date_with_numbers(
+            &dt,
+            ar_sa,
+            DateStyle::Long,
+            zenith_intl::NumberingSystem::Auto
+        ),
+        "٢٨ ديسمبر ٢٠٢٦"
+    );
+    assert_eq!(
+        zenith_intl::date::format_date_with_numbers(
+            &dt,
+            ar_sa,
+            DateStyle::Long,
+            zenith_intl::NumberingSystem::Latn
+        ),
+        "28 ديسمبر 2026"
+    );
+    assert_eq!(
+        zenith_intl::date::format_date_with_numbers(
+            &dt,
+            ar_ae,
+            DateStyle::Long,
+            zenith_intl::NumberingSystem::Auto
+        ),
+        "28 ديسمبر 2026"
+    );
+    assert_eq!(
+        zenith_intl::date::format_date_with_numbers(
+            &dt,
+            ar_ae,
+            DateStyle::Long,
+            zenith_intl::NumberingSystem::Native
+        ),
+        "٢٨ ديسمبر ٢٠٢٦"
     );
 }
 

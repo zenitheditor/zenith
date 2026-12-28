@@ -91,6 +91,9 @@ pub(crate) struct FieldCtx<'a> {
     pub(in crate::compile) section_folio_style: Option<&'a str>,
     /// The section's display name (for a `section-name` field). `None` when no section.
     pub(in crate::compile) section_name: Option<&'a str>,
+    /// True when the root document sets `numbers="native"`, rendering numeric
+    /// page/section folios with Eastern Arabic-Indic digits (`٠..=٩`).
+    pub(in crate::compile) native_digits: bool,
 }
 
 /// Resolve a [`FieldNode`] against the page context into a concrete single-line
@@ -122,6 +125,14 @@ pub(in crate::compile) fn resolve_field_to_text(
         return None;
     }
 
+    fn maybe_native_folio(s: String, native: bool) -> String {
+        if native {
+            zenith_intl::money::to_arabic_indic(&s)
+        } else {
+            s
+        }
+    }
+
     let style = field.folio_style.as_deref();
 
     let (text, default_align) = match field.field_type.as_str() {
@@ -138,13 +149,22 @@ pub(in crate::compile) fn resolve_field_to_text(
             }
             (s.to_owned(), "center")
         }
-        "page-number" => (format_folio(ctx.page_index_1based, style), "center"),
-        "page-count" => (format_folio(ctx.total_pages, style), "center"),
+        "page-number" => (
+            maybe_native_folio(format_folio(ctx.page_index_1based, style), ctx.native_digits),
+            "center",
+        ),
+        "page-count" => (
+            maybe_native_folio(format_folio(ctx.total_pages, style), ctx.native_digits),
+            "center",
+        ),
         "page-ref" => {
             // Resolve the 1-based index of the page that contains `target`.
             let target = field.target.as_deref()?;
             let idx = ctx.page_index_by_node_id.get(target)?;
-            (format_folio(*idx, style), "start")
+            (
+                maybe_native_folio(format_folio(*idx, style), ctx.native_digits),
+                "start",
+            )
         }
         "section-page-number" => {
             // Resolve a section-relative folio. Effective style: field's own
@@ -152,13 +172,19 @@ pub(in crate::compile) fn resolve_field_to_text(
             let rel = ctx.section_page_index?;
             let folio_n = ctx.section_folio_start.unwrap_or(1) + rel;
             let effective_style = style.or(ctx.section_folio_style);
-            (format_folio(folio_n, effective_style), "center")
+            (
+                maybe_native_folio(format_folio(folio_n, effective_style), ctx.native_digits),
+                "center",
+            )
         }
         "section-page-count" => {
             // Render the total page count of this page's section.
             let n = ctx.section_page_count?;
             let effective_style = style.or(ctx.section_folio_style);
-            (format_folio(n, effective_style), "center")
+            (
+                maybe_native_folio(format_folio(n, effective_style), ctx.native_digits),
+                "center",
+            )
         }
         "section-name" => {
             // Render the section's human-readable name.
@@ -174,8 +200,14 @@ pub(in crate::compile) fn resolve_field_to_text(
 
     let text = if let Some(fmt) = field.format.as_deref() {
         let effective_style = field.folio_style.as_deref().or(ctx.section_folio_style);
-        let page_str = format_folio(ctx.page_index_1based, effective_style);
-        let pages_str = format_folio(ctx.total_pages, effective_style);
+        let page_str = maybe_native_folio(
+            format_folio(ctx.page_index_1based, effective_style),
+            ctx.native_digits,
+        );
+        let pages_str = maybe_native_folio(
+            format_folio(ctx.total_pages, effective_style),
+            ctx.native_digits,
+        );
         fmt.replace("{value}", &text)
             .replace("{page}", &page_str)
             .replace("{pages}", &pages_str)
@@ -368,6 +400,7 @@ mod tests {
             section_folio_start: None,
             section_folio_style: None,
             section_name: None,
+            native_digits: false,
         };
         let text = resolve_field_to_text(&page_count_field(), &ctx)
             .expect("a page-count field must resolve to a text node");
@@ -459,6 +492,7 @@ mod tests {
             section_folio_start: None,
             section_folio_style: None,
             section_name: None,
+            native_digits: false,
         }
     }
 
@@ -678,6 +712,7 @@ mod tests {
             section_folio_start: sec.folio_start,
             section_folio_style: sec.folio_style,
             section_name: sec.name,
+            native_digits: false,
         }
     }
 
