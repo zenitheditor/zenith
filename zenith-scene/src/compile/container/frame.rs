@@ -182,6 +182,7 @@ pub(in crate::compile) fn compile_frame(
         baseline_grid: ctx.baseline_grid,
         page_origin: ctx.page_origin,
         motion_shift: ctx.motion_shift,
+        direction: ctx.direction,
     };
 
     if effect.is_none() && mask.is_none() {

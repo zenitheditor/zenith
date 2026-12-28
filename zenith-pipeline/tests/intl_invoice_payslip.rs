@@ -385,7 +385,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
     token id="weight.bold" type="fontWeight" value=700
   }}
   styles {{}}
-  document id="doc.payslip" title="Payslip" direction="{dir}" {{
+  document id="doc.payslip" title="Payslip" {page_prog} {{
     page id="p1" w=(px)600 h=(px)420 background=(token)"color.bg" {{
       frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)372 padding-top=(px)20 padding-right=(px)20 padding-bottom=(px)20 padding-left=(px)20 gap=(px)10 {{
         text id="pay.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {{
@@ -404,7 +404,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
               }}
             }}
             cell {{
-              text id="r.amt" font-size=(token)"type.body" fill=(token)"color.ink" {{
+              text id="r.amt" align="{amt_align}" font-size=(token)"type.body" fill=(token)"color.ink" {{
                 span "0" data-ref="amount" format="currency" locale="{loc}"
               }}
             }}
@@ -418,10 +418,15 @@ fn render_myr_payslip_pngs_across_five_languages() {
     }}
   }}
 }}"##,
-            dir = s.dir,
+            page_prog = if s.dir == "rtl" {
+                r#"page-progression="rtl""#
+            } else {
+                ""
+            },
             title = s.title,
             net_label = s.net_label,
             loc = s.loc,
+            amt_align = if s.dir == "rtl" { "left" } else { "right" },
         );
         let fs = MemFs::new();
         let host = Host::new(&fs, &NoConfig);
@@ -432,15 +437,52 @@ fn render_myr_payslip_pngs_across_five_languages() {
 
         let compiled = compile_pages(host, &src, None, PageSelection::All, opts, false)
             .unwrap_or_else(|e| panic!("compile failed for {}: {:?}", s.loc, e.diagnostics));
+        let mut row_runs: Vec<(f64, f64, f64)> = Vec::new();
         for cmd in &compiled.pages[0].scene.commands {
-            if let SceneCommand::DrawGlyphRun { glyphs, .. } = cmd {
+            if let SceneCommand::DrawGlyphRun { x, y, glyphs, .. } = cmd {
                 for g in glyphs {
-                    assert_ne!(
-                        g.glyph_id, 0,
-                        "missing glyph (.notdef) in {} payslip",
-                        s.loc
-                    );
+                    assert_ne!(g.glyph_id, 0, "missing glyph (.notdef) in {} payslip", s.loc);
                 }
+                if *y > 100.0 && *y < 300.0 {
+                    let adv: f64 = glyphs.iter().map(|g| g.x_advance).sum();
+                    row_runs.push((*x, *y, *x + adv));
+                }
+            }
+        }
+        // Group table runs by rounded baseline y (rows have >= 2 runs).
+        let mut by_y: std::collections::BTreeMap<i64, Vec<(f64, f64)>> =
+            std::collections::BTreeMap::new();
+        for (x, y, right) in row_runs {
+            by_y.entry((y * 10.0).round() as i64).or_default().push((x, right));
+        }
+        let table_rows: Vec<Vec<(f64, f64)>> = by_y
+            .into_values()
+            .filter(|v| v.len() >= 2)
+            .collect();
+        if s.dir == "rtl" {
+            for (ri, r) in table_rows.iter().enumerate() {
+                let first_x = r[0].0;
+                let last_x = r[r.len() - 1].0;
+                assert!(
+                    first_x > last_x,
+                    "{} row {ri}: expected label (first run x={first_x:.1}) RIGHT of amount (last run x={last_x:.1}); runs={r:?}",
+                    s.loc
+                );
+            }
+        } else {
+            let rights: Vec<f64> = table_rows
+                .iter()
+                .filter_map(|r| r.iter().map(|&(_, rt)| rt).reduce(f64::max))
+                .collect();
+            if let (Some(&min_r), Some(&max_r)) = (
+                rights.iter().reduce(|a, b| if a < b { a } else { b }),
+                rights.iter().reduce(|a, b| if a > b { a } else { b }),
+            ) {
+                assert!(
+                    (max_r - min_r).abs() <= 0.5,
+                    "{}: amount right edges not aligned (min={min_r:.2}, max={max_r:.2}, rights={rights:?})",
+                    s.loc
+                );
             }
         }
 
