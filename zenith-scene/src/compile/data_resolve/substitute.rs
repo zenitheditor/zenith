@@ -923,7 +923,14 @@ fn try_format_money_obj(
         zenith_intl::money::CurrencyDisplay::Auto,
         zenith_intl::money::SignStyle::Standard,
     ) {
-        Ok(s) => Some(Ok(s)),
+        Ok(s) => {
+            let final_str = if loc.rtl {
+                isolate_rtl_signed_number(&s)
+            } else {
+                s
+            };
+            Some(Ok(final_str))
+        }
         Err(zenith_intl::money::MoneyError::UnknownCurrency) => Some(Err((
             "data.unknown_currency",
             format!("unknown ISO 4217 currency '{ccy}'"),
@@ -933,6 +940,38 @@ fn try_format_money_obj(
             format!("invalid money value at '{path}'"),
         ))),
     }
+}
+
+/// In RTL currency strings (e.g. `ar-EG` `"\u{200f}\u{200e}-550.00\u{00a0}MYR"`),
+/// isolate ONLY the signed numeric core (`U+2066` LRI ... `U+2069` PDI) so the
+/// currency stays on the exact same side as positive amounts (`MYR -550.00`
+/// visually, matching positive `MYR 4,500.00`).
+/// `zenith_intl::money::format_money` itself stays plain CLDR for exports.
+fn isolate_rtl_signed_number(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let Some(start) = bytes.iter().position(|b| b.is_ascii_digit() || *b == b'-') else {
+        return raw.to_owned();
+    };
+    let mut end = start;
+    if raw[start..].starts_with('-') {
+        end += 1;
+    }
+    while let Some(ch) = raw[end..].chars().next() {
+        if ch.is_ascii_digit() || ch == ',' || ch == '.' {
+            end += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == start {
+        return raw.to_owned();
+    }
+    // Drop a stray LRM immediately preceding the signed number so the outer
+    // RLM keeps NBSP + currency in the RTL run.
+    let prefix = raw[..start].trim_end_matches('\u{200e}');
+    let number = &raw[start..end];
+    let suffix = &raw[end..];
+    format!("{prefix}\u{2066}{number}\u{2069}{suffix}")
 }
 
 fn format_expected_kind(fmt: &DataFormat) -> &'static str {
