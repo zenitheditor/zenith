@@ -43,6 +43,9 @@ pub(in crate::compile) struct RenderCtx {
     /// Sum of the motion translations (`tx`, `ty`) of this node's ancestors.
     /// Moves the static-box motion pivot with the animated content.
     pub(super) motion_shift: (f64, f64),
+    /// Resolved document base direction (`Ltr` by default; `Rtl` mirrors table
+    /// columns so column 0 sits on the right).
+    pub(super) direction: zenith_core::TextDirection,
 }
 
 impl RenderCtx {
@@ -54,7 +57,16 @@ impl RenderCtx {
             baseline_grid: None,
             page_origin: (0.0, 0.0),
             motion_shift: (0.0, 0.0),
+            direction: zenith_core::TextDirection::Ltr,
         }
+    }
+
+    pub(in crate::compile) fn with_direction(
+        mut self,
+        direction: zenith_core::TextDirection,
+    ) -> Self {
+        self.direction = direction;
+        self
     }
 
     /// Identity context used by the footnote zone's scratch MEASURE pass: the
@@ -69,6 +81,7 @@ impl RenderCtx {
             baseline_grid: None,
             page_origin: (0.0, 0.0),
             motion_shift: (0.0, 0.0),
+            direction: zenith_core::TextDirection::Ltr,
         }
     }
 
@@ -83,6 +96,7 @@ impl RenderCtx {
             baseline_grid: None,
             page_origin: (dx, dy),
             motion_shift: (0.0, 0.0),
+            direction: zenith_core::TextDirection::Ltr,
         }
     }
 }

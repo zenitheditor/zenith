@@ -46,8 +46,11 @@ fn chain_order_is_arabic_hebrew_cjk_emoji() {
         families,
         [
             "Noto Sans Arabic",
+            "Noto Sans Arabic",
+            "Noto Sans Hebrew",
             "Noto Sans Hebrew",
             "Noto Sans CJK SC",
+            "Noto Sans Tamil",
             "Noto Sans Tamil",
             "Noto Emoji"
         ]

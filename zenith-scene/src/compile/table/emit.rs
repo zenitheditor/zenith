@@ -284,6 +284,9 @@ pub(in crate::compile) fn compile_table(
     // Accumulator for collapse mode: EdgeKey → EdgeStyle.
     // Populated during the cell loop below; empty (and unused) in separate mode.
     let mut edge_acc: BTreeMap<EdgeKey, EdgeStyle> = BTreeMap::new();
+    // Per-row command ranges for single-row cells, used to align mixed-script
+    // labels and amounts on one common first baseline (no-op when equal).
+    let mut row_cell_runs: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
 
     // (A placed cell is a header when its starting row index < `header_rows`,
     // computed above. When header_rows is 0/absent, no cell is a header and the
@@ -291,12 +294,18 @@ pub(in crate::compile) fn compile_table(
     for pc in &placed {
         // Cell rect: from column `pc.col` left to the right edge of the last
         // spanned column (including interior gaps); similarly for rows.
-        let left = col_left.get(pc.col).copied().unwrap_or(origin_x + pad);
+        let raw_left = col_left.get(pc.col).copied().unwrap_or(origin_x + pad);
         let mut span_w = 0.0;
         for c in pc.col..pc.col + pc.cs {
             span_w += col_widths.get(c).copied().unwrap_or(0.0);
         }
         span_w += gap * (pc.cs.saturating_sub(1)) as f64;
+        // Mirror columns horizontally in RTL documents so column 0 sits right.
+        let left = if ctx.direction == zenith_core::TextDirection::Rtl {
+            cells_x + cells_w - ((raw_left - cells_x) + span_w)
+        } else {
+            raw_left
+        };
 
         let top = row_top.get(pc.row).copied().unwrap_or(origin_y + pad);
         let mut span_h = 0.0;
@@ -322,6 +331,7 @@ pub(in crate::compile) fn compile_table(
             suppress_cell_borders,
         };
 
+        let cmd_start = commands.len();
         if collapse_mode {
             // Accumulate this cell's four edges into the dedup map; fill and
             // content are still emitted immediately via emit_cell_no_border.
@@ -337,6 +347,48 @@ pub(in crate::compile) fn compile_table(
             );
         } else {
             emit_cell(pc.cell, &rect, cell_emit, cx, commands, diagnostics, ctx);
+        }
+        let cmd_end = commands.len();
+        if pc.rs == 1 {
+            row_cell_runs
+                .entry(pc.row)
+                .or_default()
+                .push((cmd_start, cmd_end));
+        }
+    }
+
+    // Align mixed-script cells in the same row to one common first baseline.
+    for cells in row_cell_runs.values() {
+        if cells.len() < 2 {
+            continue;
+        }
+        let mut cell_first_y: Vec<(usize, usize, f64)> = Vec::new();
+        let mut max_y = f64::NEG_INFINITY;
+        for &(start, end) in cells {
+            let first_y = commands.get(start..end).and_then(|slice| {
+                slice.iter().find_map(|c| match c {
+                    SceneCommand::DrawGlyphRun { y, .. } => Some(*y),
+                    _ => None,
+                })
+            });
+            if let Some(y) = first_y {
+                if y > max_y {
+                    max_y = y;
+                }
+                cell_first_y.push((start, end, y));
+            }
+        }
+        for (start, end, first_y) in cell_first_y {
+            let delta = max_y - first_y;
+            if delta > 0.01 {
+                if let Some(slice) = commands.get_mut(start..end) {
+                    for cmd in slice {
+                        if let SceneCommand::DrawGlyphRun { y, .. } = cmd {
+                            *y += delta;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -648,6 +700,7 @@ fn emit_cell_children(
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
                 motion_shift: ctx.motion_shift,
+                direction: ctx.direction,
             };
             let _ = compile_node(
                 &effective_child,
@@ -679,6 +732,7 @@ fn emit_cell_children(
             baseline_grid: ctx.baseline_grid,
             page_origin: ctx.page_origin,
             motion_shift: ctx.motion_shift,
+            direction: ctx.direction,
         };
         let _ = compile_node(
             child,

@@ -404,7 +404,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
               }}
             }}
             cell {{
-              text id="r.amt" font-size=(token)"type.body" fill=(token)"color.ink" {{
+              text id="r.amt" align="{amt_align}" font-size=(token)"type.body" fill=(token)"color.ink" {{
                 span "0" data-ref="amount" format="currency" locale="{loc}"
               }}
             }}
@@ -422,6 +422,7 @@ fn render_myr_payslip_pngs_across_five_languages() {
             title = s.title,
             net_label = s.net_label,
             loc = s.loc,
+            amt_align = if s.dir == "rtl" { "left" } else { "right" },
         );
         let fs = MemFs::new();
         let host = Host::new(&fs, &NoConfig);

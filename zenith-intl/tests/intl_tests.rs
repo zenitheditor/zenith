@@ -163,6 +163,36 @@ fn iso_minor_units_separate_from_cldr_display_and_no_value_loss() {
     // CLDR short display digits differ for IDR (0) and IQD (0).
     assert_eq!(cldr_display_digits("IDR").unwrap(), 0);
     assert_eq!(cldr_display_digits("IQD").unwrap(), 0);
+    assert_eq!(iso_minor_units("ABC"), Err(MoneyError::UnknownCurrency));
+    assert_eq!(iso_minor_units("ZZZ"), Err(MoneyError::UnknownCurrency));
+    assert_eq!(cldr_display_digits("ABC"), Err(MoneyError::UnknownCurrency));
+    // Arabic negative currency keeps the same directional mark (U+200F, no extra LRM).
+    let ar = resolve_locale("ar-EG").unwrap();
+    assert_eq!(
+        format_money(
+            false,
+            "450000",
+            "MYR",
+            ar,
+            CurrencyDisplay::Auto,
+            SignStyle::Standard
+        )
+        .unwrap(),
+        "\u{200f}4,500.00\u{00a0}MYR"
+    );
+    // Matches ICU 78.3 byte-for-byte: ar-EG CLDR pattern emits RLM + minusSign (LRM + '-') + amount + NBSP + code.
+    assert_eq!(
+        format_money(
+            true,
+            "55000",
+            "MYR",
+            ar,
+            CurrencyDisplay::Auto,
+            SignStyle::Standard
+        )
+        .unwrap(),
+        "\u{200f}\u{200e}-550.00\u{00a0}MYR"
+    );
 
     let us = resolve_locale("en-US").unwrap();
     // Default exact ISO display preserves every minor digit.
