@@ -205,7 +205,7 @@ pub(super) fn resolve_table_flows<'a>(
     style_map: &BTreeMap<&str, &Style>,
     fonts: &dyn FontProvider,
     engine: &RustybuzzEngine,
-    precomputed_layouts: &BTreeMap<String, TableLayout>,
+    precomputed_layouts: &BTreeMap<String, (TableLayout, Vec<Diagnostic>)>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> TableFlowAssignments {
     let mut members: BTreeMap<String, Vec<Member<'a>>> = BTreeMap::new();
@@ -270,7 +270,7 @@ fn rowspan_extent(body: &[TableRow], i: usize, remaining: usize) -> usize {
 fn distribute_one_flow(
     flow_members: &[Member<'_>],
     env: MeasureEnv,
-    precomputed: Option<&TableLayout>,
+    precomputed: Option<&(TableLayout, Vec<Diagnostic>)>,
     diagnostics: &mut Vec<Diagnostic>,
     assignments: &mut TableFlowAssignments,
 ) {
@@ -334,7 +334,8 @@ fn distribute_one_flow(
                 && (m.pad - source.pad).abs() <= f64::EPSILON
         });
     let shared_layout: Option<TableLayout> = if uniform_geometry && flow_members.len() > 1 {
-        if let Some(cached) = precomputed {
+        if let Some((cached, cached_diags)) = precomputed {
+            diagnostics.extend(cached_diags.iter().cloned());
             Some(cached.clone())
         } else {
             let total_rows = src.rows.len();

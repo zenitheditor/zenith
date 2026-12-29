@@ -2,7 +2,7 @@
 
 **Status:** Revised after Round 1 adversarial grill  
 **Target crate:** `zenith-embed` (workspace v0.4.0)  
-**First consumer:** `nodedb-engage` (`Email Studio`), reusable by `oxidoc`, `gliderun`, `nodedb-studio`, and third-party web apps.
+**Audience:** Any host application that embeds the editor.
 
 ---
 
@@ -16,7 +16,7 @@ Ship a **zero-dependency, CSP-safe, configurable `<zenith-editor>` Web Component
 | **Security / CSP** | `zenith-embed.js` uses zero `eval`, zero `new Function`, zero `innerHTML`/`outerHTML`/`insertAdjacentHTML`, and zero external CDN fetches (compatible with strict `script-src 'self'`). Preview renders exclusively inside `<iframe sandbox="">` with `srcdoc`. |
 | **Progressive enhancement** | Always syncs bidirectionally with the host `<textarea>` (`target-textarea` CSS selector) so native HTML `<form>` submission works even if JS is disabled. |
 | **Lossless KDL round-trip** | Every unrecognized KDL node, comment, token, or nested container inside `frame id="card"` MUST survive `Code → Visual → Code` byte-for-byte via preserved `[start, end)` source spans as opaque `raw` blocks — NEVER silently dropped. |
-| **Host neutrality** | `zenith-embed` core has ZERO Engage/Browsr/Oxidoc-specific strings, routes, or hardcoded variables. Domain presets, blocks, and required variables are injected by the host via attributes or `window.ZenithEmbed`. |
+| **Host neutrality** | `zenith-embed` core has ZERO host-specific strings, routes, or hardcoded variables. Domain presets, blocks, and required variables are injected by the host via attributes or `window.ZenithEmbed`. |
 
 ---
 
@@ -160,11 +160,11 @@ Preserves the exact existing public API in `zenith-embed/src/lib.rs`:
    - **`safeImageUrl(raw)`** (images): allows ONLY `https:`, `cid:`, or strictly anchored `/^\{\{[a-zA-Z0-9_]+\}\}$/`. Rejects `http:`, `mailto:`, `javascript:`, `data:`, `vbscript:`.
 3. **KDL string escaping (`escapeKdl`):** escapes `\`, `"`, `\n`, `\r`, `\t`, and strips NUL (`\0`) and control chars so user input can never break out of a KDL string literal or inject nodes.
 4. **Iframe isolation:** preview `<iframe>` strictly enforces `sandbox=""` (no scripts, no same-origin, no top navigation).
-5. **CSRF & auth neutrality:** preview `fetch()` uses `credentials: "same-origin"` (browsers automatically attach `Origin` for hosts using Origin-based CSRF like Engage) and optionally attaches `X-CSRF-Token` if `<meta name="csrf-token">` is present; never stores tokens in `localStorage`.
+5. **CSRF & auth neutrality:** preview `fetch()` uses `credentials: "same-origin"` (browsers automatically attach `Origin` for hosts using Origin-based CSRF) and optionally attaches `X-CSRF-Token` if `<meta name="csrf-token">` is present; never stores tokens in `localStorage`.
 
 ### 5.2 Automated Verification
 - **Rust unit tests (`cargo test -p zenith-embed`):** byte budget (`<= 55 KB`), static XSS/CSP ban, `ASSET_HASH`, `asset()` traversal rejection.
-- **Compiler round-trip test (in `nodedb-engage` / `zenith-pipeline`):** EVERY generated block type (`heading`, `paragraph`, `button`, `image`, `divider`, `spacer`, `footer`) compiles cleanly through `zenith_pipeline::render_email()` with zero parse errors and zero `Unknown` nodes!
+- **Compiler round-trip test (in `zenith-pipeline`):** EVERY generated block type (`heading`, `paragraph`, `button`, `image`, `divider`, `spacer`, `footer`) compiles cleanly through `zenith_pipeline::render_email()` with zero parse errors and zero `Unknown` nodes!
 - **Node.js unit tests (`node --test zenith-embed/tests/codec.test.mjs`):**
   1. KDL lexer handles strings with `{}` braces, `\"` escapes, `#"..."#` raw strings, `"""..."""` multiline strings, `//` and nested `/* ... */` comments, and `/-` slashdash.
   2. Lossless round-trip (`parseZenBlocks` → `emitZen`) preserves `raw` blocks byte-for-byte; syntax errors fail safely without overwriting.
@@ -172,4 +172,4 @@ Preserves the exact existing public API in `zenith-embed/src/lib.rs`:
   4. Undo/Redo stack coalescing, `maxDepth = 100`, and IME `isComposing` guard.
   5. Linter catches disallowed URLs, missing `alt`, missing `required-variables`, and Gmail clip threshold.
   6. `registerBlock` / `registerPreset` valid + malformed plugin isolation.
-- **Headless Chromium E2E test against Engage `/templates`:** add/reorder/duplicate/delete blocks, `/` slash command, `{{` variable autocomplete, `Ctrl+Z` undo, Desktop/Mobile + Light/Dark preview toggle, and form submit round-trip.
+- **Headless Chromium E2E test against a host template page:** add/reorder/duplicate/delete blocks, `/` slash command, `{{` variable autocomplete, `Ctrl+Z` undo, Desktop/Mobile + Light/Dark preview toggle, and form submit round-trip.
