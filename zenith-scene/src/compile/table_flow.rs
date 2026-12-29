@@ -48,7 +48,7 @@ use zenith_core::{
 };
 use zenith_layout::RustybuzzEngine;
 
-use super::table::{GridDims, compute_table_layout, place_cells};
+use super::table::{GridDims, TableLayout, compute_table_layout, place_cells};
 use super::text::MeasureEnv;
 use super::util::{resolve_geometry_px, resolve_property_dimension_px};
 
@@ -59,6 +59,46 @@ pub(crate) struct TableFlowAssignment {
     pub(super) columns: Vec<TableColumn>,
     pub(super) rows: Vec<TableRow>,
     pub(super) header_rows: usize,
+    /// Precomputed layout from the document-wide pagination pass when all
+    /// columns are fixed (or `footer_rows` is active), every member shares the
+    /// same `(w, gap, pad)`, and this slice has no page-dependent nodes.
+    pub(super) precomputed_layout: Option<TableLayout>,
+    /// `(table_w, table_h, gap, pad)` that `precomputed_layout` was built for.
+    pub(super) layout_dims: (f64, f64, f64, f64),
+}
+
+fn nodes_have_page_dependent(nodes: &[Node]) -> bool {
+    nodes.iter().any(|n| match n {
+        Node::Field(_)
+        | Node::Instance(_)
+        | Node::Table(_)
+        | Node::Footnote(_)
+        | Node::Toc(_) => true,
+        Node::Frame(f) => nodes_have_page_dependent(&f.children),
+        Node::Group(g) => nodes_have_page_dependent(&g.children),
+        Node::Unknown(u) => nodes_have_page_dependent(&u.children),
+        Node::Rect(_)
+        | Node::Ellipse(_)
+        | Node::Line(_)
+        | Node::Text(_)
+        | Node::Code(_)
+        | Node::Image(_)
+        | Node::Polygon(_)
+        | Node::Polyline(_)
+        | Node::Path(_)
+        | Node::Shape(_)
+        | Node::Connector(_)
+        | Node::Pattern(_)
+        | Node::Chart(_)
+        | Node::Light(_)
+        | Node::Mesh(_) => false,
+    })
+}
+
+fn row_is_page_dependent(row: &TableRow) -> bool {
+    row.cells
+        .iter()
+        .any(|c| nodes_have_page_dependent(&c.children))
 }
 
 /// Map from member table id → its assigned rows/columns. A table whose id is
@@ -287,10 +327,10 @@ fn distribute_one_flow(
                 && (m.gap - source.gap).abs() <= f64::EPSILON
                 && (m.pad - source.pad).abs() <= f64::EPSILON
         });
-    let shared_heights: Option<Vec<f64>> = if uniform_geometry && flow_members.len() > 1 {
+    let shared_layout: Option<TableLayout> = if uniform_geometry && flow_members.len() > 1 {
         let total_rows = src.rows.len();
         let placed = place_cells(&src.rows, col_count, total_rows);
-        let layout = compute_table_layout(
+        Some(compute_table_layout(
             &columns,
             &placed,
             GridDims {
@@ -305,13 +345,14 @@ fn distribute_one_flow(
             diagnostics,
             header_rows,
             src.header_style.as_deref(),
-        );
-        Some(layout.row_natural)
+        ))
     } else {
         None
     };
+    let shared_heights: Option<&[f64]> =
+        shared_layout.as_ref().map(|l| l.row_natural.as_slice());
 
-    let footer_h = shared_heights.as_deref().map_or(0.0, |all| {
+    let footer_h = shared_heights.map_or(0.0, |all| {
         block_height(all, body_end, footer_rows, source.gap)
     });
     let footer_reserve = if footer_rows > 0 {
@@ -343,7 +384,7 @@ fn distribute_one_flow(
 
         let take = if is_last {
             remaining_body.len()
-        } else if let Some(all_natural) = shared_heights.as_deref() {
+        } else if let Some(all_natural) = shared_heights {
             let header_h = if include_header {
                 block_height(all_natural, 0, header_rows, member.gap)
             } else {
@@ -458,12 +499,55 @@ fn distribute_one_flow(
         if include_footer {
             rows.extend_from_slice(&footer);
         }
+        let precomputed_layout = shared_layout.as_ref().and_then(|shared| {
+            // Re-measure any slice whose cells contain page-dependent nodes
+            // (fields, nested tables, instances, footnotes, TOC).
+            if rows.iter().any(row_is_page_dependent) {
+                return None;
+            }
+            // When header rows are omitted on a continuation page, a different
+            // `header_style` could change row heights — only reuse when header
+            // styling matches or no header rows exist.
+            let mut row_natural = Vec::with_capacity(rows.len());
+            if include_header {
+                row_natural.extend_from_slice(shared.row_natural.get(0..header_rows)?);
+            }
+            row_natural.extend_from_slice(
+                shared
+                    .row_natural
+                    .get(header_rows + start..header_rows + end)?,
+            );
+            if include_footer {
+                row_natural.extend_from_slice(
+                    shared.row_natural.get(body_end..body_end + footer_rows)?,
+                );
+            }
+            let total_gap_h = member.gap * (row_natural.len().saturating_sub(1)) as f64;
+            let avail_h = (member.h - total_gap_h - 2.0 * member.pad).max(0.0);
+            let sum_rows: f64 = row_natural.iter().sum();
+            let row_scale = if sum_rows > avail_h && sum_rows > 0.0 {
+                avail_h / sum_rows
+            } else {
+                1.0
+            };
+            let row_heights = row_natural
+                .iter()
+                .map(|h| (h * row_scale).max(0.0))
+                .collect();
+            Some(TableLayout {
+                col_widths: shared.col_widths.clone(),
+                row_heights,
+                row_natural,
+            })
+        });
         assignments.insert(
             member.table.id.clone(),
             TableFlowAssignment {
                 columns: columns.clone(),
                 rows,
                 header_rows: eff_header_rows,
+                precomputed_layout,
+                layout_dims: (member.w, member.h, member.gap, member.pad),
             },
         );
     }

@@ -218,22 +218,28 @@ pub(in crate::compile) fn compile_table(
         col_widths,
         row_heights,
         row_natural: _,
-    } = compute_table_layout(
-        columns,
-        &placed,
-        GridDims {
-            col_count,
-            row_count,
-            gap,
-            pad,
-            table_w,
-            table_h,
-        },
-        env,
-        diagnostics,
-        header_rows,
-        table.header_style.as_deref(),
-    );
+    } = match flow
+        .filter(|a| a.layout_dims == (table_w, table_h, gap, pad))
+        .and_then(|a| a.precomputed_layout.as_ref())
+    {
+        Some(cached) => cached.clone(),
+        None => compute_table_layout(
+            columns,
+            &placed,
+            GridDims {
+                col_count,
+                row_count,
+                gap,
+                pad,
+                table_w,
+                table_h,
+            },
+            env,
+            diagnostics,
+            header_rows,
+            table.header_style.as_deref(),
+        ),
+    };
 
     // Left edge of each column (content-box left = origin + pad).
     let mut col_left: Vec<f64> = Vec::with_capacity(col_count);
