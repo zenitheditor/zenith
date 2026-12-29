@@ -382,6 +382,86 @@ fn contract_07_concurrent_renders_do_not_leak_data() {
 }
 
 #[test]
+fn contract_07_shared_prepared_template_does_not_leak_data() {
+    use std::sync::Arc;
+    use zenith_pipeline::prepare_template;
+
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let prepared =
+        Arc::new(prepare_template(host, invoice_template(), None, &flags).expect("prepare"));
+
+    // Build sequential expected outputs for each thread index.
+    let expected: Vec<String> = (0..32usize)
+        .map(|i| {
+            let marker = format!("UNIQUE_SHARED_MARKER_{i:02}");
+            let json = format!(
+                r#"{{"items":[{{"name":"{marker}","amt":{{"amount_minor":"{}","currency":"MYR"}}}}],"total":{{"amount_minor":"{}","currency":"MYR"}}}}"#,
+                (i + 1) * 100,
+                (i + 1) * 100
+            );
+            let ctx = parse_data_context_json(&json).unwrap();
+            let compiled = compile_pages(
+                host,
+                invoice_template(),
+                None,
+                PageSelection::All,
+                RenderOptions::new(&flags)
+                    .with_data(Some(&ctx))
+                    .with_data_mode(DataMode::Delivery),
+                false,
+            )
+            .unwrap();
+            compiled.pages[0].scene.to_json().unwrap()
+        })
+        .collect();
+
+    let handles: Vec<_> = (0..32usize)
+        .map(|i| {
+            let shared = Arc::clone(&prepared);
+            let want = expected[i].clone();
+            std::thread::spawn(move || {
+                let fs = MemFs::new();
+                let host = Host::new(&fs, &NoConfig);
+                let flags = PolicyFlags::default();
+                let marker = format!("UNIQUE_SHARED_MARKER_{i:02}");
+                let json = format!(
+                    r#"{{"items":[{{"name":"{marker}","amt":{{"amount_minor":"{}","currency":"MYR"}}}}],"total":{{"amount_minor":"{}","currency":"MYR"}}}}"#,
+                    (i + 1) * 100,
+                    (i + 1) * 100
+                );
+                let ctx = parse_data_context_json(&json).unwrap();
+                let compiled = compile_pages(
+                    host,
+                    invoice_template(),
+                    None,
+                    PageSelection::All,
+                    RenderOptions::new(&flags)
+                        .with_data(Some(&ctx))
+                        .with_data_mode(DataMode::Delivery)
+                        .with_prepared(Some(&shared)),
+                    false,
+                )
+                .unwrap();
+                let text = page_texts(&compiled, 0);
+                assert!(text.contains(&marker), "missing own marker {marker}");
+                for other in 0..32usize {
+                    if other != i {
+                        let foreign = format!("UNIQUE_SHARED_MARKER_{other:02}");
+                        assert!(!text.contains(&foreign), "leaked {foreign} into {i}");
+                    }
+                }
+                assert_eq!(compiled.pages[0].scene.to_json().unwrap(), want);
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+}
+
+#[test]
 fn contract_08_multilingual_rtl_and_missing_glyph_error() {
     let fs = MemFs::new();
     let host = Host::new(&fs, &NoConfig);

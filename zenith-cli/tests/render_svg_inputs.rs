@@ -27,6 +27,7 @@ fn options(flags: &PolicyFlags) -> RenderOptions<'_> {
         token_overrides: None,
         pdf_metadata: None,
         limits: zenith_pipeline::RenderLimits::default(),
+        prepared: None,
     }
 }
 

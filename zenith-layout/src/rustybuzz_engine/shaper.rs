@@ -8,6 +8,7 @@ use zenith_core::{FontData, FontProvider};
 use super::face_cache::{FaceCache, FontFaceStore, parse_error};
 use super::fallback::{FallbackSlots, shape_with_fallback_in};
 use super::run::{FaceShapeRequest, shape_run_with_face};
+use super::shape_cache::{CachedFallback, ShapeCache, ShapeCacheStats};
 use crate::engine::{FallbackResult, ShapeRequest, TextLayoutEngine, ZenithGlyphRun};
 use crate::error::LayoutError;
 use crate::ink::{GlyphInkBox, ink_box_with_face};
@@ -17,20 +18,79 @@ use crate::ink::{GlyphInkBox, ink_box_with_face};
 /// Build one engine per render over a [`FontFaceStore`] and reuse it for every
 /// shape call. Each stored face parses at most once per engine. A fallback
 /// face parses only when a char needs it.
+trait Shaper: TextLayoutEngine {
+    fn shape_cache_stats(&self) -> Option<ShapeCacheStats>;
+    fn into_shape_cache(self: Box<Self>) -> Option<ShapeCache>;
+}
+
 pub struct RustybuzzEngine<'a> {
     /// The face cache uses interior mutability, so its lifetime is invariant.
     /// The boxed trait object hides it. `&'a RustybuzzEngine<'a>` then
     /// shortens like a plain reference.
-    shaper: Box<dyn TextLayoutEngine + 'a>,
+    shaper: Box<dyn Shaper + 'a>,
 }
 
 impl<'a> RustybuzzEngine<'a> {
-    /// Create an engine that parses faces from `store` on first use.
+    /// Create an engine that parses faces from `store` on first use, with no
+    /// shaping cache.
     #[must_use]
     pub fn new(store: &'a FontFaceStore) -> Self {
         Self {
             shaper: Box::new(CachedShaper::new(store)),
         }
+    }
+
+    /// Create an engine with an owned shaping cache capped at `cap_bytes`.
+    ///
+    /// An engine with a cache must be used with ONE [`FontProvider`] for its
+    /// lifetime because the provider is not part of the cache key.
+    ///
+    /// Call [`Self::into_shape_cache`] after pre-passes complete to freeze the
+    /// cache as an immutable base for page engines.
+    #[must_use]
+    pub fn with_shape_cache(store: &'a FontFaceStore, cap_bytes: usize) -> Self {
+        Self {
+            shaper: Box::new(CachedShaper::with_cache(
+                store,
+                None,
+                Some(ShapeCache::new(cap_bytes)),
+            )),
+        }
+    }
+
+    /// Create an engine that reads hits from immutable `base` and records
+    /// misses into its own overlay cache capped at `overlay_cap_bytes`.
+    ///
+    /// An engine with a cache must be used with ONE [`FontProvider`] matching
+    /// the provider used to fill `base`, because the provider is not part of
+    /// the cache key.
+    #[must_use]
+    pub fn with_base_shape_cache(
+        store: &'a FontFaceStore,
+        base: &'a ShapeCache,
+        overlay_cap_bytes: usize,
+    ) -> Self {
+        Self {
+            shaper: Box::new(CachedShaper::with_cache(
+                store,
+                Some(base),
+                Some(ShapeCache::new(overlay_cap_bytes)),
+            )),
+        }
+    }
+
+    /// Snapshot of this engine's shaping cache counters, or `None` when no
+    /// shaping cache is attached.
+    #[must_use]
+    pub fn shape_cache_stats(&self) -> Option<ShapeCacheStats> {
+        self.shaper.shape_cache_stats()
+    }
+
+    /// Consume the engine and return its owned shaping cache (for freezing
+    /// after pre-passes). Returns `None` when no shaping cache is attached.
+    #[must_use]
+    pub fn into_shape_cache(self) -> Option<ShapeCache> {
+        self.shaper.into_shape_cache()
     }
 }
 
@@ -78,31 +138,31 @@ struct CachedShaper<'s> {
     /// Ink boxes of stored faces, by `(slot, glyph id, font size bits)`.
     /// The page lint and the box recorder ask for the same glyph many times.
     ink_boxes: RefCell<BTreeMap<(usize, u16, u32), Option<GlyphInkBox>>>,
+    /// Optional immutable base cache filled during pre-passes.
+    base_cache: Option<&'s ShapeCache>,
+    /// Optional owned shaping cache (filled in pre-passes, or overlay per page).
+    cache: Option<RefCell<ShapeCache>>,
 }
 
 impl<'s> CachedShaper<'s> {
     fn new(store: &'s FontFaceStore) -> Self {
+        Self::with_cache(store, None, None)
+    }
+
+    fn with_cache(
+        store: &'s FontFaceStore,
+        base_cache: Option<&'s ShapeCache>,
+        cache: Option<ShapeCache>,
+    ) -> Self {
         Self {
             faces: FaceCache::new(store),
             ink_boxes: RefCell::new(BTreeMap::new()),
+            base_cache,
+            cache: cache.map(RefCell::new),
         }
     }
-}
 
-/// Resolve the primary face for `req`.
-fn resolve_primary(
-    req: &ShapeRequest<'_>,
-    provider: &dyn FontProvider,
-) -> Result<FontData, LayoutError> {
-    provider
-        .resolve(req.families, req.weight, req.style)
-        .ok_or_else(|| {
-            LayoutError::new(format!("no font resolved for families {:?}", req.families))
-        })
-}
-
-impl TextLayoutEngine for CachedShaper<'_> {
-    fn shape(
+    fn shape_uncached(
         &self,
         req: &ShapeRequest<'_>,
         provider: &dyn FontProvider,
@@ -131,10 +191,11 @@ impl TextLayoutEngine for CachedShaper<'_> {
         ))
     }
 
-    fn shape_with_fallback(
+    fn shape_with_fallback_uncached(
         &self,
         req: &ShapeRequest<'_>,
         provider: &dyn FontProvider,
+        mut capture_noted: Option<&mut Vec<(char, Option<String>)>>,
     ) -> Result<FallbackResult, LayoutError> {
         let primary = resolve_primary(req, provider)?;
 
@@ -143,9 +204,14 @@ impl TextLayoutEngine for CachedShaper<'_> {
                 provider,
                 primary_id: primary.id.as_str(),
             };
-            if let Some(result) =
-                shape_with_fallback_in(&self.faces, slot, fallbacks, req, provider)?
-            {
+            if let Some(result) = shape_with_fallback_in(
+                &self.faces,
+                slot,
+                fallbacks,
+                req,
+                provider,
+                capture_noted.as_deref_mut(),
+            )? {
                 return Ok(result);
             }
         }
@@ -164,11 +230,109 @@ impl TextLayoutEngine for CachedShaper<'_> {
         let store = FontFaceStore::from_faces(faces);
         let cache = FaceCache::new(&store);
         let fallbacks = FallbackSlots::Ready((1..store.face_count()).collect());
-        shape_with_fallback_in(&cache, 0, fallbacks, req, provider)?.ok_or_else(|| {
-            LayoutError::new("internal: call-local face store is missing a face".to_owned())
-        })
+        shape_with_fallback_in(&cache, 0, fallbacks, req, provider, capture_noted)?.ok_or_else(
+            || LayoutError::new("internal: call-local face store is missing a face".to_owned()),
+        )
+    }
+}
+
+impl Shaper for CachedShaper<'_> {
+    fn shape_cache_stats(&self) -> Option<ShapeCacheStats> {
+        self.cache.as_ref().map(|c| c.borrow().stats())
     }
 
+    fn into_shape_cache(self: Box<Self>) -> Option<ShapeCache> {
+        self.cache.map(RefCell::into_inner)
+    }
+}
+
+/// Resolve the primary face for `req`.
+fn resolve_primary(
+    req: &ShapeRequest<'_>,
+    provider: &dyn FontProvider,
+) -> Result<FontData, LayoutError> {
+    provider
+        .resolve(req.families, req.weight, req.style)
+        .ok_or_else(|| {
+            LayoutError::new(format!("no font resolved for families {:?}", req.families))
+        })
+}
+
+impl TextLayoutEngine for CachedShaper<'_> {
+    fn shape(
+        &self,
+        req: &ShapeRequest<'_>,
+        provider: &dyn FontProvider,
+    ) -> Result<ZenithGlyphRun, LayoutError> {
+        if self.base_cache.is_none() && self.cache.is_none() {
+            return self.shape_uncached(req, provider);
+        }
+        if let Some(base) = self.base_cache
+            && let Some(hit) = base.get_run(req)
+        {
+            if let Some(cache) = &self.cache {
+                cache.borrow_mut().record_hit();
+            }
+            return Ok(hit.clone());
+        }
+        if let Some(cache) = &self.cache {
+            let cached = cache.borrow().get_run(req).cloned();
+            if let Some(hit) = cached {
+                cache.borrow_mut().record_hit();
+                return Ok(hit);
+            }
+        }
+        if let Some(cache) = &self.cache {
+            cache.borrow_mut().record_miss_and_shape();
+        }
+        let result = self.shape_uncached(req, provider)?;
+        if let Some(cache) = &self.cache {
+            cache.borrow_mut().insert_run(req, result.clone());
+        }
+        Ok(result)
+    }
+
+    fn shape_with_fallback(
+        &self,
+        req: &ShapeRequest<'_>,
+        provider: &dyn FontProvider,
+    ) -> Result<FallbackResult, LayoutError> {
+        if self.base_cache.is_none() && self.cache.is_none() {
+            return self.shape_with_fallback_uncached(req, provider, None);
+        }
+        if let Some(base) = self.base_cache
+            && let Some(hit) = base.get_fallback(req)
+        {
+            if let Some(cache) = &self.cache {
+                cache.borrow_mut().record_hit();
+            }
+            replay_fallback_notes(provider, &hit.noted);
+            return Ok(hit.result.clone());
+        }
+        if let Some(cache) = &self.cache {
+            let cached = cache.borrow().get_fallback(req).cloned();
+            if let Some(hit) = cached {
+                cache.borrow_mut().record_hit();
+                replay_fallback_notes(provider, &hit.noted);
+                return Ok(hit.result);
+            }
+        }
+        if let Some(cache) = &self.cache {
+            cache.borrow_mut().record_miss_and_shape();
+        }
+        let mut noted = Vec::new();
+        let result = self.shape_with_fallback_uncached(req, provider, Some(&mut noted))?;
+        if let Some(cache) = &self.cache {
+            cache.borrow_mut().insert_fallback(
+                req,
+                CachedFallback {
+                    result: result.clone(),
+                    noted,
+                },
+            );
+        }
+        Ok(result)
+    }
     fn glyph_ink_box(
         &self,
         font_id: &str,
@@ -192,6 +356,15 @@ impl TextLayoutEngine for CachedShaper<'_> {
             None => crate::ink::glyph_ink_box(&font.bytes, font.index, glyph_id, font_size),
         }
     }
+}
+
+fn replay_fallback_notes(provider: &dyn FontProvider, noted: &[(char, Option<String>)]) {
+    if noted.is_empty() {
+        return;
+    }
+    let refs: Vec<(char, Option<&str>)> =
+        noted.iter().map(|(ch, id)| (*ch, id.as_deref())).collect();
+    provider.note_fallback_glyphs(&refs);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

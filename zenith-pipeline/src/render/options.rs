@@ -8,6 +8,7 @@ use zenith_render::PdfMetadata;
 
 use super::impose::ImposeOptions;
 use crate::policy::PolicyFlags;
+use crate::prepare::PreparedTemplate;
 
 /// Upper bounds for a single library render call.
 ///
@@ -155,6 +156,14 @@ pub struct RenderOptions<'a> {
     pub pdf_metadata: Option<&'a PdfMetadata>,
     /// Safe upper bounds on pages, memory, and optional host timeout.
     pub limits: RenderLimits,
+    /// Optional pre-parsed and pre-validated template produced by
+    /// [`prepare_template`](crate::prepare_template).
+    ///
+    /// When `Some`, every render entry point skips parse, config load,
+    /// validation, and import load while keeping limits, clock, assets, fonts,
+    /// and text sources per render. Files (imports, config) are read at prepare
+    /// time, so prepare again when they change.
+    pub prepared: Option<&'a PreparedTemplate>,
 }
 
 impl<'a> RenderOptions<'a> {
@@ -183,6 +192,7 @@ impl<'a> RenderOptions<'a> {
             token_overrides: None,
             pdf_metadata: None,
             limits: RenderLimits::default(),
+            prepared: None,
         }
     }
 
@@ -190,6 +200,17 @@ impl<'a> RenderOptions<'a> {
     #[must_use]
     pub fn with_limits(mut self, limits: RenderLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// This options set with a pre-prepared template (see [`Self::prepared`]).
+    ///
+    /// Files (imports, config) are read at prepare time, so prepare again
+    /// when they change. Assets, fonts, and text sources are still read per
+    /// render.
+    #[must_use]
+    pub fn with_prepared(mut self, prepared: Option<&'a PreparedTemplate>) -> Self {
+        self.prepared = prepared;
         self
     }
 

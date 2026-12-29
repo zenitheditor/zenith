@@ -92,6 +92,7 @@ pub(super) fn shape_with_fallback_in(
     fallbacks: FallbackSlots<'_>,
     req: &ShapeRequest<'_>,
     notes: &dyn FontProvider,
+    capture_noted: Option<&mut Vec<(char, Option<String>)>>,
 ) -> Result<Option<FallbackResult>, LayoutError> {
     let store = cache.store();
     let primary_data = store
@@ -293,6 +294,9 @@ pub(super) fn shape_with_fallback_in(
             })
             .collect();
         notes.note_fallback_glyphs(&noted);
+        if let Some(out) = capture_noted {
+            out.extend(noted.iter().map(|&(ch, id)| (ch, id.map(str::to_owned))));
+        }
     }
 
     Ok(Some(FallbackResult {

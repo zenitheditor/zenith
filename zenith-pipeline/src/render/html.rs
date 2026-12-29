@@ -28,7 +28,7 @@ use crate::host::Host;
 use crate::imports::ImportFiles;
 use crate::io::map_slice;
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate_with, resolve_page_index,
+    ResolvedParts, govern_compile_diagnostics, resolve_page_index, resolve_parts,
 };
 
 /// A self-contained single-file HTML presentation deck.
@@ -68,17 +68,28 @@ pub fn render_html(
     let stop = || watch.is_expired();
     let budget = watch.make_budget(&stop);
     check_vector_raster_scale(opts.raster_scale)?;
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         mut diagnostics,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
 
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
-    diagnostics.extend(import_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(host.fs, doc.to_mut(), project_dir, &mut diagnostics);
+    }
+    diagnostics.extend(import_diagnostics.iter().cloned());
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let assets = match project_dir {

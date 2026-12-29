@@ -36,4 +36,7 @@ pub use ot_layout::{
     FeatureEntry, FeatureList, GLYPH_ALTERNATES_LIMITS, GlyphAlternates, list_glyph_alternates,
     list_layout_features,
 };
-pub use rustybuzz_engine::{FontFaceStore, RustybuzzEngine};
+pub use rustybuzz_engine::{
+    FontFaceStore, RustybuzzEngine, SHAPE_CACHE_BASE_CAP_BYTES, SHAPE_CACHE_OVERLAY_CAP_BYTES,
+    ShapeCache, ShapeCacheStats, effective_shape_cache_cap,
+};

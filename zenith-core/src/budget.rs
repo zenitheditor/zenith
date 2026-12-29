@@ -129,6 +129,12 @@ impl<'a> RenderBudget<'a> {
         self.charged_bytes.load(Ordering::Acquire)
     }
 
+    /// Returns the configured memory cap in bytes, if any.
+    #[inline]
+    #[must_use]
+    pub const fn max_bytes(&self) -> Option<u64> {
+        self.max_bytes
+    }
     fn trip_with(&self, reason: BudgetTrip) {
         let code = match reason {
             BudgetTrip::Time => TRIP_TIME,

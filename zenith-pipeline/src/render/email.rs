@@ -17,7 +17,7 @@ use crate::error::PipelineError;
 use crate::host::Host;
 use crate::imports::{ImportFiles, LoadedImportGraph};
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate_with, resolve_page_index,
+    ResolvedParts, govern_compile_diagnostics, resolve_page_index, resolve_parts,
 };
 
 /// A compiled HTML + plain-text email bundle with inline CID attachments.
@@ -55,17 +55,28 @@ pub fn render_email(
     let watch = super::guard::LimitWatch::start(host, opts.limits)?;
     let stop = || watch.is_expired();
     let budget = watch.make_budget(&stop);
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         mut diagnostics,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
 
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
-    diagnostics.extend(import_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(host.fs, doc.to_mut(), project_dir, &mut diagnostics);
+    }
+    diagnostics.extend(import_diagnostics.iter().cloned());
 
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)

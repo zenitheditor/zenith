@@ -17,8 +17,8 @@ use crate::host::Host;
 use crate::imports::ImportFiles;
 use crate::io::map_slice;
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate, parse_validate_with,
-    resolve_page_index,
+    ResolvedParts, ValidatedParts, govern_compile_diagnostics, parse_validate, resolve_page_index,
+    resolve_parts,
 };
 
 /// Scene JSON plus the diagnostics that produced it.
@@ -86,20 +86,36 @@ pub fn render_scene_json(
     let watch = super::guard::LimitWatch::start(host, opts.limits)?;
     let stop = || watch.is_expired();
     let budget = watch.make_budget(&stop);
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         diagnostics: validation,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
     watch
         .check_budget(&budget)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(
+            host.fs,
+            doc.to_mut(),
+            project_dir,
+            &mut text_src_diagnostics,
+        );
+    }
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, false)?;
     let img_sizes = read_image_sizes(host.fs, &doc, project_dir, &imports);
     watch
@@ -142,7 +158,7 @@ pub fn render_scene_json(
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let mut diagnostics = validation;
     diagnostics.extend(text_src_diagnostics);
-    diagnostics.extend(import_diagnostics);
+    diagnostics.extend(import_diagnostics.iter().cloned());
     diagnostics.extend(disk_diagnostics_with_imports(
         host.fs,
         &doc,
@@ -237,20 +253,36 @@ pub(super) fn compile_png_page_with_budget(
     watch: &super::guard::LimitWatch<'_>,
     budget: &zenith_core::RenderBudget<'_>,
 ) -> Result<PngPage, PipelineError> {
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         diagnostics: validation,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
     watch
         .check_budget(budget)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(
+            host.fs,
+            doc.to_mut(),
+            project_dir,
+            &mut text_src_diagnostics,
+        );
+    }
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)?;
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
@@ -287,7 +319,7 @@ pub(super) fn compile_png_page_with_budget(
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let mut diagnostics = validation;
     diagnostics.extend(text_src_diagnostics);
-    diagnostics.extend(import_diagnostics);
+    diagnostics.extend(import_diagnostics.iter().cloned());
     diagnostics.extend(disk_diagnostics_with_imports(
         host.fs,
         &doc,

@@ -20,7 +20,7 @@ use crate::host::Host;
 use crate::imports::ImportFiles;
 use crate::io::map_slice;
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate_with, resolve_page_index,
+    ResolvedParts, govern_compile_diagnostics, resolve_page_index, resolve_parts,
 };
 
 /// Compile `page_index` with the document diagnostics, then append the
@@ -167,26 +167,37 @@ pub(crate) fn compile_pages_with_budget(
         &zenith_core::RenderBudget<'_>,
     ),
 ) -> Result<CompiledPages, PipelineError> {
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         diagnostics: validation,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
     watch
         .check_budget(budget)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
     let mut diagnostics: Vec<Diagnostic> = validation;
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
+    if has_text_sources {
+        resolve_text_sources(host.fs, doc.to_mut(), project_dir, &mut diagnostics);
+    }
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)?;
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
         None => BytesAssetProvider::new(),
     };
-    diagnostics.extend(import_diagnostics);
+    diagnostics.extend(import_diagnostics.iter().cloned());
     diagnostics.extend(disk_diagnostics_with_imports(
         host.fs,
         &doc,

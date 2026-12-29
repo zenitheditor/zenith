@@ -18,7 +18,7 @@ use crate::host::Host;
 use crate::imports::ImportFiles;
 use crate::io::map_slice;
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate_with, resolve_page_index,
+    ResolvedParts, govern_compile_diagnostics, resolve_page_index, resolve_parts,
 };
 
 /// PDF bytes and export diagnostics. Page numbers refer to the source
@@ -77,25 +77,36 @@ fn render_pages(
     let stop = || watch.is_expired();
     let budget = watch.make_budget(&stop);
     check_vector_raster_scale(opts.raster_scale)?;
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         mut diagnostics,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
     if let Some(bleed_px) = opts.bleed_px {
         let dim = zenith_core::Dimension {
             value: bleed_px,
             unit: zenith_core::Unit::Px,
         };
-        for p in &mut doc.body.pages {
+        for p in &mut doc.to_mut().body.pages {
             p.bleed = Some(dim.clone());
         }
     }
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
-    diagnostics.extend(import_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(host.fs, doc.to_mut(), project_dir, &mut diagnostics);
+    }
+    diagnostics.extend(import_diagnostics.iter().cloned());
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let assets = match project_dir {

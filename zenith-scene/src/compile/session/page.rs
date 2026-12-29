@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use zenith_core::{Diagnostic, Document, FontProvider, Style};
-use zenith_layout::{FontFaceStore, RustybuzzEngine};
+use zenith_layout::{
+    FontFaceStore, RustybuzzEngine, SHAPE_CACHE_BASE_CAP_BYTES, ShapeCache, ShapeCacheStats,
+    effective_shape_cache_cap,
+};
 use zenith_motion::{BoxBounds, MotionPlan};
 
 use crate::layout::LayoutBox;
@@ -40,6 +43,9 @@ pub struct PageCompiler<'p, F: ?Sized + FontProvider = dyn FontProvider> {
     pub(super) prep: &'p DocumentPrep<'p>,
     pub(super) fonts: &'p F,
     pub(super) font_faces: FontFaceStore,
+    /// Frozen shaping cache populated by the pre-passes; shared read-only by
+    /// every page compile engine.
+    pub(super) shape_cache: ShapeCache,
     pub(super) style_map: BTreeMap<&'p str, &'p Style>,
     pub(super) component_map: ComponentMap<'p>,
     pub(super) master_map: MasterMap<'p>,
@@ -121,8 +127,10 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         // same store, so shaped output is identical.
         let font_faces = FontFaceStore::new(dyn_fonts);
         let mut page0_diagnostics: Vec<Diagnostic> = Vec::new();
-        let (layouts, chains, flows, (table_sums, table_group_sums)) = {
-            let engine = RustybuzzEngine::new(&font_faces);
+        let (layouts, chains, flows, (table_sums, table_group_sums), shape_cache) = {
+            let base_cap =
+                effective_shape_cache_cap(SHAPE_CACHE_BASE_CAP_BYTES, prep.budget.max_bytes());
+            let engine = RustybuzzEngine::with_shape_cache(&font_faces, base_cap);
             // Auto-layout runs first: the pagination, chain, and flow
             // pre-passes read the lowered boxes.
             let mut layouts = lower_pages(
@@ -177,7 +185,8 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             );
             let table_sums =
                 compute_document_table_sums(lowered, &flows, prep.data, &mut page0_diagnostics);
-            (layouts, chains, flows, table_sums)
+            let shape_cache = engine.into_shape_cache().unwrap_or_default();
+            (layouts, chains, flows, table_sums, shape_cache)
         };
         let PageLayouts {
             doc: lowered,
@@ -190,6 +199,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             prep,
             fonts,
             font_faces,
+            shape_cache,
             style_map,
             component_map,
             master_map,
@@ -242,5 +252,11 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
     #[must_use]
     pub fn layout_stats(&self, page_index: usize) -> Option<LayoutStats> {
         self.layout_stats.get(page_index).copied()
+    }
+
+    /// Counters from the frozen pre-pass shaping cache.
+    #[must_use]
+    pub fn shape_cache_stats(&self) -> ShapeCacheStats {
+        self.shape_cache.stats()
     }
 }

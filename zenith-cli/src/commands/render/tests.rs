@@ -370,6 +370,7 @@ fn construction_overlay_appends_guide_commands_to_scene_json() {
         token_overrides: None,
         pdf_metadata: None,
         limits: zenith_pipeline::RenderLimits::default(),
+        prepared: None,
     };
     let artifact = to_scene_json_with_options(CONSTRUCTION_DOC, None, 1, opts)
         .expect("scene render must succeed");

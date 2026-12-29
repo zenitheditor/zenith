@@ -1,7 +1,7 @@
 //! [`PageCompiler::compile_page`]: compile one page into a display list.
 
 use zenith_core::{Diagnostic, FontProvider, Node, Page, dim_to_px};
-use zenith_layout::RustybuzzEngine;
+use zenith_layout::{RustybuzzEngine, SHAPE_CACHE_OVERLAY_CAP_BYTES, effective_shape_cache_cap};
 
 use crate::ir::{Paint, Rect, Scene, SceneCommand};
 
@@ -257,7 +257,15 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         // One engine per page compile. Each face parses at most once here.
         let fonts_ref = FontsRef(self.fonts);
         let fonts: &dyn FontProvider = &fonts_ref;
-        let engine = RustybuzzEngine::new(&self.font_faces);
+        let overlay_cap =
+            effective_shape_cache_cap(SHAPE_CACHE_OVERLAY_CAP_BYTES, prep.budget.max_bytes());
+        let engine = RustybuzzEngine::with_base_shape_cache(
+            &self.font_faces,
+            &self.shape_cache,
+            overlay_cap,
+        );
+        #[cfg(test)]
+        let overlay_engine = &engine;
 
         // Per-page field context. Parity and live area mirror the validator.
         let page_index_1based = page_index + 1;
@@ -500,6 +508,10 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
         prep.id_aliases.scrub(&mut diagnostics);
         note_flow_on_overflow(&page.children, &mut diagnostics);
 
+        #[cfg(test)]
+        if let Some(stats) = overlay_engine.shape_cache_stats() {
+            LAST_OVERLAY_STATS.with(|slot| slot.set(Some(stats)));
+        }
         (
             CompileResult {
                 scene,
@@ -713,5 +725,79 @@ mod tests {
         let second = compiler.motion_plan(0).expect("cached motion plan");
         assert!(std::ptr::eq(first, second));
         assert!(compiler.motion_plan(1).is_none());
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static LAST_OVERLAY_STATS: std::cell::Cell<Option<zenith_layout::ShapeCacheStats>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+mod shape_cache_tests {
+    use super::super::super::DocumentPrep;
+    use super::*;
+    use zenith_core::{KdlAdapter, KdlSource, default_provider};
+
+    #[test]
+    fn page_compiles_add_no_misses_for_prepass_table_words() {
+        let words = [
+            "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India",
+            "Juliet",
+        ];
+        let mut rows = String::new();
+        for i in 0..500usize {
+            let w = words[i % words.len()];
+            rows.push_str(&format!(
+                r#"        row {{
+          cell {{ rect id="r{i}_r" x=(px)0 y=(px)0 w=(px)100 h=(px)20 fill=(token)"color.bg" }}
+          cell {{ text id="r{i}_t" font-size=(token)"type.body" fill=(token)"color.ink" {{ span "{w}" }} }}
+        }}
+"#
+            ));
+        }
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="proj.cache" name="Cache"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+    token id="space.zero" type="dimension" value=(px)0
+  }}
+  styles {{}}
+  document id="doc.cache" title="Cache" {{
+    page id="p1" w=(px)400 h=(px)400 background=(token)"color.bg" {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)200 gap=(token)"space.zero" cell-padding=(token)"space.zero" paginate=#true {{
+        column width=(px)180
+        column width=(px)180
+{rows}      }}
+    }}
+  }}
+}}"##
+        );
+        let doc = KdlAdapter.parse(src.as_bytes()).expect("parse");
+        let fonts = default_provider();
+        let prep = DocumentPrep::new(&doc, None, None);
+        let compiler = PageCompiler::new(&prep, &fonts);
+        assert!(compiler.page_count() > 1);
+
+        for page_index in 0..compiler.page_count().min(3) {
+            LAST_OVERLAY_STATS.with(|slot| slot.set(None));
+            let _ = compiler.compile_page(page_index);
+            let stats = LAST_OVERLAY_STATS
+                .with(|slot| slot.get())
+                .expect("overlay stats recorded");
+            assert_eq!(
+                stats.misses, 0,
+                "page {page_index} added misses for pre-pass words: {stats:?}"
+            );
+            assert_eq!(
+                stats.shaped_calls, 0,
+                "page {page_index} shaped pre-pass words again: {stats:?}"
+            );
+            assert!(stats.hits > 0, "expected hits on page {page_index}");
+        }
     }
 }

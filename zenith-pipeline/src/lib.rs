@@ -42,6 +42,7 @@ pub use io::{
     SourceFs, WarningSink,
 };
 pub use policy::PolicyFlags;
+pub use prepare::{PreparedTemplate, prepare_template};
 pub use render::{
     CompiledPage, CompiledPages, ContactSheetArtifact, DEFAULT_FPS, DEFAULT_FRAME_BATCH_SIZE,
     DeviceRect, DuplexMode, EmailArtifact, EmailAttachment, FrameOutput, FramesOptions,

@@ -82,6 +82,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Requested page index is outside the document.",
     ),
     info(
+        "render.prepared_mismatch",
+        Severity::Error,
+        "Prepared template does not match the render source, project directory, or policy flags.",
+    ),
+    info(
         "render.raster_failed",
         Severity::Error,
         "Rasterizing a page failed.",
