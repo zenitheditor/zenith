@@ -61,10 +61,14 @@ machine. The timeout is checked cooperatively and needs a host-supplied
 no network calls and read no files outside the host-provided `SourceFs`,
 `ConfigSource`, and `LocalFontSource` traits.
 
-### Z7 — Concurrent Render Isolation (`contract_07_concurrent_renders_do_not_leak_data`)
+### Z7 — Concurrent Render Isolation (`contract_07_concurrent_renders_do_not_leak_data`, `contract_07_shared_prepared_template_does_not_leak_data`)
 Running many renders concurrently (32 threads with distinct data payloads)
 produces isolated outputs: no text or data from one render appears in another,
 and no document data is retained after a render returns.
+The same holds when the threads share one `PreparedTemplate`: it holds the
+parsed template and its imports, never render data. A prepared template that does
+not match the source, project folder, or flags fails with
+`render.prepared_mismatch`.
 
 ### Z8 — Multilingual Rendering and Missing-Glyph Errors (`contract_08_multilingual_rtl_and_missing_glyph_error`)
 Documents support BCP 47 `locale="..."` (42 CLDR 49.1.0 locales), RTL base
@@ -93,5 +97,5 @@ milliseconds.
 
 ## Not Yet Promised
 
-- **Cross-render shared shaping cache / template context** (not implemented
-  yet).
+- **A shaping cache shared between renders** (each render has its own bounded
+  cache, dropped when the render ends).
