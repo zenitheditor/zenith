@@ -26,6 +26,9 @@ const KNOWN_FIELD_TYPES: &[&str] = &[
     "section-page-number",
     "section-page-count",
     "section-name",
+    "page-sum",
+    "running-sum",
+    "carried-sum",
 ];
 
 /// Validate a `field` node:

@@ -94,7 +94,15 @@ pub(crate) struct FieldCtx<'a> {
     /// True when the root document sets `numbers="native"`, rendering numeric
     /// page/section folios with Eastern Arabic-Indic digits (`٠..=٩`).
     pub(in crate::compile) native_digits: bool,
+    /// Precomputed formatted sum strings keyed by `(table_id, column, page_index_0based)`
+    /// holding `(carried_sum, page_sum, running_sum)`.
+    pub(in crate::compile) table_sums: Option<&'a TableSumMap>,
 }
+
+/// Formatted `(carried_sum, page_sum, running_sum)` keyed by
+/// `(table_id, column, page_index_0based)`.
+pub(in crate::compile) type TableSumMap =
+    BTreeMap<(String, String, usize), (String, String, String)>;
 
 /// Resolve a [`FieldNode`] against the page context into a concrete single-line
 /// [`TextNode`], or `None` when the field resolves to nothing (an absent
@@ -119,7 +127,14 @@ pub(in crate::compile) fn resolve_field_to_text(
     // Suppress numeric fields on the first page when requested.
     let is_numeric_type = matches!(
         field.field_type.as_str(),
-        "page-number" | "page-count" | "page-ref" | "section-page-number" | "section-page-count"
+        "page-number"
+            | "page-count"
+            | "page-ref"
+            | "section-page-number"
+            | "section-page-count"
+            | "page-sum"
+            | "running-sum"
+            | "carried-sum"
     );
     if field.suppress_first.is_some_and(|v| v) && ctx.page_index_1based == 1 && is_numeric_type {
         return None;
@@ -168,6 +183,20 @@ pub(in crate::compile) fn resolve_field_to_text(
                 maybe_native_folio(format_folio(*idx, style), ctx.native_digits),
                 "start",
             )
+        }
+        "page-sum" | "running-sum" | "carried-sum" => {
+            let table_id = field.target.as_deref()?;
+            let col = field.column.as_deref()?;
+            let page0 = ctx.page_index_1based.saturating_sub(1);
+            let map = ctx.table_sums?;
+            let (carried, page, running) =
+                map.get(&(table_id.to_owned(), col.to_owned(), page0))?;
+            let s = match field.field_type.as_str() {
+                "carried-sum" => carried,
+                "page-sum" => page,
+                _ => running,
+            };
+            (s.clone(), "end")
         }
         "section-page-number" => {
             // Resolve a section-relative folio. Effective style: field's own
@@ -352,6 +381,7 @@ mod tests {
             verso: None,
             target: None,
             folio_style: None,
+            column: None,
             suppress_first: None,
             format: None,
             align: None,
@@ -404,6 +434,7 @@ mod tests {
             section_folio_style: None,
             section_name: None,
             native_digits: false,
+            table_sums: None,
         };
         let text = resolve_field_to_text(&page_count_field(), &ctx)
             .expect("a page-count field must resolve to a text node");
@@ -496,6 +527,7 @@ mod tests {
             section_folio_style: None,
             section_name: None,
             native_digits: false,
+            table_sums: None,
         }
     }
 
@@ -515,6 +547,7 @@ mod tests {
             verso: None,
             target: None,
             folio_style: folio_style.map(str::to_owned),
+            column: None,
             suppress_first,
             format: None,
             align: None,
@@ -551,6 +584,7 @@ mod tests {
             verso: Some("My Book".to_owned()),
             target: None,
             folio_style: None,
+            column: None,
             suppress_first,
             format: None,
             align: None,
@@ -667,6 +701,7 @@ mod tests {
             verso: None,
             target: None,
             folio_style: folio_style.map(str::to_owned),
+            column: None,
             suppress_first: None,
             format: None,
             align: None,
@@ -716,6 +751,7 @@ mod tests {
             section_folio_style: sec.folio_style,
             section_name: sec.name,
             native_digits: false,
+            table_sums: None,
         }
     }
 

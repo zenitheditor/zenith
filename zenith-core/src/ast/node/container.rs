@@ -342,6 +342,14 @@ pub struct TableNode {
     /// auto-paginated table. `None` / `Some(true)` repeats headers (default);
     /// `Some(false)` renders headers only on the first page.
     pub repeat_header: Option<bool>,
+    /// Last N rows are footer rows (e.g. page subtotal or grand total).
+    pub footer_rows: Option<u32>,
+    /// When `footer_rows` appear in multi-page flow: `"last"` (default) shows
+    /// them only on the final page; `"every"` repeats them on every page.
+    pub footer_show: Option<String>,
+    /// Optional `data-ref` path to the caller-supplied total; when set, the
+    /// final page's `running-sum` must equal this exact bound value.
+    pub verify_total: Option<String>,
     /// Uniform gutter between cells in px (token or literal).
     pub gap: Option<PropertyValue>,
     /// Inset inside each cell in px (token or literal).
