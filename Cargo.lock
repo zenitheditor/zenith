@@ -135,8 +135,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "axp-core"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8fb046128abd4e473672bc545f17c84d157c6a6b1e0de2d38fc91d7bd8e4d07"
 dependencies = [
  "axp-proto",
  "axp-sandbox",
@@ -156,8 +157,9 @@ dependencies = [
 
 [[package]]
 name = "axp-proto"
-version = "1.0.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "1.0.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c21754af0b3d7689dabb66be5a2a5450bb9ef4d2e0a0af1fdc50019e1613c907"
 dependencies = [
  "rkyv",
  "serde",
@@ -166,8 +168,9 @@ dependencies = [
 
 [[package]]
 name = "axp-sandbox"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05d13bd9afaf3f968d05dc6e0888f86661a709d57dc7d4be0066c95d56d1086b"
 dependencies = [
  "axp-proto",
  "crc32fast",
@@ -185,8 +188,9 @@ dependencies = [
 
 [[package]]
 name = "axp-studio"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ec0d0ad3b063a6a861b8e0c5dba90261c193f1bc581613941bce6d3109661cd"
 dependencies = [
  "axp-core",
  "axp-proto",
@@ -202,8 +206,9 @@ dependencies = [
 
 [[package]]
 name = "axp-transport"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7e4f18bea126cb19418e7209e8cda27343eb0ebb27292f448c2e9921f1cfe79"
 dependencies = [
  "async-stream",
  "axp-core",
@@ -3329,35 +3334,23 @@ dependencies = [
 
 [[package]]
 name = "vt100"
-version = "0.15.2"
+version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84cd863bf0db7e392ba3bd04994be3473491b31e66340672af5d11943c6274de"
+checksum = "054ff75fb8fa83e609e685106df4faeffdf3a735d3c74ebce97ec557d5d36fd9"
 dependencies = [
  "itoa",
- "log",
- "unicode-width 0.1.14",
+ "unicode-width 0.2.3",
  "vte",
 ]
 
 [[package]]
 name = "vte"
-version = "0.11.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5022b5fbf9407086c180e9557be968742d839e68346af7792b8592489732197"
+checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
 dependencies = [
  "arrayvec",
- "utf8parse",
- "vte_generate_state_changes",
-]
-
-[[package]]
-name = "vte_generate_state_changes"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e369bee1b05d510a7b4ed645f5faa90619e05437111783ea5848f28d97d3c2e"
-dependencies = [
- "proc-macro2",
- "quote",
+ "memchr",
 ]
 
 [[package]]
