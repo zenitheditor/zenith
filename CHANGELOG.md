@@ -35,6 +35,7 @@ it.
 ### Fixed
 
 - **Editor:** Ctrl+Enter in an inspector text field applies the text without also opening Present mode.
+- **Browser editor:** a first edit could stay unsaved in the browser, without an error, when a starter was opened right after the first visit to the welcome screen. The welcome screen no longer creates the draft database, and a save that takes longer than 10 seconds now asks you to download the document. The list of drafts no longer opens empty when it refreshes at the same moment. Host applications need no change.
 
 ## [0.4.0] — 2026-12-18
 

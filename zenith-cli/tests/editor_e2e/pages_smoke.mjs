@@ -33,6 +33,24 @@ async function download(dir, filename) {
   return readFileSync(file);
 }
 
+/** The draft status and save flags, without the document text. */
+function draftState(page) {
+  return page.eval(`(async () => {
+    const drafts = ${A}.drafts;
+    const scope = drafts?.active;
+    const { usage, quota } = await (navigator.storage?.estimate() ?? {});
+    return "draft state: " + JSON.stringify({
+      status: document.getElementById('status-draft').textContent,
+      scope: scope && {
+        enabled: scope.enabled, pending: scope.pending, writing: scope.writing,
+        revision: scope.revision, message: scope.message,
+        saved: scope.confirmed === scope.text, current: scope.text === ${A}.code.text(),
+      },
+      usage, quota,
+    });
+  })()`);
+}
+
 async function smoke(base, downloads, requestedFiles) {
   const browser = await Browser.launch(chromium);
   try {
@@ -47,6 +65,9 @@ async function smoke(base, downloads, requestedFiles) {
       .some((entry) => entry.name.endsWith('.wasm') || entry.name.endsWith('/vendor/codemirror.js'))`);
     check(!loadedEditor, "the welcome screen loaded editor code");
     const welcomeFiles = [...requestedFiles];
+    // Leaving a page that still creates a database can block every later save.
+    const databases = await page.eval("indexedDB.databases().then((all) => all.map((db) => db.name).join())");
+    check(databases === "", `the welcome screen created browser databases: ${databases}`);
     await page.clickSelector("#welcome-poster");
     await ready(page);
     const canvasMs = Math.round(performance.now() - start);
@@ -61,7 +82,10 @@ async function smoke(base, downloads, requestedFiles) {
     await page.type(edited);
     await page.key("Tab");
     await page.waitFor(`${A}.code.text().includes('${edited}') && ${A}.sync.synced()`, "the keyboard edit");
-    await page.waitFor("document.getElementById('status-draft').textContent === 'Saved in this browser'", "the draft write");
+    await page.waitFor("document.getElementById('status-draft').textContent === 'Saved in this browser'", "the draft write")
+      .catch(async (error) => {
+        throw new Error(`${error.message}; ${await draftState(page)}`);
+      });
     const source = await page.eval(`${A}.code.text()`);
 
     await page.clickSelector("#export-menu-toggle");
@@ -97,7 +121,8 @@ async function smoke(base, downloads, requestedFiles) {
       check(await page.eval(`${A}.valid && ${A}.code.text().includes(${JSON.stringify(marker)})`), `${doc} did not load`);
     }
     await page.goto(base);
-    await page.waitFor("!document.getElementById('welcome-drafts').hidden", "the resume action");
+    // The button can lose its own hidden flag before the welcome screen shows.
+    await page.waitFor("document.getElementById('welcome-drafts').getClientRects().length > 0", "the resume action");
     await page.clickSelector("#welcome-drafts");
     const resume = '#draft-list button[aria-label="Resume poster.zen"]';
     await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(resume)}))`, "the saved poster row");

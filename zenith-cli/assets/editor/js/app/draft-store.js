@@ -1,3 +1,5 @@
+import { databaseExists } from "../util/idb.js";
+
 const DB_NAME = "zenith-editor-drafts";
 const STORE = "drafts";
 const VERSION = 1;
@@ -82,14 +84,21 @@ export class DraftStore {
     });
   }
 
-  list() {
+  /** `true` when there is a database to read. Reading never creates one. */
+  async exists() {
+    return this.connection !== null || databaseExists(DB_NAME);
+  }
+
+  async list() {
+    if (!(await this.exists())) return { records: [], unreadable: false };
     return this.transaction("readonly", (store) => store.getAll(), (_, records) => ({
       records: records.filter(supported).sort((a, b) => b.updatedAt - a.updatedAt),
       unreadable: records.some((record) => !supported(record)),
     }));
   }
 
-  read(id) {
+  async read(id) {
+    if (!(await this.exists())) return null;
     return this.transaction("readonly", (store) => store.get(id), (_, record) => {
       if (record && !supported(record)) throw unsupported();
       return record ?? null;

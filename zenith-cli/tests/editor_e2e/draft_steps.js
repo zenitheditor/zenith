@@ -36,6 +36,30 @@ const RAW = "// café 雪\r\nzenith version=1 {\r\n";
 
 export const steps = [
   [
+    "a browser draft that does not save tells the user, recovers, and shows in the list",
+    async ({ page, url }) => {
+      await welcome(page, url);
+      await page.clickSelector("#welcome-blank");
+      await ready(page);
+      await page.eval(`(() => { const drafts = ${A}.drafts; const save = drafts.store.save.bind(drafts.store);
+        drafts.slowSaveMs = 50;
+        drafts.store.save = (...args) => new Promise((resolve) => { window.__finishSave = () => resolve(save(...args)); });
+        return true; })()`);
+      await edit(page, RAW);
+      await page.waitFor(`${DRAFT_STATUS} === 'Browser storage is not responding. Download .zen to keep a copy.'`,
+        "the warning about a save that hangs");
+      check(await page.eval(`${A}.atRisk()`), "a draft that is not saved does not trigger the exit guard");
+      await page.eval("window.__finishSave() ?? true");
+      await saved(page);
+      // A refresh that starts while the dialog opens must not leave its list empty.
+      await page.eval(`(() => { const drafts = ${A}.drafts; void drafts.show(); void drafts.refresh(); return true; })()`);
+      await page.waitFor(`document.getElementById('draft-dialog').open
+        && Boolean(document.querySelector('#draft-list button[aria-label="Resume ' + ${A}.drafts.active.name + '"]'))`, "the saved draft in the opened list", 10000);
+      await page.clickSelector("#draft-close");
+      await page.eval(`${A}.drafts.store.discard(${A}.drafts.active.id, ${A}.drafts.active.revision).then(() => true)`);
+    },
+  ],
+  [
     "draft recovery keeps invalid CRLF text and leaves example links intact",
     async ({ page, url, shot }) => {
       await welcome(page, url);
