@@ -27,6 +27,10 @@ it.
 - **Single-layout table pagination & uniform auto-width columns with footers:** `paginate_tables` passes its computed `TableLayout` (and once-collected diagnostics) through `resolve_table_flows` to `table/emit.rs` (skipping slices with page-dependent nodes), eliminating duplicate `compute_table_layout` passes. Auto-width tables with `footer-rows` now keep uniform column widths across all pages instead of resizing per page.
 - **Architecture docs & public integration contract tests:** added `docs/integration-contract.md`, `docs/architecture.md`, and `zenith-pipeline/tests/contract/` (`contract_01_...`–`contract_11_...`). Auto-width tables with `footer-rows` now share column widths across all pages instead of re-measuring per page.
 
+### Fixed
+
+- **Editor:** Ctrl+Enter in an inspector text field applies the text without also opening Present mode.
+
 ## [0.4.0] — 2026-12-18
 
 ### Added

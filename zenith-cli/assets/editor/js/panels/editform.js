@@ -430,6 +430,7 @@ export function textField(value, set, label = "Text") {
   area.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
+      ev.stopPropagation();
       area.blur();
     } else if (ev.key === "Escape") {
       area.value = value;
@@ -458,6 +459,7 @@ function spansField(spans, set) {
     area.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
         ev.preventDefault();
+        ev.stopPropagation();
         area.blur();
       } else if (ev.key === "Escape") {
         area.value = span.text;
