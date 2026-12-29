@@ -190,6 +190,7 @@ fn render_pages(
         .check_pages(compiled.len())
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     crate::prepare::elevate_delivery_diagnostics(&mut diagnostics, opts.data_mode);
+    crate::prepare::elevate_page_field_overflow(&prepared.doc, &mut diagnostics, opts.data_mode);
     // Stop before export when compilation or imported resources block the document.
     if Diagnostic::has_errors(&diagnostics) {
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
