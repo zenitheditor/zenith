@@ -477,9 +477,11 @@ fn master_page_aggregate_field_draws_nothing_on_page_1_and_one_advisory() {
     token id="type.body" type="dimension" value=(px)10
   }
   styles {}
-  master id="m1" w=(px)400 h=(px)320 {
-    field id="m_bf" type="aggregate" target="lines.a_max" scope="brought-forward" x=(px)20 y=(px)260 w=(px)150 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
-    field id="m_rn" type="aggregate" target="lines.a_max" scope="running" x=(px)200 y=(px)260 w=(px)150 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+  masters {
+    master id="m1" w=(px)400 h=(px)320 {
+      field id="m_bf" type="aggregate" target="lines.a_max" scope="brought-forward" x=(px)20 y=(px)260 w=(px)150 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="m_rn" type="aggregate" target="lines.a_max" scope="running" x=(px)200 y=(px)260 w=(px)150 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
   }
   document id="d" title="Master aggregate" {
     page id="p1" master="m1" w=(px)400 h=(px)320 background=(token)"color.bg" {
