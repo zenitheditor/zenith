@@ -79,12 +79,17 @@ pub(super) fn paginate_tables(
             assign_source_flows(&mut src_mut.children, &flow_by_table_id);
         }
 
+        // Strip rows from paginated tables ONCE on the continuation template
+        // before cloning `extra` pages, eliminating O(pages * rows) clones.
+        let mut template_page = src_page;
+        strip_paginated_rows(&mut template_page.children, &flow_by_table_id);
+
         let extra = max_pages - 1;
         let mut clones: Vec<Page> = Vec::with_capacity(extra);
         for k in 0..extra {
             let suffix = format!("_page_{}", k + 1);
-            let mut cloned = src_page.clone();
-            cloned.id = format!("{}{}", src_page.id, suffix);
+            let mut cloned = template_page.clone();
+            cloned.id = format!("{}{}", template_page.id, suffix);
             prepare_continuation_nodes(&mut cloned.children, &suffix, &flow_by_table_id);
             clones.push(cloned);
         }
@@ -346,6 +351,50 @@ fn assign_source_flows(nodes: &mut [Node], flow_by_table_id: &BTreeMap<String, S
             | Node::Shape(_)
             | Node::Connector(_)
             | Node::Pattern(_)
+            | Node::Chart(_)
+            | Node::Light(_)
+            | Node::Mesh(_) => {}
+        }
+    }
+}
+
+fn strip_paginated_rows(nodes: &mut [Node], flow_by_table_id: &BTreeMap<String, String>) {
+    for node in nodes {
+        match node {
+            Node::Table(t) => {
+                if let Some(flow_id) = flow_by_table_id.get(&t.id) {
+                    t.flows = Some(flow_id.clone());
+                    t.rows = Vec::new();
+                    t.paginate = None;
+                } else {
+                    for row in &mut t.rows {
+                        for cell in &mut row.cells {
+                            strip_paginated_rows(&mut cell.children, flow_by_table_id);
+                        }
+                    }
+                }
+            }
+            Node::Frame(f) => strip_paginated_rows(&mut f.children, flow_by_table_id),
+            Node::Group(g) => strip_paginated_rows(&mut g.children, flow_by_table_id),
+            Node::Unknown(u) => strip_paginated_rows(&mut u.children, flow_by_table_id),
+            Node::Pattern(p) => {
+                strip_paginated_rows(std::slice::from_mut(p.motif.as_mut()), flow_by_table_id)
+            }
+            Node::Rect(_)
+            | Node::Ellipse(_)
+            | Node::Line(_)
+            | Node::Text(_)
+            | Node::Code(_)
+            | Node::Image(_)
+            | Node::Polygon(_)
+            | Node::Polyline(_)
+            | Node::Path(_)
+            | Node::Instance(_)
+            | Node::Field(_)
+            | Node::Toc(_)
+            | Node::Footnote(_)
+            | Node::Shape(_)
+            | Node::Connector(_)
             | Node::Chart(_)
             | Node::Light(_)
             | Node::Mesh(_) => {}
