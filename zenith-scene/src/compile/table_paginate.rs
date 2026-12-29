@@ -21,7 +21,7 @@ use zenith_core::{
 use zenith_layout::RustybuzzEngine;
 
 use super::session::layout::{LayoutStats, PageLayouts};
-use super::table::{GridDims, compute_table_layout, place_cells};
+use super::table::{GridDims, TableLayout, compute_table_layout, place_cells};
 use super::table_flow::{GreedyCtx, block_height, greedy_take, member_box};
 use super::text::MeasureEnv;
 use super::util::resolve_property_dimension_px;
@@ -29,14 +29,15 @@ use super::util::resolve_property_dimension_px;
 /// Expand pages containing `TableNode`s with `paginate == Some(true)` and
 /// `flows.is_none()` when their rows overflow their box.
 ///
-/// Returns `true` if at least one continuation page was inserted.
+/// Returns `Some(precomputed_layouts)` (keyed by synthesized flow id) if at
+/// least one continuation page was inserted, else `None`.
 pub(super) fn paginate_tables(
     layouts: &mut PageLayouts<'_>,
     resolved: &BTreeMap<String, ResolvedToken>,
     style_map: &BTreeMap<&str, &Style>,
     fonts: &dyn FontProvider,
     engine: &RustybuzzEngine,
-) -> bool {
+) -> Option<BTreeMap<String, TableLayout>> {
     let has_candidate = layouts
         .doc
         .body
@@ -44,7 +45,7 @@ pub(super) fn paginate_tables(
         .iter()
         .any(|p| has_paginated_table(&p.children));
     if !has_candidate {
-        return false;
+        return None;
     }
 
     let env = MeasureEnv {
@@ -54,25 +55,28 @@ pub(super) fn paginate_tables(
         engine,
     };
 
+    let mut precomputed: BTreeMap<String, TableLayout> = BTreeMap::new();
     let mut any_inserted = false;
     let mut page_idx = 0usize;
 
     while let Some(page) = layouts.doc.body.pages.get(page_idx) {
-        let mut plan: BTreeMap<String, (String, usize)> = BTreeMap::new();
+        let mut plan: BTreeMap<String, (String, usize, TableLayout)> = BTreeMap::new();
         collect_page_plans(&page.id, &page.children, env, &mut plan);
 
-        let max_pages = plan.values().map(|(_, n)| *n).max().unwrap_or(1);
+        let max_pages = plan.values().map(|(_, n, _)| *n).max().unwrap_or(1);
         if max_pages < 2 {
             page_idx += 1;
             continue;
         }
 
         let src_page = page.clone();
-        let flow_by_table_id: BTreeMap<String, String> = plan
-            .into_iter()
-            .filter(|(_, (_, n))| *n >= 2)
-            .map(|(tid, (fid, _))| (tid, fid))
-            .collect();
+        let mut flow_by_table_id: BTreeMap<String, String> = BTreeMap::new();
+        for (tid, (fid, n, layout)) in plan {
+            if n >= 2 {
+                precomputed.insert(fid.clone(), layout);
+                flow_by_table_id.insert(tid, fid);
+            }
+        }
 
         let doc_mut = layouts.doc.to_mut();
         if let Some(src_mut) = doc_mut.body.pages.get_mut(page_idx) {
@@ -113,7 +117,7 @@ pub(super) fn paginate_tables(
         page_idx += max_pages;
     }
 
-    any_inserted
+    any_inserted.then_some(precomputed)
 }
 
 fn has_paginated_table(nodes: &[Node]) -> bool {
@@ -174,19 +178,20 @@ fn collect_page_plans(
     page_id: &str,
     nodes: &[Node],
     env: MeasureEnv<'_>,
-    out: &mut BTreeMap<String, (String, usize)>,
+    out: &mut BTreeMap<String, (String, usize, TableLayout)>,
 ) {
     for node in nodes {
         match node {
             Node::Table(t) => {
                 let mut paginates = false;
-                if t.paginate == Some(true) && t.flows.is_none() {
-                    let pages_needed = measure_pages_needed(t, env);
-                    if pages_needed >= 2 {
-                        let flow_id = format!("__paginate_{page_id}_{}", t.id);
-                        out.insert(t.id.clone(), (flow_id, pages_needed));
-                        paginates = true;
-                    }
+                if t.paginate == Some(true)
+                    && t.flows.is_none()
+                    && let Some((pages_needed, layout)) = measure_pages_needed(t, env)
+                    && pages_needed >= 2
+                {
+                    let flow_id = format!("__paginate_{page_id}_{}", t.id);
+                    out.insert(t.id.clone(), (flow_id, pages_needed, layout));
+                    paginates = true;
                 }
                 if !paginates {
                     for row in &t.rows {
@@ -222,10 +227,8 @@ fn collect_page_plans(
     }
 }
 
-fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
-    let Some((w, h)) = member_box(table, env.resolved) else {
-        return 1;
-    };
+fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> Option<(usize, TableLayout)> {
+    let (w, h) = member_box(table, env.resolved)?;
     let gap = resolve_property_dimension_px(table.gap.as_ref(), env.resolved, 0.0).max(0.0);
     let pad =
         resolve_property_dimension_px(table.cell_padding.as_ref(), env.resolved, 0.0).max(0.0);
@@ -237,7 +240,7 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
     let body_end = total_rows.saturating_sub(footer_rows);
     let body: &[TableRow] = table.rows.get(header_rows..body_end).unwrap_or(&[]);
     if body.is_empty() {
-        return 1;
+        return None;
     }
 
     let repeat_header = table.repeat_header.unwrap_or(true);
@@ -315,7 +318,7 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
         pages += 1;
     }
 
-    pages.max(1)
+    Some((pages.max(1), layout))
 }
 
 fn assign_source_flows(nodes: &mut [Node], flow_by_table_id: &BTreeMap<String, String>) {

@@ -218,22 +218,28 @@ pub(in crate::compile) fn compile_table(
         col_widths,
         row_heights,
         row_natural: _,
-    } = compute_table_layout(
-        columns,
-        &placed,
-        GridDims {
-            col_count,
-            row_count,
-            gap,
-            pad,
-            table_w,
-            table_h,
-        },
-        env,
-        diagnostics,
-        header_rows,
-        table.header_style.as_deref(),
-    );
+    } = match flow
+        .filter(|a| a.layout_dims == (table_w, table_h, gap, pad))
+        .and_then(|a| a.precomputed_layout.as_ref())
+    {
+        Some(cached) => cached.clone(),
+        None => compute_table_layout(
+            columns,
+            &placed,
+            GridDims {
+                col_count,
+                row_count,
+                gap,
+                pad,
+                table_w,
+                table_h,
+            },
+            env,
+            diagnostics,
+            header_rows,
+            table.header_style.as_deref(),
+        ),
+    };
 
     // Left edge of each column (content-box left = origin + pad).
     let mut col_left: Vec<f64> = Vec::with_capacity(col_count);
@@ -848,20 +854,26 @@ fn emit_cell_children(
                 .or_else(|| style_enum(&styled.style, cx.style_map, "align"))
                 .map_or(h_align_text, String::as_str);
 
-            // Measure wrapped natural height at the effective wrap width.
-            let families = cached_families(
-                &styled,
-                cx.resolved,
-                cx.style_map,
-                cx.fonts,
-                &mut family_cache,
-            );
-            let nat_h = measure_text_wrapped_height(&styled, wrap_w, families, env, diagnostics)
-                .unwrap_or(0.0);
-            let v_offset = match v_align {
-                "middle" => ((content_h - nat_h) / 2.0).max(0.0),
-                "bottom" => (content_h - nat_h).max(0.0),
-                _ => 0.0,
+            // Measure wrapped natural height only when vertical alignment uses it;
+            // `compile_node` below shapes and emits the text node either way.
+            let v_offset = if matches!(v_align, "middle" | "bottom") {
+                let families = cached_families(
+                    &styled,
+                    cx.resolved,
+                    cx.style_map,
+                    cx.fonts,
+                    &mut family_cache,
+                );
+                let nat_h =
+                    measure_text_wrapped_height(&styled, wrap_w, families, env, diagnostics)
+                        .unwrap_or(0.0);
+                if v_align == "middle" {
+                    ((content_h - nat_h) / 2.0).max(0.0)
+                } else {
+                    (content_h - nat_h).max(0.0)
+                }
+            } else {
+                0.0
             };
 
             // Override unset geometry/align fields. Author-set w/x/y/align/style

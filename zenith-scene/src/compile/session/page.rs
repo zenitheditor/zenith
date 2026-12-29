@@ -139,11 +139,15 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                     image_sizes: &prep.image_sizes,
                 },
             );
-            if paginate_tables(&mut layouts, &prep.resolved, &style_map, dyn_fonts, &engine) {
+            let precomputed_table_layouts =
+                paginate_tables(&mut layouts, &prep.resolved, &style_map, dyn_fonts, &engine);
+            if precomputed_table_layouts.is_some() {
                 page_index_by_node_id = build_page_index_map(&layouts.doc);
                 section_assignments =
                     build_section_assignments_for(&layouts.doc.body.pages, &doc.sections);
             }
+            let empty_layouts = BTreeMap::new();
+            let precomputed_ref = precomputed_table_layouts.as_ref().unwrap_or(&empty_layouts);
             let lowered: &Document = &layouts.doc;
             let chains = resolve_chains_document(
                 lowered,
@@ -160,6 +164,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                 &style_map,
                 dyn_fonts,
                 &engine,
+                precomputed_ref,
                 &mut page0_diagnostics,
             );
             let table_sums =
