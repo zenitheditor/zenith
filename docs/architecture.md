@@ -82,8 +82,8 @@ cargo test -p zenith-pipeline --test integration_contract --locked
 - `RenderLimits` is cooperative: parsing, validation, markdown resolution, and
   shaping one very long text node run to their end before the next timeout
   check. The memory limit is a deterministic estimate, not process memory.
-- Table aggregates run on repeated rows (`row repeat`) only; `scope="group"` is
-  reserved and returns an explicit error.
+- Table aggregates run on repeated rows (`row repeat`) only. Groups are runs of
+  consecutive records; the engine never sorts, and groups have one level.
 - Aggregate fields inside component instances or email outputs are not yet
   supported and return explicit errors.
 - `zenith-intl` ships 42 CLDR 49.1.0 locales; CJK Bold is not bundled due to

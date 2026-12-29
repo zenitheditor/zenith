@@ -37,11 +37,14 @@ displayed field and multiple rules per table) is evaluated from exact `i128`
 bound record data. A mismatch emits `table.verify_total_mismatch` (without
 leaking monetary/data values in the message) and refuses PDF output.
 
-### Z4 — Multi-Page Tables, Repeated Headers, and Carried Sums (`contract_04_multipage_table_headers_and_carried_sums`)
+### Z4 — Multi-Page Tables, Repeated Headers, and Carried Sums (`contract_04_multipage_table_headers_and_carried_sums`, `contract_04_group_subtotals_across_pages`)
 A table with `paginate=#true` and `repeat-header=#true` splits whole rows across
 pages without cutting a row in half, repeats header rows on continuation pages,
 and computes exact `page`, `running`, and `brought-forward` aggregates from
 bound `row repeat` records so `carried(page n) == running(page n - 1)`.
+With `group-by`, each group of consecutive records gets one exact subtotal
+(`scope="group"`), also when it spans pages; the subtotals add up to the final
+`running` total.
 
 ### Z5 — Render Limits (`contract_05_render_page_limit_enforced`, `contract_05_render_time_and_memory_limits_enforced`)
 When a host configures `RenderLimits`, a document over `max_pages`,
@@ -90,6 +93,5 @@ milliseconds.
 
 ## Not Yet Promised
 
-- **Grouping subtotals (`scope="group"`)** (syntax reserved and rejected loudly).
 - **Cross-render shared shaping cache / template context** (not implemented
   yet).
