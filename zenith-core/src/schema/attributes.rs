@@ -333,6 +333,10 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "mirror-margins" | "facing-pages" => "bool",
         "line-jumps" => "bool",
         "paginate" | "repeat-header" => "bool",
+        "footer-rows" => "integer",
+        "footer-show" => "last | every",
+        "column" => "integer | string (table column index for sum fields)",
+        "verify-total" => "string (data-ref path to caller-supplied grand total)",
 
         // ── Named enums (values confirmed in the validator) ───────────────
         "anchor" => {
