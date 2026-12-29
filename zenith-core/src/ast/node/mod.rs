@@ -27,7 +27,8 @@ pub use anchor_origin::{AnchorRefs, AnchorSiblings, derive_anchor_origin};
 pub use anchor_view::AnchorView;
 pub use common::{Node, ObjectPosition, Point, TextSpan, UnknownProperty, UnknownValue};
 pub use container::{
-    FrameNode, GroupNode, ProtectedRegion, TableCell, TableColumn, TableNode, TableRow,
+    AggregateOp, FrameNode, GroupNode, GroupRowKind, GroupRowSource, ProtectedRegion,
+    TableAggregate, TableCell, TableColumn, TableNode, TableRow, TableVerify,
 };
 pub use effect::{LightNode, MeshNode};
 pub use layout_item::{

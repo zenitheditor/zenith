@@ -8,7 +8,7 @@ use zenith_scene::Scene;
 
 use super::content::{
     ALPHA_PREFIX, FONT_PREFIX, IMAGE_PREFIX, LinkAnnot, PageResources, SHADING_PREFIX, name,
-    translate_strict, translate_with,
+    translate_with,
 };
 use super::font;
 use super::gradient::{GradientGeometry, PdfGradient};
@@ -111,6 +111,7 @@ pub fn render_pdf_multi_with(
             raster_scale: 1.0,
             icc_profile: None,
             metadata: None,
+            budget: &zenith_core::RenderBudget::unlimited(),
         },
     )
     .unwrap_or_default()
@@ -144,6 +145,7 @@ pub(super) struct AssembleOptions<'a> {
     pub(super) raster_scale: f64,
     pub(super) icc_profile: Option<&'a [u8]>,
     pub(super) metadata: Option<&'a super::report::PdfMetadata>,
+    pub(super) budget: &'a zenith_core::RenderBudget<'a>,
 }
 
 pub(super) fn assemble(
@@ -171,7 +173,7 @@ pub(super) fn assemble(
 
     // Build the document-wide font plan from every selectable glyph run, then
     // reserve its object-id block immediately after the catalog + page tree.
-    let usage = font::collect_usage(scenes);
+    let usage = font::collect_usage_with_budget(scenes, opts.budget)?;
     let font_plan = font::build_plan(&usage, fonts, options.subset);
     let font_base: i32 = 3;
     let mut next: i32 = font_base + (font_plan.fonts.len() as i32) * font::REFS_PER_FONT;
@@ -185,20 +187,29 @@ pub(super) fn assemble(
     // page-tree's /Kids can list every page id before any page body is written.
     let mut pages: Vec<PreparedPage<'_>> = Vec::with_capacity(scenes.len());
     for (index, scene) in scenes.iter().enumerate() {
+        if !opts.budget.proceed() {
+            return Err(crate::RenderError::budget_exceeded());
+        }
         let translated = if let Some(plans) = plans {
             let regions = plans
                 .get(index)
                 .ok_or_else(|| crate::RenderError::new("missing PDF page capture plan"))?;
-            translate_strict(
+            super::content::translate_strict_with_budget(
                 scene,
                 fonts,
                 assets,
                 &font_plan,
                 regions,
-                raster_scale,
-                options.cmyk,
+                (raster_scale, options.cmyk),
+                opts.budget,
             )
-            .map_err(|error| crate::RenderError::new(format!("PDF page {}: {error}", index + 1)))?
+            .map_err(|error| {
+                if error.is_budget_exceeded() {
+                    error
+                } else {
+                    crate::RenderError::new(format!("PDF page {}: {error}", index + 1))
+                }
+            })?
         } else {
             translate_with(scene, fonts, assets, &font_plan, options.cmyk)
         };
@@ -220,6 +231,9 @@ pub(super) fn assemble(
     // ── Catalog + page tree ──────────────────────────────────────────────
     let mut catalog = pdf.catalog(catalog_id);
     catalog.pages(page_tree_id);
+    if let Some(lang) = metadata.and_then(|m| m.lang.as_deref()) {
+        catalog.lang(TextStr(lang));
+    }
     if options.cmyk {
         let mut intents = catalog.output_intents();
         let mut intent = intents.push();
@@ -249,6 +263,9 @@ pub(super) fn assemble(
 
     // ── Per-page bodies ──────────────────────────────────────────────────
     for prepared in pages {
+        if !opts.budget.proceed() {
+            return Err(crate::RenderError::budget_exceeded());
+        }
         write_prepared_page(&mut pdf, page_tree_id, prepared);
     }
 

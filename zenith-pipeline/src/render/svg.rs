@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use zenith_core::{BytesAssetProvider, Diagnostic};
-use zenith_render::{SvgOptions, SvgRasterizedRegion, render_svg_with_options};
+use zenith_render::{SvgOptions, SvgRasterizedRegion};
 use zenith_scene::{DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render;
@@ -18,7 +18,7 @@ use crate::host::Host;
 use crate::imports::ImportFiles;
 use crate::io::map_slice;
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate_with, resolve_page_index,
+    ResolvedParts, govern_compile_diagnostics, resolve_page_index, resolve_parts,
 };
 
 /// One self-contained RGB SVG with outlined text.
@@ -120,17 +120,31 @@ fn render_pages(
     page: Option<usize>,
     opts: RenderOptions<'_>,
 ) -> Result<SvgPagesArtifact, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     check_vector_raster_scale(opts.raster_scale)?;
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         mut diagnostics,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
-    diagnostics.extend(import_diagnostics);
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
+    if has_text_sources {
+        resolve_text_sources(host.fs, doc.to_mut(), project_dir, &mut diagnostics);
+    }
+    diagnostics.extend(import_diagnostics.iter().cloned());
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     let assets = match project_dir {
@@ -144,15 +158,31 @@ fn render_pages(
         project_dir,
         &imports,
     ));
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(&budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
+        &budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let indices = match page {
         Some(page) => vec![
             resolve_page_index(compiler.document(), page)
@@ -175,31 +205,64 @@ fn render_pages(
         compiler.document_diagnostics(),
         &policy,
     ));
-    let mut compiled = map_slice(host.runner, &indices, |&index| {
-        compile_local_for_render(compiler.document(), &compiler, index, opts)
+    watch
+        .check_pages(indices.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let compiled = map_slice(host.runner, &indices, |&index| {
+        if !budget.proceed() {
+            return None;
+        }
+        let res = compile_local_for_render(compiler.document(), &compiler, index, opts);
+        if !budget.charge(res.scene.estimated_bytes()) {
+            return None;
+        }
+        Some(res)
     });
-    for result in &mut compiled {
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let mut scenes = Vec::with_capacity(compiled.len());
+    for maybe_result in compiled {
+        let Some(mut result) = maybe_result else {
+            return Err(watch
+                .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                .with_import_files(import_files));
+        };
         diagnostics.extend(govern_compile_diagnostics(
             std::mem::take(&mut result.diagnostics),
             &policy,
         ));
+        scenes.push(result);
     }
+    crate::prepare::elevate_delivery_diagnostics(&mut diagnostics, opts.data_mode);
+    crate::prepare::elevate_page_field_overflow(
+        compiler.document(),
+        &mut diagnostics,
+        opts.data_mode,
+    );
     // Stop before export when compilation or imported resources block the document.
     if Diagnostic::has_errors(&diagnostics) {
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
     let mut pages = Vec::with_capacity(indices.len());
-    for (result, index) in compiled.into_iter().zip(indices) {
+    for (result, index) in scenes.into_iter().zip(indices) {
         let page = index + 1;
-        let output = render_svg_with_options(
+        let output = zenith_render::render_svg_with_prefix_and_budget(
             &result.scene,
             &fonts,
             &assets,
             SvgOptions {
                 raster_scale: opts.raster_scale,
             },
+            "",
+            &budget,
         )
         .map_err(|e| {
+            if e.is_budget_exceeded() || budget.tripped().is_some() {
+                return watch
+                    .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                    .with_import_files(import_files.clone());
+            }
             let mut all = std::mem::take(&mut diagnostics);
             all.push(Diagnostic::error(
                 "render.svg_failed",
@@ -211,6 +274,12 @@ fn render_pages(
             ));
             PipelineError::blocked(all, 2).with_import_files(import_files.clone())
         })?;
+        watch
+            .check_budget(&budget)
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
+        watch
+            .charge_output(&budget, output.bytes.len())
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
         diagnostics.extend(govern_compile_diagnostics(
             rasterization_diagnostics(&output.rasterized_regions, page),
             &policy,

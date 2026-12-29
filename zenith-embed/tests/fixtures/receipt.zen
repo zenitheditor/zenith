@@ -1,0 +1,44 @@
+zenith version=1 {
+  project id="sample.receipt" name="Sample Receipt"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#f6f7f9"
+    token id="color.surface" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="color.muted" type="color" value="#52525b"
+    token id="color.border" type="color" value="#e4e4e7"
+    token id="type.h1" type="dimension" value=(px)22
+    token id="type.body" type="dimension" value=(px)14
+    token id="weight.bold" type="fontWeight" value=700
+  }
+  styles {}
+  // Neutral sample receipt with a repeating table and legacy placeholder text.
+  document id="doc.receipt" title="Sample Receipt" {
+    page id="page.1" w=(px)600 h=(px)640 background=(token)"color.bg" {
+      frame id="shell" layout="column" x=(px)24 y=(px)24 w=(px)552 h=(px)560 fill=(token)"color.surface" padding-top=(px)24 padding-right=(px)24 padding-bottom=(px)24 padding-left=(px)24 gap=(px)16 {
+        text id="receipt.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {
+          span "Receipt "
+          span "INV-0001" data-ref="receipt.number"
+        }
+        table id="line.items" w=(px)504 h=(px)200 {
+          column width=(px)324
+          column width=(px)180
+          row repeat="items" {
+            cell {
+              text id="item.desc" font-size=(token)"type.body" fill=(token)"color.ink" {
+                span "Line item" data-ref="item.label"
+              }
+            }
+            cell {
+              text id="item.amount" font-size=(token)"type.body" fill=(token)"color.ink" {
+                span "0.00" data-ref="item.amount"
+              }
+            }
+          }
+        }
+        text id="legacy.note" font-size=(token)"type.body" fill=(token)"color.muted" {
+          span "Note: {{legacy_note}}"
+        }
+      }
+    }
+  }
+}

@@ -600,5 +600,7 @@ fn literal_span(text: String) -> TextSpan {
         highlight: None,
         code: None,
         link: None,
+        link_ref: None,
+        integer_end: None,
     }
 }

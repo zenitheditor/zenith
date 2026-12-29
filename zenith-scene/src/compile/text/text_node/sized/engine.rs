@@ -6,7 +6,6 @@ use zenith_core::{Diagnostic, PropertyValue, TextNode};
 
 use crate::compile::RenderCtx;
 use crate::compile::paint::{emit_node_with_effects, resolve_property_mask};
-use crate::compile::text::bidi::node_direction;
 use crate::compile::text::chain_member::render_chain_member;
 use crate::compile::text::ctx::{ChainMemberPlace, ShapeEnv, TextCompileEnv};
 use crate::compile::text::ink::ink_bounds;
@@ -151,8 +150,14 @@ pub(in crate::compile::text::text_node) fn compile_text_core(
         .or_else(|| style_prop(&text.style, env.style_map, "letter-spacing"));
     let kerning_pairs = resolve_kerning_pairs(&text.kerning_pairs, env.resolved);
     let line_height_override = line_height_override_px(text, env.resolved, env.style_map);
-    // The base direction: explicit `direction`, else the first strong char.
-    let direction = node_direction(text);
+    // The base direction: explicit `direction`, else first strong char, else doc direction.
+    let default_dir = match ctx.direction {
+        zenith_core::TextDirection::Rtl => zenith_layout::TextDirection::Rtl,
+        zenith_core::TextDirection::Ltr | zenith_core::TextDirection::Auto => {
+            zenith_layout::TextDirection::Ltr
+        }
+    };
+    let direction = super::super::super::bidi::node_direction_with_default(text, default_dir);
 
     let style = NodeStyle {
         text,

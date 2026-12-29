@@ -70,6 +70,12 @@ default = []
 http = []
 # NVIDIA NVENC for `--video --encoder nvenc`. Needs nvcc at build time.
 nvenc = ["vidr/nvenc", "numr/cuda"]
+# Opt-in Indic fallback fonts (Devanagari, Bengali).
+indic = ["zenith-pipeline/indic"]
+# Opt-in Southeast Asian fallback fonts + LSTM line breaking (Thai, Lao, Myanmar, Khmer).
+sea = ["zenith-pipeline/sea"]
+# Convenience feature enabling both Indic and Southeast Asian packs.
+extended = ["indic", "sea"]
 
 [dev-dependencies]
 tiny-skia = "0.11"

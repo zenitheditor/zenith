@@ -442,6 +442,42 @@ pub struct RenderArgs {
     /// (PNG or SVG pages per CSV row with a provenance manifest) use `zenith merge` instead.
     #[arg(long, value_name = "FILE")]
     pub data: Option<PathBuf>,
+
+    /// Strict delivery mode: fail on any missing, null, wrong-type, or
+    /// unparseable data binding and check all links against the link policy.
+    #[arg(long)]
+    pub delivery: bool,
+
+    /// BCP 47 language tag for email HTML `lang` and PDF `/Lang`.
+    #[arg(long, value_name = "TAG")]
+    pub lang: Option<String>,
+
+    /// Text direction for email HTML (`ltr`, `rtl`, or `auto` from `--lang`).
+    #[arg(long, value_enum, value_name = "DIR")]
+    pub dir: Option<DirectionArg>,
+
+    /// Print the data fields referenced by the document (JSON with `--json`,
+    /// otherwise one line per field) and exit.
+    #[arg(long)]
+    pub fields: bool,
+}
+
+/// CLI argument values for `--dir`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum DirectionArg {
+    Ltr,
+    Rtl,
+    Auto,
+}
+
+impl From<DirectionArg> for zenith_core::TextDirection {
+    fn from(arg: DirectionArg) -> Self {
+        match arg {
+            DirectionArg::Ltr => Self::Ltr,
+            DirectionArg::Rtl => Self::Rtl,
+            DirectionArg::Auto => Self::Auto,
+        }
+    }
 }
 
 #[cfg(test)]

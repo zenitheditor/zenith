@@ -37,17 +37,19 @@ pub use boxes::resolved_boxes;
 pub use error::{PipelineError, format_error_diag};
 pub use host::{ExtraFont, Host};
 pub use io::{
-    CollectWarnings, ConfigFile, ConfigSource, FsConfig, FsError, FsErrorKind, IgnoreWarnings,
-    LocalFontSource, MemFs, NoConfig, NoLocalFonts, PageRunner, Sequential, SourceFs, WarningSink,
+    Clock, CollectWarnings, ConfigFile, ConfigSource, FsConfig, FsError, FsErrorKind,
+    IgnoreWarnings, LocalFontSource, MemFs, NoConfig, NoLocalFonts, PageRunner, Sequential,
+    SourceFs, WarningSink,
 };
 pub use policy::PolicyFlags;
+pub use prepare::{PreparedTemplate, prepare_template};
 pub use render::{
     CompiledPage, CompiledPages, ContactSheetArtifact, DEFAULT_FPS, DEFAULT_FRAME_BATCH_SIZE,
     DeviceRect, DuplexMode, EmailArtifact, EmailAttachment, FrameOutput, FramesOptions,
     FramesSummary, HtmlArtifact, ImposeMode, ImposeOptions, PageRect, PageSelection, PageView,
     PdfArtifact, PdfMetadata, PngArtifact, PngImage, PngPagesArtifact, RegionArtifact, RegionView,
-    RenderOptions, SceneArtifact, SingleFrameArtifact, SpreadOptions, SvgArtifact, SvgPageArtifact,
-    SvgPagesArtifact, ViewOptions, render_email, render_frame_at, render_frames, render_png_region,
-    view_page,
+    RenderLimits, RenderOptions, SceneArtifact, SingleFrameArtifact, SpreadOptions, SvgArtifact,
+    SvgPageArtifact, SvgPagesArtifact, ViewOptions, render_email, render_frame_at, render_frames,
+    render_png_region, view_page,
 };
 pub use validate::{Validation, compile_check_diagnostics, validate_parsed, validate_source};

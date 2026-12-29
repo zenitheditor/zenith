@@ -5,11 +5,41 @@
 //! the [`DataFormat`] / [`format_data_value`] formatter that turns raw field
 //! strings into locale-styled display strings deterministically.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+pub mod fields;
 pub mod format;
+pub mod lang;
+#[cfg(feature = "link-policy")]
+pub mod link_policy;
 
-pub use format::{DataFormat, format_data_value};
+pub use fields::{TemplateField, TemplateFieldKind};
+pub use format::{DataFormat, format_data_value, try_format_data_value};
+pub use lang::{TextDirection, resolve_direction, validate_bcp47};
+#[cfg(feature = "link-policy")]
+pub use link_policy::{LinkPolicy, LinkValidationError};
+
+/// Controls how missing, null, or invalid data bindings are handled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DataMode {
+    /// Preserve authored fallback text/values and emit advisories.
+    #[default]
+    Preview,
+    /// Fail with un-silenceable `Error` diagnostics and return no artifact.
+    Delivery,
+}
+
+/// Original JSON/source kind of a data value, retained for strict Delivery
+/// validation without changing Preview's flat string lookup behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataValueKind {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array,
+    Object,
+}
 
 /// Named data fields and ordered array columns available at scene-compile time.
 ///
@@ -28,6 +58,26 @@ pub struct DataContext {
     pub arrays: BTreeMap<String, Vec<String>>,
     /// Row-list map. Keyed by name, value is an ordered list of row maps.
     pub rows: BTreeMap<String, Vec<BTreeMap<String, String>>>,
+    /// Scalar dot-paths whose source value was JSON `null`.
+    /// Preview keeps `""` in `fields`; Delivery rejects these as errors.
+    pub null_fields: BTreeSet<String>,
+    /// Source value kind per dot-path (used in Delivery to distinguish objects,
+    /// arrays, booleans, numbers, strings, and nulls).
+    pub value_kinds: BTreeMap<String, DataValueKind>,
+    /// Per-row null field names: `list_key -> row_index -> {field_name}`.
+    pub null_row_fields: BTreeMap<String, BTreeMap<usize, BTreeSet<String>>>,
+    /// Per-row value kinds: `list_key -> row_index -> field_name -> kind`.
+    pub row_value_kinds: BTreeMap<String, BTreeMap<usize, BTreeMap<String, DataValueKind>>>,
+    /// Array keys containing `null` elements: `key -> {element_index}`.
+    pub null_array_items: BTreeMap<String, BTreeSet<usize>>,
+    /// Array keys containing non-scalar elements: `key -> element_index -> kind`.
+    pub array_item_kinds: BTreeMap<String, BTreeMap<usize, DataValueKind>>,
+    /// Maps each retained object row in `rows[key]` back to its original JSON
+    /// array index (used when mixed arrays contain non-object elements).
+    pub row_source_indices: BTreeMap<String, Vec<usize>>,
+    /// Wrong-kind elements encountered in mixed JSON arrays, keyed by list path
+    /// with `(original_index, kind)`.
+    pub list_item_errors: BTreeMap<String, Vec<(usize, DataValueKind)>>,
 }
 
 impl DataContext {
@@ -63,6 +113,18 @@ impl DataContext {
     ) -> Self {
         self.rows.insert(key.into(), rows);
         self
+    }
+
+    /// True when `path` was explicitly JSON `null`.
+    #[must_use]
+    pub fn is_null(&self, path: &str) -> bool {
+        self.null_fields.contains(path)
+    }
+
+    /// Recorded source kind for `path`, if populated by the loader.
+    #[must_use]
+    pub fn value_kind(&self, path: &str) -> Option<DataValueKind> {
+        self.value_kinds.get(path).copied()
     }
 }
 

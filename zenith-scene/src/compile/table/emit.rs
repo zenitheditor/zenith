@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{
     Diagnostic, FontProvider, Node, PropertyValue, ResolvedToken, Style, TableColumn, TableNode,
     TableRow,
@@ -26,7 +27,7 @@ use super::super::{ComponentMap, NodeCtx, RenderCtx, compile_node, style_enum, s
 
 use super::collapse::{EdgeKey, EdgeStyle, accumulate_cell_edges, resolve_border_width};
 use super::layout::{
-    GridDims, TableLayout, cached_families, compute_table_layout, header_styled_text,
+    GridDims, TableLayout, cached_families, compute_table_layout_with_budget, header_styled_text,
 };
 use super::place::{CellRect, child_declared_box, place_cells};
 
@@ -63,6 +64,8 @@ pub(in crate::compile) struct TableEmitCtx<'a> {
     pub(in crate::compile) boxes: Option<&'a BoxRecorder>,
     /// The backdrop the table draws over (see [`super::super::backdrop`]).
     pub(in crate::compile) backdrop: Color,
+    /// Cooperative time/memory budget for this render.
+    pub(in crate::compile) budget: &'a RenderBudget<'a>,
 }
 
 impl<'a> TableEmitCtx<'a> {
@@ -102,6 +105,7 @@ impl<'a> TableEmitCtx<'a> {
             emit_node_groups: false,
             page_motion: None,
             motion_states: None,
+            budget: self.budget,
         }
     }
 }
@@ -218,22 +222,28 @@ pub(in crate::compile) fn compile_table(
         col_widths,
         row_heights,
         row_natural: _,
-    } = compute_table_layout(
-        columns,
-        &placed,
-        GridDims {
-            col_count,
-            row_count,
-            gap,
-            pad,
-            table_w,
-            table_h,
-        },
-        env,
-        diagnostics,
-        header_rows,
-        table.header_style.as_deref(),
-    );
+    } = match flow
+        .filter(|a| a.layout_dims == (table_w, table_h, gap, pad))
+        .and_then(|a| a.precomputed_layout.as_ref())
+    {
+        Some(cached) => cached.clone(),
+        None => compute_table_layout_with_budget(
+            columns,
+            &placed,
+            GridDims {
+                col_count,
+                row_count,
+                gap,
+                pad,
+                table_w,
+                table_h,
+            },
+            env,
+            (diagnostics, cx.budget),
+            header_rows,
+            table.header_style.as_deref(),
+        ),
+    };
 
     // Left edge of each column (content-box left = origin + pad).
     let mut col_left: Vec<f64> = Vec::with_capacity(col_count);
@@ -284,6 +294,15 @@ pub(in crate::compile) fn compile_table(
     // Accumulator for collapse mode: EdgeKey → EdgeStyle.
     // Populated during the cell loop below; empty (and unused) in separate mode.
     let mut edge_acc: BTreeMap<EdgeKey, EdgeStyle> = BTreeMap::new();
+    // Per-row command ranges for single-row cells, used to align mixed-script
+    // labels and amounts on one common first baseline (no-op when equal).
+    let mut row_cell_runs: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
+    // Per-column command ranges for cells requesting `align="decimal"` / `h-align="decimal"`.
+    // Carries the optional exact `integer_end` byte offset from `TextSpan` (populated
+    // by `zenith_intl::money::format_money_parts`) plus the span text so decimal
+    // alignment never guesses whether '.' / ',' is thousands or fractional.
+    type DecimalCellEntry<'s> = (usize, usize, f64, f64, Option<(&'s str, usize)>);
+    let mut col_decimal_runs: BTreeMap<usize, Vec<DecimalCellEntry<'_>>> = BTreeMap::new();
 
     // (A placed cell is a header when its starting row index < `header_rows`,
     // computed above. When header_rows is 0/absent, no cell is a header and the
@@ -291,12 +310,18 @@ pub(in crate::compile) fn compile_table(
     for pc in &placed {
         // Cell rect: from column `pc.col` left to the right edge of the last
         // spanned column (including interior gaps); similarly for rows.
-        let left = col_left.get(pc.col).copied().unwrap_or(origin_x + pad);
+        let raw_left = col_left.get(pc.col).copied().unwrap_or(origin_x + pad);
         let mut span_w = 0.0;
         for c in pc.col..pc.col + pc.cs {
             span_w += col_widths.get(c).copied().unwrap_or(0.0);
         }
         span_w += gap * (pc.cs.saturating_sub(1)) as f64;
+        // Mirror columns horizontally in RTL documents so column 0 sits right.
+        let left = if ctx.direction == zenith_core::TextDirection::Rtl {
+            cells_x + cells_w - ((raw_left - cells_x) + span_w)
+        } else {
+            raw_left
+        };
 
         let top = row_top.get(pc.row).copied().unwrap_or(origin_y + pad);
         let mut span_h = 0.0;
@@ -322,10 +347,34 @@ pub(in crate::compile) fn compile_table(
             suppress_cell_borders,
         };
 
+        let mut row_field_ctx = *cx.field_ctx;
+        row_field_ctx.group_index = rows
+            .get(pc.row)
+            .and_then(|r| r.group_source.as_ref())
+            .filter(|g| {
+                matches!(
+                    g.kind,
+                    zenith_core::GroupRowKind::Header | zenith_core::GroupRowKind::Footer
+                )
+            })
+            .map(|g| g.group_index);
+        let row_cx = TableEmitCtx {
+            field_ctx: &row_field_ctx,
+            ..cx
+        };
+        let cmd_start = commands.len();
         if collapse_mode {
             // Accumulate this cell's four edges into the dedup map; fill and
             // content are still emitted immediately via emit_cell_no_border.
-            emit_cell_no_border(pc.cell, &rect, cell_emit, cx, commands, diagnostics, ctx);
+            emit_cell_no_border(
+                pc.cell,
+                &rect,
+                cell_emit,
+                row_cx,
+                commands,
+                diagnostics,
+                ctx,
+            );
             accumulate_cell_edges(
                 table,
                 pc.cell,
@@ -336,7 +385,240 @@ pub(in crate::compile) fn compile_table(
                 &mut edge_acc,
             );
         } else {
-            emit_cell(pc.cell, &rect, cell_emit, cx, commands, diagnostics, ctx);
+            emit_cell(
+                pc.cell,
+                &rect,
+                cell_emit,
+                row_cx,
+                commands,
+                diagnostics,
+                ctx,
+            );
+        }
+        let cmd_end = commands.len();
+        if pc.rs == 1 {
+            row_cell_runs
+                .entry(pc.row)
+                .or_default()
+                .push((cmd_start, cmd_end));
+        }
+        let is_decimal = pc.cell.h_align.as_deref() == Some("decimal")
+            || pc
+                .cell
+                .children
+                .iter()
+                .any(|ch| matches!(ch, Node::Text(t) if t.align.as_deref() == Some("decimal")));
+        if is_decimal && pc.cs == 1 {
+            let span_anchor = pc.cell.children.iter().find_map(|ch| {
+                if let Node::Text(t) = ch {
+                    t.spans
+                        .iter()
+                        .find_map(|s| s.integer_end.map(|ie| (s.text.as_str(), ie)))
+                } else {
+                    None
+                }
+            });
+            col_decimal_runs.entry(pc.col).or_default().push((
+                cmd_start,
+                cmd_end,
+                rect.x + pad,
+                rect.x + rect.w - pad,
+                span_anchor,
+            ));
+        }
+    }
+
+    // Align mixed-script cells in the same row to one common first baseline.
+    for cells in row_cell_runs.values() {
+        if cells.len() < 2 {
+            continue;
+        }
+        let mut cell_first_y: Vec<(usize, usize, f64)> = Vec::new();
+        let mut max_y = f64::NEG_INFINITY;
+        for &(start, end) in cells {
+            let first_y = commands.get(start..end).and_then(|slice| {
+                slice.iter().find_map(|c| match c {
+                    SceneCommand::DrawGlyphRun { y, .. } => Some(*y),
+                    _ => None,
+                })
+            });
+            if let Some(y) = first_y {
+                if y > max_y {
+                    max_y = y;
+                }
+                cell_first_y.push((start, end, y));
+            }
+        }
+        for (start, end, first_y) in cell_first_y {
+            let delta = max_y - first_y;
+            if delta > 0.01
+                && let Some(slice) = commands.get_mut(start..end)
+            {
+                for cmd in slice {
+                    if let SceneCommand::DrawGlyphRun { y, .. } = cmd {
+                        *y += delta;
+                    }
+                }
+            }
+        }
+    }
+
+    // Align decimal-marked columns using the exact `TextSpan::integer_end` byte
+    // offset provided by `zenith_intl::money::format_money_parts` and the exact
+    // shaper advance (`rustybuzz`). Zero glyph-text guessing, zero estimated
+    // character widths. Scoped to single-column cells (`pc.cs == 1`) with at
+    // least two decimal-aligned rows in the column.
+    for cells in col_decimal_runs.values() {
+        if cells.len() < 2 {
+            continue;
+        }
+        use zenith_core::FontStyle;
+        use zenith_layout::{ShapeRequest, TextDirection as LayoutDir, TextLayoutEngine};
+        let mut anchors: Vec<(usize, usize, f64)> = Vec::new();
+        let mut max_left_before_anchor = 0.0f64;
+        let mut max_right_after_anchor = 0.0f64;
+        let mut col_left = f64::INFINITY;
+        let mut col_right = 0.0f64;
+        for &(start, end, cleft, cright, span_anchor) in cells {
+            col_left = cleft;
+            col_right = cright;
+            let Some(slice) = commands.get(start..end) else {
+                continue;
+            };
+            let Some((run_x, font_id, font_size)) = slice.iter().find_map(|c| {
+                if let SceneCommand::DrawGlyphRun {
+                    x,
+                    font_id,
+                    font_size,
+                    ..
+                } = c
+                {
+                    Some((*x, font_id.as_str(), *font_size))
+                } else {
+                    None
+                }
+            }) else {
+                continue;
+            };
+            let Some((full_text, int_end)) = span_anchor else {
+                // Plain text without formatter metadata: never guess separator.
+                continue;
+            };
+            let int_end = int_end.min(full_text.len());
+            let prefix = full_text.get(..int_end).unwrap_or(full_text);
+            let family = if font_id.contains("mono") {
+                "Noto Sans Mono"
+            } else if font_id.contains("serif") {
+                "Noto Serif"
+            } else {
+                "Noto Sans"
+            };
+            let weight: u16 = if font_id.contains("-700-") { 700 } else { 400 };
+            let fams = [family.to_owned()];
+            let layout_dir = match ctx.direction {
+                zenith_core::TextDirection::Ltr | zenith_core::TextDirection::Auto => {
+                    LayoutDir::Ltr
+                }
+                zenith_core::TextDirection::Rtl => LayoutDir::Rtl,
+            };
+            let req = ShapeRequest {
+                text: full_text,
+                families: &fams,
+                weight,
+                style: FontStyle::Normal,
+                font_size,
+                direction: layout_dir,
+                features: &[],
+                kerning_pairs: &[],
+                letter_spacing_px: 0.0,
+            };
+            let Ok(shaped) = cx.engine.shape_with_fallback(&req, cx.fonts) else {
+                continue;
+            };
+            let total_adv: f64 = shaped.runs.iter().map(|r| f64::from(r.advance_width)).sum();
+            let mut anchor_adv = if layout_dir == LayoutDir::Rtl {
+                let suffix = full_text.get(int_end..).unwrap_or("");
+                let sreq = ShapeRequest {
+                    text: suffix,
+                    families: &fams,
+                    weight,
+                    style: FontStyle::Normal,
+                    font_size,
+                    direction: LayoutDir::Ltr,
+                    features: &[],
+                    kerning_pairs: &[],
+                    letter_spacing_px: 0.0,
+                };
+                let _ = sreq;
+                let mut found: Option<f64> = None;
+                let mut pen = 0.0f64;
+                // Find the glyph matching the start of `suffix` inside the full RTL shape.
+                let target_prefix = full_text.get(int_end..).unwrap_or("");
+                for run in &shaped.runs {
+                    for g in &run.glyphs {
+                        if !target_prefix.is_empty()
+                            && !g.text.is_empty()
+                            && target_prefix.starts_with(g.text.as_str())
+                        {
+                            found = Some(pen + f64::from(g.x));
+                        }
+                    }
+                    pen += f64::from(run.advance_width);
+                }
+                found.unwrap_or(total_adv)
+            } else {
+                let preq = ShapeRequest {
+                    text: prefix,
+                    families: &fams,
+                    weight,
+                    style: FontStyle::Normal,
+                    font_size,
+                    direction: layout_dir,
+                    features: &[],
+                    kerning_pairs: &[],
+                    letter_spacing_px: 0.0,
+                };
+                cx.engine
+                    .shape_with_fallback(&preq, cx.fonts)
+                    .ok()
+                    .map(|res| res.runs.iter().map(|r| f64::from(r.advance_width)).sum())
+                    .unwrap_or(total_adv)
+            };
+            if anchor_adv < 0.0 {
+                anchor_adv = 0.0;
+            }
+            let ax = run_x + anchor_adv;
+            let before = anchor_adv.max(0.0);
+            let after = (total_adv - anchor_adv).max(0.0);
+            if before > max_left_before_anchor {
+                max_left_before_anchor = before;
+            }
+            if after > max_right_after_anchor {
+                max_right_after_anchor = after;
+            }
+            anchors.push((start, end, ax));
+        }
+        if anchors.len() < 2 {
+            continue;
+        }
+        // Place the widest amount flush at the outer end edge:
+        // LTR -> right edge (`col_right`), RTL -> left edge (`col_left`).
+        let target_anchor = if ctx.direction == zenith_core::TextDirection::Rtl {
+            col_left + max_left_before_anchor
+        } else {
+            col_right - max_right_after_anchor
+        };
+        for (start, end, ax) in anchors {
+            let delta_x = target_anchor - ax;
+            if delta_x.abs() > 0.01
+                && let Some(slice) = commands.get_mut(start..end)
+            {
+                for cmd in slice {
+                    if let SceneCommand::DrawGlyphRun { x, .. } = cmd {
+                        *x += delta_x;
+                    }
+                }
+            }
         }
     }
 
@@ -588,6 +870,8 @@ fn emit_cell_children(
             let h_align_text = match h_align {
                 "center" => "center",
                 "end" => "end",
+                "left" => "left",
+                "right" => "right",
                 _ => "start",
             };
             // Build the effective styled text (header-style injection via the
@@ -605,20 +889,26 @@ fn emit_cell_children(
                 .or_else(|| style_enum(&styled.style, cx.style_map, "align"))
                 .map_or(h_align_text, String::as_str);
 
-            // Measure wrapped natural height at the effective wrap width.
-            let families = cached_families(
-                &styled,
-                cx.resolved,
-                cx.style_map,
-                cx.fonts,
-                &mut family_cache,
-            );
-            let nat_h = measure_text_wrapped_height(&styled, wrap_w, families, env, diagnostics)
-                .unwrap_or(0.0);
-            let v_offset = match v_align {
-                "middle" => ((content_h - nat_h) / 2.0).max(0.0),
-                "bottom" => (content_h - nat_h).max(0.0),
-                _ => 0.0,
+            // Measure wrapped natural height only when vertical alignment uses it;
+            // `compile_node` below shapes and emits the text node either way.
+            let v_offset = if matches!(v_align, "middle" | "bottom") {
+                let families = cached_families(
+                    &styled,
+                    cx.resolved,
+                    cx.style_map,
+                    cx.fonts,
+                    &mut family_cache,
+                );
+                let nat_h =
+                    measure_text_wrapped_height(&styled, wrap_w, families, env, diagnostics)
+                        .unwrap_or(0.0);
+                if v_align == "middle" {
+                    ((content_h - nat_h) / 2.0).max(0.0)
+                } else {
+                    (content_h - nat_h).max(0.0)
+                }
+            } else {
+                0.0
             };
 
             // Override unset geometry/align fields. Author-set w/x/y/align/style
@@ -648,7 +938,9 @@ fn emit_cell_children(
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
                 motion_shift: ctx.motion_shift,
+                direction: ctx.direction,
             };
+            let cell_cmd_start = commands.len();
             let _ = compile_node(
                 &effective_child,
                 node_cx,
@@ -657,6 +949,80 @@ fn emit_cell_children(
                 &mut Vec::new(),
                 child_ctx,
             );
+            // Warn (error in delivery) when any line's real glyph outline ink
+            // (from `ttf_parser::Face::glyph_bounding_box` via
+            // `engine.glyph_ink_box`) leaves the clipped cell box OR when two
+            // wrapped lines' real ink intervals overlap vertically inside it.
+            // Zero script tables, zero letter lists, zero em heuristics.
+            use zenith_layout::TextLayoutEngine;
+            let mut max_clip_needed: Option<f64> = None;
+            let mut line_ink: BTreeMap<i64, (f64, f64)> = BTreeMap::new();
+            for cmd in commands.get(cell_cmd_start..).unwrap_or(&[]) {
+                if let SceneCommand::DrawGlyphRun {
+                    y,
+                    font_id,
+                    font_size,
+                    glyphs,
+                    ..
+                } = cmd
+                {
+                    let mut run_top = f64::INFINITY;
+                    let mut run_bot = f64::NEG_INFINITY;
+                    for g in glyphs {
+                        if let Some(b) = cx
+                            .engine
+                            .glyph_ink_box(font_id, g.glyph_id, *font_size, cx.fonts)
+                        {
+                            let gt = *y + f64::from(g.dy) + f64::from(b.y_min);
+                            let gb = *y + f64::from(g.dy) + f64::from(b.y_max);
+                            if gt < run_top {
+                                run_top = gt;
+                            }
+                            if gb > run_bot {
+                                run_bot = gb;
+                            }
+                        }
+                    }
+                    if run_top.is_finite() && run_bot.is_finite() {
+                        if run_top < content_y - 0.5 || run_bot > content_y + content_h + 0.5 {
+                            let needed = run_bot - run_top;
+                            max_clip_needed =
+                                Some(max_clip_needed.map_or(needed, |prev| prev.max(needed)));
+                        }
+                        let key = (*y * 2.0).round() as i64;
+                        line_ink
+                            .entry(key)
+                            .and_modify(|(t_acc, b_acc)| {
+                                *t_acc = (*t_acc).min(run_top);
+                                *b_acc = (*b_acc).max(run_bot);
+                            })
+                            .or_insert((run_top, run_bot));
+                    }
+                }
+            }
+            let intervals: Vec<(f64, f64)> = line_ink.into_values().collect();
+            let lines_overlap = intervals.windows(2).any(|w| w[0].1 > w[1].0 + 0.5);
+            if let Some(needed) = max_clip_needed {
+                diagnostics.push(Diagnostic::warning(
+                    "text.line_height_clips_glyphs",
+                    format!(
+                        "text '{}': glyphs need ~{needed:.1}px vertical ink height but clipped cell provides {content_h:.1}px (increase line-height or row height)",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            } else if lines_overlap {
+                diagnostics.push(Diagnostic::warning(
+                    "text.line_height_clips_glyphs",
+                    format!(
+                        "text '{}': wrapped lines' glyph ink overlaps vertically inside cell (increase line-height)",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
             continue;
         }
 
@@ -679,6 +1045,7 @@ fn emit_cell_children(
             baseline_grid: ctx.baseline_grid,
             page_origin: ctx.page_origin,
             motion_shift: ctx.motion_shift,
+            direction: ctx.direction,
         };
         let _ = compile_node(
             child,

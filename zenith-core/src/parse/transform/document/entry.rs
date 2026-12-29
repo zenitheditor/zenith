@@ -59,6 +59,8 @@ pub(crate) const DOCUMENT_KNOWN_PROPS: &[&str] = &[
     "mirror_margins",
     "page-progression",
     "page_progression",
+    "numbers",
+    "locale",
     "page-parity-start",
     "page_parity_start",
     "facing-pages",
@@ -118,6 +120,8 @@ pub fn transform(doc: &KdlDocument) -> Result<Document, ParseError> {
     let page_progression = optional_string_prop(zenith_node, "page-progression")
         .or_else(|| optional_string_prop(zenith_node, "page_progression"))
         .map(str::to_owned);
+    let numbers = optional_string_prop(zenith_node, "numbers").map(str::to_owned);
+    let locale = optional_string_prop(zenith_node, "locale").map(str::to_owned);
 
     // Optional starting-parity attribute (`page-parity-start="verso"`). Value
     // validity ("recto"|"verso") is checked by the validator, not the parser, so
@@ -264,6 +268,8 @@ pub fn transform(doc: &KdlDocument) -> Result<Document, ParseError> {
         facing_pages,
         spread_gutter,
         page_progression,
+        numbers,
+        locale,
         page_parity_start,
         margin_inner,
         margin_outer,

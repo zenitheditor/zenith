@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use zenith_core::{DataContext, Diagnostic};
+use zenith_core::{DataContext, DataMode, Diagnostic, KdlAdapter, KdlSource, TextDirection};
 
 use crate::cli::{PdfColorspaceArg, RenderArgs};
 use crate::cli_helpers::{parse_spread_spec, read_file};
@@ -26,6 +26,42 @@ pub(in crate::dispatch) fn dispatch_render(args: RenderArgs) -> ExitCode {
     }
     if args.email_attachments.is_some() && args.email.is_none() {
         return CliError::usage("error: --email-attachments requires --email <OUT>").emit(json);
+    }
+    if args.fields {
+        let src = match read_file(&args.path) {
+            Ok(s) => s,
+            Err(e) => return e.emit(json),
+        };
+        let doc = match KdlAdapter.parse(src.as_bytes()) {
+            Ok(d) => d,
+            Err(e) => {
+                return CliError::new(
+                    "parse.error",
+                    format!("error[parse.error]: {}", e.message),
+                    2,
+                )
+                .emit(json);
+            }
+        };
+        let native_host = crate::native::host();
+        let imports =
+            zenith_pipeline::imports::load_import_graph(native_host.fs, &doc, args.path.parent());
+        let scene_imports = imports.to_scene_graph();
+        let fields = zenith_scene::document_fields_with_imports(&doc, &scene_imports);
+        if json {
+            match serde_json::to_string_pretty(&fields) {
+                Ok(text) => println!("{text}"),
+                Err(e) => {
+                    return CliError::new("render.fields_serialize_failed", e.to_string(), 2)
+                        .emit(true);
+                }
+            }
+        } else {
+            for f in &fields {
+                println!("{} ({:?}) [{}]", f.path, f.kind, f.node_ids.join(", "));
+            }
+        }
+        return ExitCode::SUCCESS;
     }
     if args.scene.is_none()
         && args.png.is_none()
@@ -303,6 +339,14 @@ impl RenderRun<'_> {
             subset: !self.args.embed_full_fonts,
             flags: self.flags,
             data: self.data,
+            data_mode: if self.args.delivery {
+                DataMode::Delivery
+            } else {
+                DataMode::Preview
+            },
+            link_policy: None,
+            lang: self.args.lang.as_deref(),
+            direction: self.args.dir.map(TextDirection::from),
             construction_overlay: self.args.construction_overlay,
             scale: self.output_scale(),
             raster_scale: self.raster_scale,
@@ -314,6 +358,8 @@ impl RenderRun<'_> {
             parsed: None,
             token_overrides: None,
             pdf_metadata: None,
+            limits: zenith_pipeline::RenderLimits::default(),
+            prepared: None,
         }
     }
 
@@ -331,6 +377,12 @@ impl RenderRun<'_> {
                     locked: args.locked,
                     flags: self.flags,
                     data: self.data,
+                    data_mode: if args.delivery {
+                        DataMode::Delivery
+                    } else {
+                        DataMode::Preview
+                    },
+                    link_policy: None,
                     construction_overlay: args.construction_overlay,
                     scale: self.output_scale(),
                 },

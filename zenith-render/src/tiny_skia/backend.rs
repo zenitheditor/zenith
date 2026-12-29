@@ -253,6 +253,49 @@ fn clamp_unit(channel: f32) -> f32 {
 }
 
 impl TinySkiaBackend {
+    /// Same as [`Self::rasterize_with`], enforcing a cooperative [`zenith_core::RenderBudget`].
+    ///
+    /// # Errors
+    ///
+    /// As [`RasterBackend::rasterize_scaled`], or when `budget` trips.
+    pub fn rasterize_with_budget(
+        &self,
+        scene: &Scene,
+        scale: f64,
+        fonts: &dyn FontProvider,
+        assets: &dyn AssetProvider,
+        options: RasterOptions,
+        budget: &zenith_core::RenderBudget<'_>,
+    ) -> Result<RasterImage, RenderError> {
+        self.rasterize_with_budget_mode(scene, scale, fonts, assets, options, (budget, false))
+    }
+
+    /// Same as [`Self::rasterize_with_budget`], charging the base surface as
+    /// retained memory when `retained` is `true` (so multi-page callers do not
+    /// double-count it against nested temporary surfaces).
+    pub(crate) fn rasterize_with_budget_mode(
+        &self,
+        scene: &Scene,
+        scale: f64,
+        fonts: &dyn FontProvider,
+        assets: &dyn AssetProvider,
+        options: RasterOptions,
+        (budget, retained): (&zenith_core::RenderBudget<'_>, bool),
+    ) -> Result<RasterImage, RenderError> {
+        let width = scaled_px(scene.width, scale, "width")?;
+        let height = scaled_px(scene.height, scale, "height")?;
+        let pixmap = rasterize_surface_with_budget_mode(
+            scene,
+            scale,
+            Surface::page(width, height),
+            fonts,
+            assets,
+            options,
+            (budget, retained),
+        )?;
+        Ok(straight_image(&pixmap))
+    }
+
     /// [`RasterBackend::rasterize_scaled`] with explicit [`RasterOptions`].
     ///
     /// # Errors
@@ -334,7 +377,54 @@ pub(super) fn rasterize_surface(
     assets: &dyn AssetProvider,
     options: RasterOptions,
 ) -> Result<Pixmap, RenderError> {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    rasterize_surface_with_budget(scene, scale, surface, fonts, assets, options, &unlimited)
+}
+
+pub(super) fn rasterize_surface_with_budget(
+    scene: &Scene,
+    scale: f64,
+    surface: Surface,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: RasterOptions,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<Pixmap, RenderError> {
+    rasterize_surface_with_budget_mode(
+        scene,
+        scale,
+        surface,
+        fonts,
+        assets,
+        options,
+        (budget, false),
+    )
+}
+
+pub(super) fn rasterize_surface_with_budget_mode(
+    scene: &Scene,
+    scale: f64,
+    surface: Surface,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: RasterOptions,
+    (budget, retained): (&zenith_core::RenderBudget<'_>, bool),
+) -> Result<Pixmap, RenderError> {
     let (width, height) = (surface.w, surface.h);
+    let surface_bytes = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(4);
+    if !budget.proceed() {
+        return Err(RenderError::budget_exceeded());
+    }
+    let ok = if retained {
+        budget.charge(surface_bytes)
+    } else {
+        budget.admits(surface_bytes)
+    };
+    if !ok {
+        return Err(RenderError::budget_exceeded());
+    }
     // Scratch buffers live for this render only.
     let _scratch = ScratchScope::enter();
     let mut pixmap = Pixmap::new(width, height)
@@ -373,6 +463,7 @@ pub(super) fn rasterize_surface(
     let mut capture_stack: Vec<CaptureLayer> = Vec::new();
     // Capture buffers, all zero while idle: one allocation serves every
     // capture that does not nest.
+    let mut live_bytes: u64 = if retained { 0 } else { surface_bytes };
     let mut pool = CapturePool::new(width, height);
 
     // Active compositing layers. Each entry is a full-page offscreen pixmap
@@ -383,7 +474,10 @@ pub(super) fn rasterize_surface(
     // layer check below short-circuits on an empty Vec).
     let mut layer_stack: Vec<(Pixmap, f32, LayerBlend)> = Vec::new();
 
-    for cmd in &scene.commands {
+    for (cmd_idx, cmd) in scene.commands.iter().enumerate() {
+        if (cmd_idx & 0xFF) == 0 && !budget.proceed() {
+            return Err(RenderError::budget_exceeded());
+        }
         // Hoist once per iteration. Push/pop arms mutate the stack and
         // never consume current_ts; draw arms read it and never mutate the
         // stack — so hoisting is behavior-identical to reading in each arm.
@@ -475,7 +569,10 @@ pub(super) fn rasterize_surface(
             // On allocation failure `pm` is `None` — pushed anyway so the
             // ink draws crisp (no shadow) and the matching End* is balanced.
             SceneCommand::BeginShadow { shadows } => {
-                let pm = pool.take();
+                let (pm, alloc_new) = pool.take_with_budget(budget, live_bytes, surface_bytes)?;
+                if alloc_new && pm.is_some() {
+                    live_bytes = live_bytes.saturating_add(surface_bytes);
+                }
                 capture_stack.push(CaptureLayer {
                     pm,
                     effect: CaptureEffect::Shadow(scale_shadows(shadows, scale)),
@@ -494,7 +591,9 @@ pub(super) fn rasterize_surface(
                     let shadow_target =
                         current_target(&mut capture_stack, &mut layer_stack, &mut pixmap);
                     let dirty = composite_shadows(shadow_target, &ink, &shadows);
-                    pool.give(ink, dirty);
+                    if !pool.give(ink, dirty) {
+                        live_bytes = live_bytes.saturating_sub(surface_bytes);
+                    }
                 }
                 continue;
             }
@@ -503,7 +602,10 @@ pub(super) fn rasterize_surface(
             // Always pushes (nesting); `None` buffer on alloc failure draws
             // crisp and keeps Begin/End balanced.
             SceneCommand::BeginBlur { radius } => {
-                let pm = pool.take();
+                let (pm, alloc_new) = pool.take_with_budget(budget, live_bytes, surface_bytes)?;
+                if alloc_new && pm.is_some() {
+                    live_bytes = live_bytes.saturating_add(surface_bytes);
+                }
                 capture_stack.push(CaptureLayer {
                     pm,
                     effect: CaptureEffect::Blur(radius * scale),
@@ -520,7 +622,9 @@ pub(super) fn rasterize_surface(
                     let blur_target =
                         current_target(&mut capture_stack, &mut layer_stack, &mut pixmap);
                     let dirty = composite_blur(blur_target, &mut ink, sigma);
-                    pool.give(ink, dirty);
+                    if !pool.give(ink, dirty) {
+                        live_bytes = live_bytes.saturating_sub(surface_bytes);
+                    }
                 }
                 continue;
             }
@@ -534,7 +638,12 @@ pub(super) fn rasterize_surface(
                 let pm = if filters.is_empty() {
                     None
                 } else {
-                    pool.take()
+                    let (pm, alloc_new) =
+                        pool.take_with_budget(budget, live_bytes, surface_bytes)?;
+                    if alloc_new && pm.is_some() {
+                        live_bytes = live_bytes.saturating_add(surface_bytes);
+                    }
+                    pm
                 };
                 capture_stack.push(CaptureLayer {
                     pm,
@@ -563,7 +672,9 @@ pub(super) fn rasterize_surface(
                         }
                         None => Dirty::Clean,
                     };
-                    pool.give(ink, dirty);
+                    if !pool.give(ink, dirty) {
+                        live_bytes = live_bytes.saturating_sub(surface_bytes);
+                    }
                 }
                 continue;
             }
@@ -573,7 +684,10 @@ pub(super) fn rasterize_surface(
             // through (unmasked) and the matching EndMask skips compositing,
             // keeping Begin/End balanced.
             SceneCommand::BeginMask { mask } => {
-                let pm = pool.take();
+                let (pm, alloc_new) = pool.take_with_budget(budget, live_bytes, surface_bytes)?;
+                if alloc_new && pm.is_some() {
+                    live_bytes = live_bytes.saturating_add(surface_bytes);
+                }
                 capture_stack.push(CaptureLayer {
                     pm,
                     effect: CaptureEffect::Mask(scale_mask(*mask, scale)),
@@ -599,7 +713,9 @@ pub(super) fn rasterize_surface(
                         }
                         None => Dirty::Clean,
                     };
-                    pool.give(ink, dirty);
+                    if !pool.give(ink, dirty) {
+                        live_bytes = live_bytes.saturating_sub(surface_bytes);
+                    }
                 }
                 continue;
             }
@@ -613,7 +729,11 @@ pub(super) fn rasterize_surface(
                 opacity,
                 blend_mode,
             } => {
+                if !budget.proceed() || !budget.admits(live_bytes.saturating_add(surface_bytes)) {
+                    return Err(RenderError::budget_exceeded());
+                }
                 if let Some(pm) = Pixmap::new(width, height) {
+                    live_bytes = live_bytes.saturating_add(surface_bytes);
                     layer_stack.push((pm, *opacity as f32, map_layer_blend(*blend_mode)));
                 }
                 continue;
@@ -625,6 +745,7 @@ pub(super) fn rasterize_surface(
             // layer's opacity and blend route.
             SceneCommand::PopLayer => {
                 if let Some((layer_pm, op, bm)) = layer_stack.pop() {
+                    live_bytes = live_bytes.saturating_sub(surface_bytes);
                     // After popping this blend layer, composite onto the new
                     // current target: the next blend layer down if any, else
                     // the innermost active capture, else the base canvas.

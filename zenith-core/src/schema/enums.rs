@@ -14,11 +14,13 @@ pub(crate) const STROKE_ALIGNS: &[&str] = &["inside", "center", "outside"];
 /// `fill-rule` values.
 pub(crate) const FILL_RULES: &[&str] = &["nonzero", "evenodd"];
 /// `h-align` values (shape, table, cell).
-pub const H_ALIGNS: &[&str] = &["start", "center", "end"];
+pub const H_ALIGNS: &[&str] = &["start", "center", "end", "left", "right", "decimal"];
 /// `v-align` values (also the style `v-align` key).
 pub const V_ALIGNS: &[&str] = &["top", "middle", "bottom"];
 /// Text `align` values (also the style `align` key).
-pub const TEXT_ALIGNS: &[&str] = &["start", "center", "end", "justify"];
+pub const TEXT_ALIGNS: &[&str] = &[
+    "start", "center", "end", "left", "right", "justify", "decimal",
+];
 /// Path point `kind` values.
 pub(crate) const PATH_POINT_KINDS: &[&str] = &["corner", "smooth", "symmetric"];
 /// Group `symmetry` mode values.
@@ -71,6 +73,8 @@ pub(crate) const CHART_LEGEND_ALIGNS: &[&str] = &["center", "left", "right"];
 pub(crate) const COLORSPACES: &[&str] = &["srgb", "cmyk"];
 /// Document `page-progression` values.
 pub(crate) const PAGE_PROGRESSIONS: &[&str] = &["ltr", "rtl"];
+/// Document `numbers` values (numbering system for formatted values).
+pub const NUMBERING_SYSTEMS: &[&str] = &["auto", "latn", "native"];
 /// Page parity values (`page-parity-start`, page `parity`).
 pub(crate) const PAGE_PARITIES: &[&str] = &["recto", "verso"];
 /// Page number format values.
@@ -92,7 +96,7 @@ mod tests {
     use crate::schema::{attribute_type, attribute_type_for_kind};
 
     /// Span data-binding `format` values, as read by `parse_span_data_format`.
-    const SPAN_DATA_FORMATS: &[&str] = &["currency", "percent", "number"];
+    const SPAN_DATA_FORMATS: &[&str] = &["currency", "percent", "number", "date"];
 
     fn hint(list: &[&str]) -> String {
         format!("enum: {}", list.join("|"))

@@ -31,9 +31,12 @@ pub use glyph_outline::{
     glyph_outline_path_node, glyph_outline_path_subpaths, glyph_run_outline,
 };
 pub use ink::{GlyphInkBox, glyph_ink_box};
-pub use linebreak::ideographic_breaks;
+pub use linebreak::{ideographic_breaks, is_sea_script, sea_breaks};
 pub use ot_layout::{
     FeatureEntry, FeatureList, GLYPH_ALTERNATES_LIMITS, GlyphAlternates, list_glyph_alternates,
     list_layout_features,
 };
-pub use rustybuzz_engine::{FontFaceStore, RustybuzzEngine};
+pub use rustybuzz_engine::{
+    FontFaceStore, RustybuzzEngine, SHAPE_CACHE_BASE_CAP_BYTES, SHAPE_CACHE_OVERLAY_CAP_BYTES,
+    ShapeCache, ShapeCacheStats, effective_shape_cache_cap,
+};

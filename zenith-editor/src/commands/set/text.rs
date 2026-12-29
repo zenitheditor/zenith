@@ -33,6 +33,8 @@ fn is_plain(span: &TextSpan) -> bool {
         highlight,
         code,
         link,
+        link_ref,
+        integer_end: _,
     } = span;
     fill.is_none()
         && font_weight.is_none()
@@ -49,6 +51,7 @@ fn is_plain(span: &TextSpan) -> bool {
         && highlight.is_none()
         && code.is_none()
         && link.is_none()
+        && link_ref.is_none()
 }
 
 /// One span of a `text` or `shape` node, for the inspector.

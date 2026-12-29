@@ -67,6 +67,7 @@ pub(super) struct LayoutPassEnv<'a> {
     pub(super) components: &'a ComponentMap<'a>,
     pub(super) imports: &'a ImportScopes<'a>,
     pub(super) image_sizes: &'a ImageSizes,
+    pub(super) budget: &'a zenith_core::RenderBudget<'a>,
 }
 
 /// Lower every page of `doc` that holds a layout frame.
@@ -99,6 +100,9 @@ pub(super) fn lower_pages<'p>(doc: &'p Document, env: LayoutPassEnv<'_>) -> Page
         .zip(lowered.body.pages.iter_mut())
         .enumerate()
     {
+        if !env.budget.proceed() {
+            break;
+        }
         if !subtree_uses_layout(&page.children) {
             diagnostics.push(Vec::new());
             boxes.push(BTreeMap::new());
@@ -110,8 +114,10 @@ pub(super) fn lower_pages<'p>(doc: &'p Document, env: LayoutPassEnv<'_>) -> Page
         boxes.push(result.1);
         stats.push(result.2);
     }
-    for (page_diags, geometry) in diagnostics.iter_mut().zip(layout_geometry_checks(&lowered)) {
-        page_diags.extend(geometry);
+    if env.budget.proceed() {
+        for (page_diags, geometry) in diagnostics.iter_mut().zip(layout_geometry_checks(&lowered)) {
+            page_diags.extend(geometry);
+        }
     }
     PageLayouts {
         doc: Cow::Owned(lowered),
@@ -167,6 +173,10 @@ impl PageScope<'_> {
             section_folio_start: section.map(|a| a.folio_start),
             section_folio_style: section.and_then(|a| a.folio_style),
             section_name: section.map(|a| a.name),
+            native_digits: super::super::util::doc_uses_native_digits(self.doc),
+            table_sums: None,
+            table_group_sums: None,
+            group_index: None,
         }
     }
 
@@ -233,7 +243,7 @@ fn lower_page(
             page_h,
             is_recto,
             doc.mirror_margins.unwrap_or(false),
-            doc.page_progression.as_deref() == Some("rtl"),
+            crate::compile::util::doc_is_rtl(doc),
         ),
         footnote_markers: collect_footnote_markers(page),
         no_boxes: NodeBoxes::new(),
@@ -241,7 +251,13 @@ fn lower_page(
         rings: BTreeMap::new(),
         paths: BTreeMap::new(),
         ports: BTreeMap::new(),
-        base_ctx: root_render_ctx(page, page_bleed(page)),
+        base_ctx: root_render_ctx(page, page_bleed(page)).with_direction(
+            if crate::compile::util::doc_is_rtl(doc) {
+                zenith_core::TextDirection::Rtl
+            } else {
+                zenith_core::TextDirection::Ltr
+            },
+        ),
         probes: Cell::new(0),
     };
     let anchors = PrePassEnv {

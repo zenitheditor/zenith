@@ -156,7 +156,7 @@ fn ppi_of(fit: FitMode, source: (f64, f64), placed: (f64, f64), scale: (f64, f64
         FitMode::None => scale,
     };
     let k = kx.max(ky);
-    (k > 0.0 && k.is_finite()).then(|| PX_PER_INCH / k)
+    (k > 0.0 && k.is_finite()).then_some(PX_PER_INCH / k)
 }
 
 fn message(

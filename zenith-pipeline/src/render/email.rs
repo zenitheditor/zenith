@@ -5,7 +5,8 @@ use std::path::Path;
 
 use zenith_core::{AssetKind, AssetProvider, BytesAssetProvider, Diagnostic, Document};
 use zenith_scene::{
-    DocumentPrep, EmailAttachment, EmailCompileOptions, PreloadedEmailAsset, compile_email_page,
+    DocumentPrep, EmailAttachment, EmailCompileOptions, PreloadedEmailAsset,
+    compile_email_page_with_lang,
 };
 
 use super::options::RenderOptions;
@@ -16,7 +17,7 @@ use crate::error::PipelineError;
 use crate::host::Host;
 use crate::imports::{ImportFiles, LoadedImportGraph};
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate_with, resolve_page_index,
+    ResolvedParts, govern_compile_diagnostics, resolve_page_index, resolve_parts,
 };
 
 /// A compiled HTML + plain-text email bundle with inline CID attachments.
@@ -51,17 +52,31 @@ pub fn render_email(
     page: Option<usize>,
     opts: RenderOptions<'_>,
 ) -> Result<EmailArtifact, PipelineError> {
-    let ValidatedParts {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         mut diagnostics,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
 
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
-    diagnostics.extend(import_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(host.fs, doc.to_mut(), project_dir, &mut diagnostics);
+    }
+    diagnostics.extend(import_diagnostics.iter().cloned());
 
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)
@@ -76,12 +91,18 @@ pub fn render_email(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_overrides(
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
+        &budget,
     );
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let page_index = resolve_email_page_index(prep.document(), page, &import_files)?;
 
     diagnostics.extend(govern_compile_diagnostics(
@@ -89,8 +110,20 @@ pub fn render_email(
         &policy,
     ));
 
+    let validated_lang = match opts.lang {
+        Some(tag) => Some(zenith_core::validate_bcp47(tag).map_err(|reason| {
+            PipelineError::new(
+                "render.invalid_language",
+                format!("invalid BCP 47 language tag: {reason}"),
+                2,
+            )
+            .with_import_files(import_files.clone())
+        })?),
+        None => None,
+    };
+
     let preloaded = preload_email_assets(prep.document(), &imports, &assets);
-    let output = compile_email_page(
+    let output = compile_email_page_with_lang(
         prep.document(),
         prep.resolved(),
         &preloaded,
@@ -98,17 +131,47 @@ pub fn render_email(
             page_index,
             ..EmailCompileOptions::default()
         },
+        validated_lang.as_deref(),
+        opts.direction,
     );
-    diagnostics.extend(govern_compile_diagnostics(output.diagnostics, &policy));
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let email_diags: Vec<Diagnostic> = if opts.data_mode == zenith_core::DataMode::Delivery {
+        output
+            .diagnostics
+            .into_iter()
+            .map(|d| {
+                if d.code == "email.unsupported_node" {
+                    Diagnostic::error(
+                        "email.delivery_unsupported_node",
+                        d.message,
+                        d.span,
+                        d.subject_id,
+                    )
+                } else {
+                    d
+                }
+            })
+            .collect()
+    } else {
+        output.diagnostics
+    };
+    diagnostics.extend(govern_compile_diagnostics(email_diags, &policy));
     let diagnostics = Diagnostic::dedup(diagnostics);
 
     if Diagnostic::has_errors(&diagnostics) {
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
 
+    let html = output.html.into_bytes();
+    let text = output.text.into_bytes();
+    watch
+        .charge_output(&budget, html.len().saturating_add(text.len()))
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     Ok(EmailArtifact {
-        html: output.html.into_bytes(),
-        text: output.text.into_bytes(),
+        html,
+        text,
         attachments: output.attachments,
         diagnostics,
         import_files,

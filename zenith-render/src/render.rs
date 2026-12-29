@@ -256,6 +256,65 @@ pub fn render_image_with(
     TinySkiaBackend.rasterize_with(scene, scale, fonts, assets, options)
 }
 
+/// Rasterize `scene` at output `scale` with explicit [`RasterOptions`] and a
+/// cooperative [`zenith_core::RenderBudget`].
+///
+/// Checks `budget.admits(w * h * 4)` before allocating the surface pixmap and
+/// checks `budget.proceed()` at least every 256 commands.
+///
+/// # Errors
+///
+/// Returns [`RenderError`] when `scale`/dimensions are invalid or when `budget` trips.
+pub fn render_image_with_budget(
+    scene: &Scene,
+    scale: f64,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: RasterOptions,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<RasterImage, RenderError> {
+    TinySkiaBackend.rasterize_with_budget(scene, scale, fonts, assets, options, budget)
+}
+
+/// Same as [`render_image_with_budget`], charging the base surface as retained
+/// memory (for multi-page rasters that keep every page image until encoding).
+///
+/// # Errors
+///
+/// Returns [`RenderError`] when `scale`/dimensions are invalid or when `budget` trips.
+pub fn render_image_retained_with_budget(
+    scene: &Scene,
+    scale: f64,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: RasterOptions,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<RasterImage, RenderError> {
+    TinySkiaBackend.rasterize_with_budget_mode(scene, scale, fonts, assets, options, (budget, true))
+}
+
+/// Rasterize `scene` at output `scale` with a cooperative [`zenith_core::RenderBudget`]
+/// and encode the result as deterministic PNG bytes.
+///
+/// # Errors
+///
+/// Returns [`RenderError`] when `scale`/dimensions are invalid, encoding fails,
+/// or when `budget` trips.
+pub fn render_png_with_budget(
+    scene: &Scene,
+    scale: f64,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: RasterOptions,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<Vec<u8>, RenderError> {
+    let img = render_image_with_budget(scene, scale, fonts, assets, options, budget)?;
+    if !budget.proceed() {
+        return Err(RenderError::budget_exceeded());
+    }
+    encode_png(&img)
+}
+
 /// Rasterize `scene` at output `scale` to a [`RasterImage`].
 ///
 /// See [`RasterBackend::rasterize_scaled`] for the scale rules. `scale = 1.0`

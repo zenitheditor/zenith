@@ -88,6 +88,61 @@ pub(super) fn op_fields(name: &str) -> Option<&'static [OpFieldSchema]> {
             ];
             Some(F)
         }
+        "set_span_data_ref" => {
+            static F: &[OpFieldSchema] = &[
+                NODE,
+                OpFieldSchema {
+                    name: "span",
+                    ty: "usize (0-based span index)",
+                    required: true,
+                },
+                nullable("data_ref", "string | null (null clears)"),
+            ];
+            Some(F)
+        }
+        "set_document_locale" => {
+            static F: &[OpFieldSchema] = &[nullable(
+                "locale",
+                "string | null (BCP 47 locale tag, or null to clear)",
+            )];
+            Some(F)
+        }
+        "set_span_format" => {
+            static F: &[OpFieldSchema] = &[
+                NODE,
+                OpFieldSchema {
+                    name: "span",
+                    ty: "usize (0-based span index)",
+                    required: true,
+                },
+                nullable(
+                    "format",
+                    "string | null (currency, percent, number, or null to clear)",
+                ),
+                nullable(
+                    "locale",
+                    "string | null (optional BCP 47 locale tag for currency)",
+                ),
+                nullable(
+                    "precision",
+                    "u8 | null (forbidden with locale-aware currency)",
+                ),
+            ];
+            Some(F)
+        }
+        "set_span_link" => {
+            static F: &[OpFieldSchema] = &[
+                NODE,
+                OpFieldSchema {
+                    name: "span",
+                    ty: "usize (0-based span index)",
+                    required: true,
+                },
+                nullable("link", "string | null (null clears)"),
+                nullable("link_ref", "string | null (null clears)"),
+            ];
+            Some(F)
+        }
         "set_span_text" => {
             static F: &[OpFieldSchema] = &[
                 NODE,

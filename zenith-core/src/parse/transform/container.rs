@@ -5,8 +5,8 @@ use kdl::KdlNode;
 
 use crate::ast::UnsupportedChild;
 use crate::ast::node::{
-    FrameNode, GroupNode, InstanceNode, LayoutKind, Override, ProtectedRegion, TableCell,
-    TableColumn, TableNode, TableRow, TextSpan,
+    AggregateOp, FrameNode, GroupNode, InstanceNode, LayoutKind, Override, ProtectedRegion,
+    TableAggregate, TableCell, TableColumn, TableNode, TableRow, TableVerify, TextSpan,
 };
 use crate::error::{ParseError, ParseErrorCode};
 
@@ -363,7 +363,15 @@ pub(crate) const CELL_KNOWN_PROPS: &[&str] = &[
     "v_align",
 ];
 
-pub(crate) const ROW_KNOWN_PROPS: &[&str] = &["repeat"];
+pub(crate) const ROW_KNOWN_PROPS: &[&str] = &[
+    "repeat",
+    "group-by",
+    "group_by",
+    "group-header",
+    "group_header",
+    "group-footer",
+    "group_footer",
+];
 
 pub(crate) const COLUMN_KNOWN_PROPS: &[&str] = &["width"];
 
@@ -393,6 +401,12 @@ pub(crate) const TABLE_KNOWN_PROPS: &[&str] = &[
     "paginate",
     "repeat-header",
     "repeat_header",
+    "footer-rows",
+    "footer_rows",
+    "footer-show",
+    "footer_show",
+    "keep-with-total",
+    "keep_with_total",
     "gap",
     "cell-padding",
     "cell_padding",
@@ -470,6 +484,13 @@ fn transform_row(node: &KdlNode, sink: &mut Vec<UnsupportedChild>) -> Result<Tab
     let unknown_props = collect_unknown_props(node, ROW_KNOWN_PROPS);
     Ok(TableRow {
         repeat: optional_string_prop(node, "repeat").map(str::to_owned),
+        group_by: optional_string_prop_aliased(node, "group-by", "group_by").map(str::to_owned),
+        group_header: optional_string_prop_aliased(node, "group-header", "group_header")
+            .map(str::to_owned),
+        group_footer: optional_string_prop_aliased(node, "group-footer", "group_footer")
+            .map(str::to_owned),
+        repeat_source: None,
+        group_source: None,
         cells,
         source_span: node_span(node),
         unknown_props,
@@ -485,6 +506,8 @@ pub(super) fn transform_table(
     // Collect `column` and `row` children in source order.
     let mut columns: Vec<TableColumn> = Vec::new();
     let mut rows: Vec<TableRow> = Vec::new();
+    let mut aggregates: Vec<TableAggregate> = Vec::new();
+    let mut verifies: Vec<TableVerify> = Vec::new();
     if let Some(children) = node.children() {
         for child in children.nodes() {
             match child.name().value() {
@@ -494,6 +517,35 @@ pub(super) fn transform_table(
                     unknown_props: collect_unknown_props(child, COLUMN_KNOWN_PROPS),
                 }),
                 "row" => rows.push(transform_row(child, sink).map_err(|e| within_parent(e, node))?),
+                "aggregate" => {
+                    let agg_id = required_string_prop(child, "id")?.to_owned();
+                    let op_str = required_string_prop(child, "op")?;
+                    let op = AggregateOp::parse(op_str).ok_or_else(|| {
+                        ParseError::at(
+                            node_span(child),
+                            ParseErrorCode::InvalidPropertyValue,
+                            format!(
+                                "aggregate '{agg_id}': unknown op {op_str:?} (allowed: sum, count, first, last, min, max)"
+                            ),
+                        )
+                    })?;
+                    let field = optional_string_prop(child, "field").map(str::to_owned);
+                    aggregates.push(TableAggregate {
+                        id: agg_id,
+                        op,
+                        field,
+                        source_span: node_span(child),
+                    });
+                }
+                "verify" => {
+                    let aggregate = required_string_prop(child, "aggregate")?.to_owned();
+                    let expected = required_string_prop(child, "expected")?.to_owned();
+                    verifies.push(TableVerify {
+                        aggregate,
+                        expected,
+                        source_span: node_span(child),
+                    });
+                }
                 _ => {}
             }
         }
@@ -512,12 +564,20 @@ pub(super) fn transform_table(
         layout_item: transform_layout_item(node),
         columns,
         rows,
+        aggregates,
+        verifies,
         header_rows: optional_u32_prop(node, "header-rows")
             .or_else(|| optional_u32_prop(node, "header_rows")),
         flows: optional_string_prop(node, "flows").map(str::to_owned),
         paginate: optional_bool_prop(node, "paginate"),
         repeat_header: optional_bool_prop(node, "repeat-header")
             .or_else(|| optional_bool_prop(node, "repeat_header")),
+        footer_rows: optional_u32_prop(node, "footer-rows")
+            .or_else(|| optional_u32_prop(node, "footer_rows")),
+        footer_show: optional_string_prop_aliased(node, "footer-show", "footer_show")
+            .map(str::to_owned),
+        keep_with_total: optional_u32_prop(node, "keep-with-total")
+            .or_else(|| optional_u32_prop(node, "keep_with_total")),
         gap: optional_property_value(node, "gap"),
         cell_padding: optional_property_value_aliased(node, "cell-padding", "cell_padding"),
         border_collapse: optional_string_prop_aliased(node, "border-collapse", "border_collapse")

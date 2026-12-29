@@ -68,6 +68,13 @@ impl<'a> ImportGraph<'a> {
         self
     }
 
+    /// Iterate `(import_id, effective_document)` in deterministic order.
+    pub(in crate::compile) fn documents(&self) -> impl Iterator<Item = (&str, &Document)> {
+        self.documents
+            .iter()
+            .map(|(id, imported)| (id.as_str(), imported.effective()))
+    }
+
     /// Internal copy id → authored id of every imported document's defaults
     /// lowering.
     pub(in crate::compile) fn id_aliases(&self) -> IdAliases {
@@ -117,6 +124,19 @@ impl<'a> ImportScopes<'a> {
         host: &Document,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
+        static EMPTY: BTreeMap<String, Document> = BTreeMap::new();
+        Self::from_graph_with_overrides(graph, host, &EMPTY, diagnostics)
+    }
+
+    /// Build import scopes using substituted documents in `overrides` when
+    /// present (used by `PageCompiler` in Delivery mode so rendered output uses
+    /// substituted imported components rather than authored sample text).
+    pub(in crate::compile) fn from_graph_with_overrides(
+        graph: &'a ImportGraph<'a>,
+        host: &Document,
+        overrides: &'a BTreeMap<String, Document>,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Self {
         let host_resolved = resolve_tokens(&host.tokens).resolved;
         let host_imports: BTreeMap<&str, &ImportDecl> = host
             .imports
@@ -126,7 +146,7 @@ impl<'a> ImportScopes<'a> {
 
         let mut scopes = BTreeMap::new();
         for (id, imported) in &graph.documents {
-            let document: &'a Document = imported.effective();
+            let document: &'a Document = overrides.get(id).unwrap_or_else(|| imported.effective());
             let token_resolution = resolve_tokens(&document.tokens);
             let mut token_diagnostics = token_resolution.diagnostics;
             stamp_import(&mut token_diagnostics, id);

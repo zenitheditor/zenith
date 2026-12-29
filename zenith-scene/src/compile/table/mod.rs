@@ -42,6 +42,6 @@ mod measure;
 mod place;
 
 pub(in crate::compile) use emit::{TableEmitCtx, compile_table};
-pub(in crate::compile) use layout::{GridDims, compute_table_layout};
+pub(in crate::compile) use layout::{GridDims, TableLayout, compute_table_layout_with_budget};
 pub(in crate::compile) use measure::table_natural_size;
 pub(in crate::compile) use place::place_cells;

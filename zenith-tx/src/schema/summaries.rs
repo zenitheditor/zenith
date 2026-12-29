@@ -22,6 +22,17 @@ pub fn op_summary(name: &str) -> Option<&'static str> {
             "Bind radius, font-family, font-size, or font-weight of a node to a token; null \
              removes the attribute so the style or default applies.",
         ),
+        "set_span_data_ref" => Some(
+            "Set or clear `data-ref` on one span (0-based) of a text or shape node; null clears.",
+        ),
+        "set_document_locale" => Some("Set or clear the document-level BCP 47 `locale` attribute."),
+        "set_span_format" => Some(
+            "Set or clear display formatting (`format`, `locale`, `precision`) on one span (0-based) of a text or shape node.",
+        ),
+        "set_span_link" => Some(
+            "Set or clear `link` and/or `link-ref` on one span (0-based) of a text or shape node; \
+             null clears.",
+        ),
         "set_span_text" => Some(
             "Replace the text of one span (0-based) of a text or shape node, keeping the span's \
              own attributes.",

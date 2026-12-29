@@ -13,4 +13,5 @@ mod writer;
 pub use document::{
     SvgOptions, SvgOutput, SvgRasterizationReason, SvgRasterizedRegion, render_svg,
     render_svg_with, render_svg_with_options, render_svg_with_prefix,
+    render_svg_with_prefix_and_budget,
 };

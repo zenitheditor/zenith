@@ -4,13 +4,20 @@
 //! the binary with `include_str!` and served with strict CSP `'self'` compatibility
 //! (no external CDN URLs, no `eval`, no `new Function`, no `innerHTML`).
 
-/// Embeddable ES module defining the `<zenith-editor>` Web Component.
-pub const EMBED_JS: &str = include_str!("../assets/zenith-embed.js");
+/// Embeddable ES module defining the `<zenith-editor>` Web Component (joined
+/// from `assets/src/{01-core,02-state,03-element}.js` by `build.rs`).
+pub const EMBED_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/zenith-embed.js"));
 
 /// Theme-aware stylesheet for `<zenith-editor>`.
 pub const EMBED_CSS: &str = include_str!("../assets/zenith-embed.css");
 
 include!(concat!(env!("OUT_DIR"), "/asset_hash.rs"));
+
+#[cfg(feature = "engine")]
+pub use zenith_core_engine::{
+    MAX_REQUEST_BYTES, PROTOCOL_VERSION, PermissionMode, check_edit,
+    error_response as engine_error_response, handle_request as handle_engine_request,
+};
 
 /// Resolves an embedded asset by exact filename.
 ///

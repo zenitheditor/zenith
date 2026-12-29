@@ -36,6 +36,7 @@ use crate::backend::RasterImage;
 use crate::error::RenderError;
 use crate::tiny_skia::{
     MAX_SURFACE_SIDE, Window, check_scale, page_px, rasterize_window, rasterize_window_png,
+    rasterize_window_png_with_budget,
 };
 
 /// Largest region side in device pixels.
@@ -328,6 +329,31 @@ pub fn render_region_png(
 ) -> Result<Vec<u8>, RegionError> {
     let window = checked_window(scene, scale, rect)?;
     Ok(rasterize_window_png(scene, scale, window, fonts, assets)?)
+}
+
+/// [`render_region_png`] with a cooperative [`zenith_core::RenderBudget`].
+///
+/// Checks `budget.admits(surface_bytes)` before allocating the surface pixmap
+/// and `budget.proceed()` at least every 256 commands.
+///
+/// # Errors
+///
+/// The errors of [`render_region_png`], and [`RegionError::Render`] when `budget` trips.
+pub fn render_region_png_with_budget(
+    scene: &Scene,
+    scale: f64,
+    rect: DeviceRect,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<Vec<u8>, RegionError> {
+    if !budget.proceed() {
+        return Err(RegionError::Render(RenderError::budget_exceeded()));
+    }
+    let window = checked_window(scene, scale, rect)?;
+    Ok(rasterize_window_png_with_budget(
+        scene, scale, window, fonts, assets, budget,
+    )?)
 }
 
 #[cfg(test)]

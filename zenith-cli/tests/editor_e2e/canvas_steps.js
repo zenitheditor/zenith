@@ -574,4 +574,33 @@ export const steps = [
       return {};
     },
   ],
+  [
+    "inspector: Ctrl+Enter applies text without opening Present mode",
+    async ({ page }) => {
+      const checkField = async (id, field, value) => {
+        await select(page, id);
+        const sel = `#inspector textarea[data-field="${field}"]`;
+        await page.waitFor(`!!document.querySelector('${sel}')`, `the ${field} textarea`);
+        const before = await state(page);
+        await focusOn(page, sel);
+        await page.eval("(() => { document.activeElement.select?.(); return true; })()");
+        await page.type(value);
+        await page.key("Enter", CTRL);
+        await landed(page, before.version);
+        const after = await state(page);
+        check(after.text.includes(value), `${field} edit "${value}" did not land in source`);
+        const openDlg = await page.eval("Boolean(document.querySelector('dialog[open]') || document.querySelector('#present-dlg')?.open)");
+        check(!openDlg, `Ctrl+Enter in ${field} opened a dialog / Present mode`);
+      };
+      await checkField("title", "text", "CtrlEnterTitle");
+      await checkField("rich", "span-1", "CtrlEnterSpan");
+      // Outside any field, Ctrl+Enter must still open Present mode.
+      await page.eval("(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); return true; })()");
+      await page.key("Enter", CTRL);
+      await page.waitFor("Boolean(document.querySelector('#present-dlg')?.open)", "Present dialog to open");
+      await page.eval("(() => { document.querySelector('#present-close')?.click(); return true; })()");
+      await page.waitFor("!document.querySelector('#present-dlg')?.open", "Present dialog to close");
+      return {};
+    },
+  ],
 ];

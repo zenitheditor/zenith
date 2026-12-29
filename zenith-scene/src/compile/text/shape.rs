@@ -15,7 +15,9 @@ use zenith_layout::{
 use crate::ir::{Color, SceneCommand, SceneGlyph};
 
 use super::super::util::resolve_property_dimension_px;
-use super::bidi::{ParagraphLevels, break_pieces, shape_leveled, split_whitespace_indexed};
+use super::bidi::{
+    ParagraphLevels, break_pieces, is_breakable_whitespace, shape_leveled, split_whitespace_indexed,
+};
 use super::ctx::{NodeShape, ShapeEnv};
 
 /// The bundled monospace family used for `code` spans and the `code` node.
@@ -304,11 +306,97 @@ pub(in crate::compile) fn emit_glyph_missing(
         .map(|&c| format!("'{}' (U+{:04X})", c, c as u32))
         .collect::<Vec<_>>()
         .join(", ");
+    let mut hints: BTreeSet<&'static str> = BTreeSet::new();
+    for &c in missing {
+        if let Some(hint) = missing_script_hint(c) {
+            hints.insert(hint);
+        }
+    }
+    let hint_suffix = if hints.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; hint: {}",
+            hints.into_iter().collect::<Vec<_>>().join(", ")
+        )
+    };
     diagnostics.push(Diagnostic::warning(
         "font.glyph_missing",
         format!(
             "text node '{node_id}' contains character(s) with no glyph in any registered font: \
-             {chars_desc}"
+             {chars_desc}{hint_suffix}"
+        ),
+        span,
+        Some(node_id.to_owned()),
+    ));
+}
+
+fn missing_script_hint(ch: char) -> Option<&'static str> {
+    match ch as u32 {
+        0x0900..=0x097F | 0xA8E0..=0xA8FF => Some(
+            "Devanagari (enable zenith-fonts-fallback/embed-indic or supply Noto Sans Devanagari)",
+        ),
+        0x0980..=0x09FF => {
+            Some("Bengali (enable zenith-fonts-fallback/embed-indic or supply Noto Sans Bengali)")
+        }
+        0x0E00..=0x0E7F => {
+            Some("Thai (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Thai)")
+        }
+        0x0E80..=0x0EFF => {
+            Some("Lao (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Lao)")
+        }
+        0x1000..=0x109F | 0xAA60..=0xAA7F => {
+            Some("Myanmar (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Myanmar)")
+        }
+        0x1780..=0x17FF | 0x19E0..=0x19FF => {
+            Some("Khmer (enable zenith-fonts-fallback/embed-sea or supply Noto Sans Khmer)")
+        }
+        0x0B80..=0x0BFF => {
+            Some("Tamil (enable zenith-fonts-fallback/embed or supply Noto Sans Tamil)")
+        }
+        0x0600..=0x06FF | 0x0750..=0x077F => {
+            Some("Arabic (enable zenith-fonts-fallback/embed or supply Noto Sans Arabic)")
+        }
+        0x0590..=0x05FF => {
+            Some("Hebrew (enable zenith-fonts-fallback/embed or supply Noto Sans Hebrew)")
+        }
+        _ => None,
+    }
+}
+
+/// Emit a `font.weight_fallback` warning when a fallback face's actual weight
+/// differs from the requested weight by >= 200 (e.g. bold CJK falling back to
+/// Regular because CJK Bold is an optional host font package).
+pub(in crate::compile) fn emit_weight_fallback(
+    diagnostics: &mut Vec<Diagnostic>,
+    node_id: &str,
+    span: Option<zenith_core::Span>,
+    requested_weight: u16,
+    resolved_font_id: &str,
+) {
+    let actual_weight = resolved_font_id
+        .split('-')
+        .find_map(|part| part.parse::<u16>().ok())
+        .filter(|&w| (100..=900).contains(&w));
+    let Some(actual) = actual_weight else {
+        return;
+    };
+    if actual.abs_diff(requested_weight) < 200 {
+        return;
+    }
+    let already_reported = diagnostics.iter().any(|d| {
+        d.code == "font.weight_fallback"
+            && d.subject_id.as_deref() == Some(node_id)
+            && d.message.contains(resolved_font_id)
+    });
+    if already_reported {
+        return;
+    }
+    diagnostics.push(Diagnostic::warning(
+        "font.weight_fallback",
+        format!(
+            "text node '{node_id}': requested weight {requested_weight} is unavailable in \
+             fallback face '{resolved_font_id}' (weight {actual})"
         ),
         span,
         Some(node_id.to_owned()),
@@ -371,12 +459,12 @@ pub(in crate::compile) fn shape_words(
             .text
             .chars()
             .next()
-            .is_some_and(|c| c.is_whitespace());
+            .is_some_and(is_breakable_whitespace);
         let span_ends_with_ws = shaped
             .text
             .chars()
             .next_back()
-            .is_some_and(|c| c.is_whitespace());
+            .is_some_and(is_breakable_whitespace);
         // The first word produced from THIS span is glued to the previous word
         // only when this span is source-adjacent to the previous one: neither
         // side had whitespace at the boundary. All later words of this span are
@@ -484,6 +572,15 @@ pub(in crate::compile) fn shape_words(
                             // word is always glued.
                             let glued = piece_idx > 0 || (first_word_of_span && span_first_glued);
                             first_word_of_span = false;
+                            for r in &result.runs {
+                                emit_weight_fallback(
+                                    diagnostics,
+                                    node_id,
+                                    span,
+                                    shaped.weight,
+                                    &r.font_id,
+                                );
+                            }
                             let advance: f64 =
                                 result.runs.iter().map(|r| r.advance_width as f64).sum();
                             tokens.push(WordToken {

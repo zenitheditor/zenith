@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use zenith_core::{Diagnostic, Document, FontProvider, Style};
-use zenith_layout::{FontFaceStore, RustybuzzEngine};
+use zenith_layout::{
+    FontFaceStore, RustybuzzEngine, SHAPE_CACHE_BASE_CAP_BYTES, ShapeCache, ShapeCacheStats,
+    effective_shape_cache_cap,
+};
 use zenith_motion::{BoxBounds, MotionPlan};
 
 use crate::layout::LayoutBox;
@@ -15,8 +18,11 @@ use super::super::field::{
     SectionAssignment, build_page_index_map, build_section_assignments,
     build_section_assignments_for,
 };
+use super::super::field::{TableGroupSumMap, TableSumMap};
+use super::super::imports::ImportScopes;
 use super::super::table_flow::{TableFlowAssignments, resolve_table_flows};
 use super::super::table_paginate::paginate_tables;
+use super::super::table_sums::compute_document_table_sums;
 use super::super::{ComponentMap, MasterMap};
 use super::fonts::FontsRef;
 use super::layout::{LayoutPassEnv, LayoutStats, PageLayouts, lower_pages};
@@ -37,12 +43,18 @@ pub struct PageCompiler<'p, F: ?Sized + FontProvider = dyn FontProvider> {
     pub(super) prep: &'p DocumentPrep<'p>,
     pub(super) fonts: &'p F,
     pub(super) font_faces: FontFaceStore,
+    /// Frozen shaping cache populated by the pre-passes; shared read-only by
+    /// every page compile engine.
+    pub(super) shape_cache: ShapeCache,
     pub(super) style_map: BTreeMap<&'p str, &'p Style>,
     pub(super) component_map: ComponentMap<'p>,
     pub(super) master_map: MasterMap<'p>,
+    pub(super) import_scopes: ImportScopes<'p>,
     pub(super) page_index_by_node_id: BTreeMap<String, usize>,
     pub(super) chains: ChainAssignments,
     pub(super) flows: TableFlowAssignments,
+    pub(super) table_sums: TableSumMap,
+    pub(super) table_group_sums: TableGroupSumMap,
     pub(super) section_assignments: Vec<Option<SectionAssignment<'p>>>,
     /// Chain and table-flow diagnostics. Only page 0 reports them.
     pub(super) page0_diagnostics: Vec<Diagnostic>,
@@ -90,6 +102,22 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         for master in &doc.masters {
             master_map.entry(master.id.as_str()).or_insert(master);
         }
+        let import_scopes = match prep.imports {
+            Some(graph) if !prep.owned_imports.is_empty() => {
+                let mut ignored = Vec::new();
+                ImportScopes::from_graph_with_overrides(
+                    graph,
+                    doc,
+                    &prep.owned_imports,
+                    &mut ignored,
+                )
+            }
+            Some(graph) => {
+                let mut ignored = Vec::new();
+                ImportScopes::from_graph(graph, doc, &mut ignored)
+            }
+            None => ImportScopes::disabled(),
+        };
         let mut page_index_by_node_id = build_page_index_map(doc);
 
         let mut section_assignments = build_section_assignments(doc);
@@ -99,8 +127,10 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         // same store, so shaped output is identical.
         let font_faces = FontFaceStore::new(dyn_fonts);
         let mut page0_diagnostics: Vec<Diagnostic> = Vec::new();
-        let (layouts, chains, flows) = {
-            let engine = RustybuzzEngine::new(&font_faces);
+        let (layouts, chains, flows, (table_sums, table_group_sums), shape_cache) = {
+            let base_cap =
+                effective_shape_cache_cap(SHAPE_CACHE_BASE_CAP_BYTES, prep.budget.max_bytes());
+            let engine = RustybuzzEngine::with_shape_cache(&font_faces, base_cap);
             // Auto-layout runs first: the pagination, chain, and flow
             // pre-passes read the lowered boxes.
             let mut layouts = lower_pages(
@@ -114,15 +144,26 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                     page_index_by_node_id: &page_index_by_node_id,
                     section_assignments: &section_assignments,
                     components: &component_map,
-                    imports: &prep.import_scopes,
+                    imports: &import_scopes,
                     image_sizes: &prep.image_sizes,
+                    budget: prep.budget,
                 },
             );
-            if paginate_tables(&mut layouts, &prep.resolved, &style_map, dyn_fonts, &engine) {
+            let precomputed_table_layouts = paginate_tables(
+                &mut layouts,
+                &prep.resolved,
+                &style_map,
+                dyn_fonts,
+                &engine,
+                prep.budget,
+            );
+            if precomputed_table_layouts.is_some() {
                 page_index_by_node_id = build_page_index_map(&layouts.doc);
                 section_assignments =
                     build_section_assignments_for(&layouts.doc.body.pages, &doc.sections);
             }
+            let empty_layouts = BTreeMap::new();
+            let precomputed_ref = precomputed_table_layouts.as_ref().unwrap_or(&empty_layouts);
             let lowered: &Document = &layouts.doc;
             let chains = resolve_chains_document(
                 lowered,
@@ -131,7 +172,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                 dyn_fonts,
                 &engine,
                 &prep.md_blocks,
-                &mut page0_diagnostics,
+                (&mut page0_diagnostics, prep.budget),
             );
             let flows = resolve_table_flows(
                 lowered,
@@ -139,9 +180,13 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                 &style_map,
                 dyn_fonts,
                 &engine,
-                &mut page0_diagnostics,
+                precomputed_ref,
+                (&mut page0_diagnostics, prep.budget),
             );
-            (layouts, chains, flows)
+            let table_sums =
+                compute_document_table_sums(lowered, &flows, prep.data, &mut page0_diagnostics);
+            let shape_cache = engine.into_shape_cache().unwrap_or_default();
+            (layouts, chains, flows, table_sums, shape_cache)
         };
         let PageLayouts {
             doc: lowered,
@@ -154,12 +199,16 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             prep,
             fonts,
             font_faces,
+            shape_cache,
             style_map,
             component_map,
             master_map,
+            import_scopes,
             page_index_by_node_id,
             chains,
             flows,
+            table_sums,
+            table_group_sums,
             section_assignments,
             page0_diagnostics,
             lowered,
@@ -203,5 +252,11 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
     #[must_use]
     pub fn layout_stats(&self, page_index: usize) -> Option<LayoutStats> {
         self.layout_stats.get(page_index).copied()
+    }
+
+    /// Counters from the frozen pre-pass shaping cache.
+    #[must_use]
+    pub fn shape_cache_stats(&self) -> ShapeCacheStats {
+        self.shape_cache.stats()
     }
 }

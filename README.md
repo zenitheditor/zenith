@@ -622,7 +622,8 @@ How it behaves:
 - The page picks its host at startup. `<meta name="zenith-host" content="wasm">` (written by the build) selects the wasm engine. Without the meta, the page asks `/api/state` once. `zenith edit` answers and the page uses it.
 - Open a `.zen` file or a project folder with the toolbar buttons. A folder gives the document its imports and assets. Chromium writes saves back to the file. Other browsers read through `<input type=file>` and save by download.
 - Bundled fonts beyond Noto Sans Regular and Bold load on demand from `fonts/`.
-- The fallback fonts (Arabic, Hebrew, CJK, emoji) load on demand from `fonts/` too. The page fetches a file only when the text has a character that only that face covers. The render equals the CLI render.
+- The fallback fonts (Arabic, Hebrew, Tamil, CJK, emoji) load on demand from `fonts/` too. The page fetches a file only when the text has a character that only that face covers. The render equals the CLI render.
+- **Included vs. optional script packs:** default builds include Latin/Vietnamese (`Noto Sans`/`Serif`/`Mono`), Arabic, Hebrew, Tamil, CJK SC subset, and monochrome Emoji. Opt-in packs add **Indic** (`--features indic`: Devanagari & Bengali, `854 KB`) and **Southeast Asian** (`--features sea`: Thai, Lao, Myanmar & Khmer, `771 KB`, plus pure-Rust `icu_segmenter` LSTM line breaking), or both with `--features extended`. All forwarding features are available on `zenith-scene`, `zenith-pipeline`, and `zenith-cli`.
 - The bare URL shows the welcome screen. Open a file, start a blank design, or choose a starter.
 - `?doc=starters/poster.zen` opens the featured poster. `?doc=samples/<name>.zen` opens an example directly.
 - The featured poster opens with the headline selected. Use **Source** to see the text behind the canvas.

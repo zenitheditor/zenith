@@ -30,7 +30,7 @@ use zenith_scene::{Scene, compile_page};
 
 use super::compile::PageSelection;
 use super::options::RenderOptions;
-use super::raster::rasterize_pages;
+use super::raster::rasterize_pages_with_budget;
 use crate::assets::build_font_provider;
 use crate::error::PipelineError;
 use crate::host::Host;
@@ -91,20 +91,34 @@ pub fn render_contact_sheet(
     scale: Option<f64>,
     opts: RenderOptions<'_>,
 ) -> Result<ContactSheetArtifact, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     let selection = page.map_or(PageSelection::All, PageSelection::One);
     let choose = |scenes: &[&Scene]| match scale {
         Some(s) => Ok(s),
         None => auto_scale(scenes),
     };
-    let rasters = rasterize_pages(host, src, project_dir, selection, opts, &choose)?;
+    let rasters = rasterize_pages_with_budget(
+        host,
+        src,
+        project_dir,
+        selection,
+        opts,
+        &choose,
+        (&watch, &budget),
+    )?;
     let sizes: Vec<(u32, u32)> = rasters.images.iter().map(|i| (i.width, i.height)).collect();
     let layout = SheetLayout::new(&sizes).map_err(sheet_err)?;
+    watch.admits_surface(&budget, layout.width, layout.height)?;
     let mut sheet = label_layer(host, &layout, &rasters.page_numbers).map_err(sheet_err)?;
     for (k, image) in rasters.images.iter().enumerate() {
+        watch.check_budget(&budget)?;
         let (x, y) = layout.page_origin(k, image.width, image.height);
         composite_over(&mut sheet, image, x, y).map_err(|e| sheet_err(e.to_string()))?;
     }
     let png = encode_png(&sheet).map_err(|e| sheet_err(e.to_string()))?;
+    watch.charge_output(&budget, png.len())?;
     Ok(ContactSheetArtifact {
         png,
         width: layout.width,

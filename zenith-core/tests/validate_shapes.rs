@@ -168,6 +168,8 @@ fn minimal_shape(id: &str, kind: Option<&str>, h_align: Option<&str>) -> Node {
             highlight: None,
             code: None,
             link: None,
+            link_ref: None,
+            integer_end: None,
         }],
         style: None,
         shadow: None,

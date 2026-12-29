@@ -11,10 +11,26 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// The static name and the file of each face, in chain order.
-const FACES: [(&str, &str); 4] = [
+const FACES: [(&str, &str); 20] = [
     ("ARABIC", "NotoSansArabic-Regular.ttf"),
+    ("ARABIC_BOLD", "NotoSansArabic-Bold.ttf"),
     ("HEBREW", "NotoSansHebrew-Regular.ttf"),
+    ("HEBREW_BOLD", "NotoSansHebrew-Bold.ttf"),
     ("CJK_SC", "NotoSansCJKsc-Fallback.otf"),
+    ("TAMIL", "NotoSansTamil-Regular.ttf"),
+    ("TAMIL_BOLD", "NotoSansTamil-Bold.ttf"),
+    ("DEVANAGARI", "NotoSansDevanagari-Regular.ttf"),
+    ("DEVANAGARI_BOLD", "NotoSansDevanagari-Bold.ttf"),
+    ("BENGALI", "NotoSansBengali-Regular.ttf"),
+    ("BENGALI_BOLD", "NotoSansBengali-Bold.ttf"),
+    ("THAI", "NotoSansThai-Regular.ttf"),
+    ("THAI_BOLD", "NotoSansThai-Bold.ttf"),
+    ("LAO", "NotoSansLao-Regular.ttf"),
+    ("LAO_BOLD", "NotoSansLao-Bold.ttf"),
+    ("MYANMAR", "NotoSansMyanmar-Regular.ttf"),
+    ("MYANMAR_BOLD", "NotoSansMyanmar-Bold.ttf"),
+    ("KHMER", "NotoSansKhmer-Regular.ttf"),
+    ("KHMER_BOLD", "NotoSansKhmer-Bold.ttf"),
     ("EMOJI", "NotoEmoji-Regular.ttf"),
 ];
 

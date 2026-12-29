@@ -9,8 +9,9 @@ use zenith_layout::{FontFeature, ShapeRequest, ZenithGlyphRun, base_level, bidi_
 use crate::compile::paint::resolve_property_color;
 use crate::compile::text::bidi::shape_leveled;
 use crate::compile::text::shape::{
-    CODE_MONO_FAMILY, LINK_COLOR, ResolvedSpan, emit_glyph_missing, resolve_font_weight,
-    resolve_letter_spacing, resolve_span_font_feature_set, resolve_vertical_align,
+    CODE_MONO_FAMILY, LINK_COLOR, ResolvedSpan, emit_glyph_missing, emit_weight_fallback,
+    resolve_font_weight, resolve_letter_spacing, resolve_span_font_feature_set,
+    resolve_vertical_align,
 };
 use crate::ir::Color;
 
@@ -74,6 +75,8 @@ fn marker_span(ref_span: &TextSpan, marker: &str) -> TextSpan {
         highlight: None,
         code: None,
         link: None,
+        link_ref: None,
+        integer_end: None,
     }
 }
 
@@ -237,6 +240,13 @@ pub(super) fn shape_spans(
                     if !look.vertical_align && set.node_ascent.is_none() {
                         set.node_ascent = Some(run.ascent as f64);
                     }
+                    emit_weight_fallback(
+                        diagnostics,
+                        &text.id,
+                        text.source_span,
+                        look.weight,
+                        &run.font_id,
+                    );
                     let run_text = if i == 0 {
                         span.text.clone()
                     } else {

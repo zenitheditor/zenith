@@ -8,11 +8,11 @@ use std::path::Path;
 
 use zenith_core::Diagnostic;
 use zenith_render::{
-    DeviceRect, PageRect, RegionError, device_page_size, render_region_png, snap_view,
+    DeviceRect, PageRect, RegionError, device_page_size, render_region_png_with_budget, snap_view,
 };
 
 use super::options::RenderOptions;
-use super::png::compile_png_page;
+use super::png::compile_png_page_with_budget;
 use crate::error::PipelineError;
 use crate::host::Host;
 use crate::imports::ImportFiles;
@@ -98,13 +98,32 @@ pub fn render_png_region(
     opts: RenderOptions<'_>,
     view: RegionView,
 ) -> Result<RegionArtifact, PipelineError> {
-    let compiled = compile_png_page(host, src, project_dir, page, opts)?;
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
+    let compiled =
+        compile_png_page_with_budget(host, src, project_dir, page, opts, &watch, &budget)?;
     let scene = &compiled.scene;
     let device_size =
         device_page_size(scene.width, scene.height, opts.scale).map_err(|e| region_error(&e))?;
     let rect = region_rect(scene.width, scene.height, opts.scale, view)?;
-    let png = render_region_png(scene, opts.scale, rect, &compiled.fonts, &compiled.assets)
-        .map_err(|e| region_error(&e))?;
+    let png = render_region_png_with_budget(
+        scene,
+        opts.scale,
+        rect,
+        &compiled.fonts,
+        &compiled.assets,
+        &budget,
+    )
+    .map_err(|e| {
+        if budget.tripped().is_some() {
+            watch.limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+        } else {
+            region_error(&e)
+        }
+    })?;
+    watch.check_budget(&budget)?;
+    watch.charge_output(&budget, png.len())?;
     Ok(RegionArtifact {
         png,
         rect,

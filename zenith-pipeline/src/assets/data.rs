@@ -6,10 +6,10 @@
 //! JSON arrays become named columns in `arrays`. CSV takes the first data row
 //! for scalar `fields` and ALL rows as per-column `arrays`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use zenith_core::DataContext;
+use zenith_core::{DataContext, DataValueKind};
 
 use crate::io::SourceFs;
 
@@ -135,15 +135,20 @@ fn parse_json_with_source(text: &str, path: Option<&Path>) -> Result<DataContext
         }
     };
 
-    let mut fields: BTreeMap<String, String> = BTreeMap::new();
-    let mut arrays: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut rows: BTreeMap<String, Vec<BTreeMap<String, String>>> = BTreeMap::new();
-    flatten_object(&obj, String::new(), &mut fields, &mut arrays, &mut rows);
-    Ok(DataContext {
-        fields,
-        arrays,
-        rows,
-    })
+    let mut ctx = DataContext::default();
+    flatten_object(&obj, String::new(), &mut ctx);
+    Ok(ctx)
+}
+
+fn value_kind_of(v: &serde_json::Value) -> DataValueKind {
+    match v {
+        serde_json::Value::Null => DataValueKind::Null,
+        serde_json::Value::Bool(_) => DataValueKind::Bool,
+        serde_json::Value::Number(_) => DataValueKind::Number,
+        serde_json::Value::String(_) => DataValueKind::String,
+        serde_json::Value::Array(_) => DataValueKind::Array,
+        serde_json::Value::Object(_) => DataValueKind::Object,
+    }
 }
 
 fn scalar_to_string(v: &serde_json::Value) -> Option<String> {
@@ -160,6 +165,8 @@ fn flatten_row_object(
     obj: &serde_json::Map<String, serde_json::Value>,
     prefix: String,
     out: &mut BTreeMap<String, String>,
+    nulls: &mut BTreeSet<String>,
+    kinds: &mut BTreeMap<String, DataValueKind>,
 ) {
     for (key, val) in obj {
         let path = if prefix.is_empty() {
@@ -167,12 +174,18 @@ fn flatten_row_object(
         } else {
             format!("{prefix}.{key}")
         };
+        kinds.insert(path.clone(), value_kind_of(val));
         match val {
             serde_json::Value::Object(inner) => {
-                flatten_row_object(inner, path, out);
+                flatten_row_object(inner, path, out, nulls, kinds);
             }
             serde_json::Value::Array(_) => {
-                // Nested arrays inside row objects are skipped.
+                // Nested arrays inside row objects are skipped for flat lookup,
+                // but `kinds` records `DataValueKind::Array` for Delivery errors.
+            }
+            serde_json::Value::Null => {
+                nulls.insert(path.clone());
+                out.insert(path, String::new());
             }
             other => {
                 if let Some(s) = scalar_to_string(other) {
@@ -184,20 +197,11 @@ fn flatten_row_object(
 }
 
 /// Recursively flatten a JSON object into dot-path scalar keys, array columns,
-/// and row lists.
-///
-/// Scalar values (string, number, bool, null) are written into `out_fields`
-/// under their dot-path key. Array values collect scalar elements into
-/// `out_arrays` and object elements (flattened via [`flatten_row_object`])
-/// into `out_rows`. Explicitly empty arrays (`[]`) are recorded in `out_rows`
-/// as an empty `Vec` so callers can distinguish empty from missing without
-/// altering `out_arrays`.
+/// and row lists, while recording source kinds and null flags for Delivery mode.
 fn flatten_object(
     obj: &serde_json::Map<String, serde_json::Value>,
     prefix: String,
-    out_fields: &mut BTreeMap<String, String>,
-    out_arrays: &mut BTreeMap<String, Vec<String>>,
-    out_rows: &mut BTreeMap<String, Vec<BTreeMap<String, String>>>,
+    ctx: &mut DataContext,
 ) {
     for (key, val) in obj {
         let path = if prefix.is_empty() {
@@ -205,41 +209,107 @@ fn flatten_object(
         } else {
             format!("{prefix}.{key}")
         };
+        ctx.value_kinds.insert(path.clone(), value_kind_of(val));
         match val {
             serde_json::Value::Object(inner) => {
-                flatten_object(inner, path, out_fields, out_arrays, out_rows);
+                flatten_object(inner, path, ctx);
             }
             serde_json::Value::Array(arr) => {
                 if arr.is_empty() {
-                    out_rows.insert(path, Vec::new());
+                    ctx.rows.insert(path, Vec::new());
                 } else {
                     let mut strings = Vec::new();
                     let mut row_maps = Vec::new();
-                    for e in arr {
+                    let mut row_nulls: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+                    let mut row_kinds: BTreeMap<usize, BTreeMap<String, DataValueKind>> =
+                        BTreeMap::new();
+                    let mut row_src_indices: Vec<usize> = Vec::new();
+                    let mut arr_nulls: BTreeSet<usize> = BTreeSet::new();
+                    let mut arr_kinds: BTreeMap<usize, DataValueKind> = BTreeMap::new();
+                    let mut mixed_errors: Vec<(usize, DataValueKind)> = Vec::new();
+                    let has_objects = arr.iter().any(serde_json::Value::is_object);
+                    let has_scalars = arr
+                        .iter()
+                        .any(|e| !e.is_object() && !e.is_null() && !e.is_array());
+                    for (idx, e) in arr.iter().enumerate() {
+                        let kind = value_kind_of(e);
+                        arr_kinds.insert(idx, kind);
                         match e {
                             serde_json::Value::Object(row_obj) => {
+                                let row_idx = row_maps.len();
                                 let mut row_map = BTreeMap::new();
-                                flatten_row_object(row_obj, String::new(), &mut row_map);
+                                let mut nulls = BTreeSet::new();
+                                let mut kinds = BTreeMap::new();
+                                flatten_row_object(
+                                    row_obj,
+                                    String::new(),
+                                    &mut row_map,
+                                    &mut nulls,
+                                    &mut kinds,
+                                );
+                                if !nulls.is_empty() {
+                                    row_nulls.insert(row_idx, nulls);
+                                }
+                                if !kinds.is_empty() {
+                                    row_kinds.insert(row_idx, kinds);
+                                }
+                                row_src_indices.push(idx);
                                 row_maps.push(row_map);
+                                if has_scalars {
+                                    mixed_errors.push((idx, DataValueKind::Object));
+                                }
+                            }
+                            serde_json::Value::Null => {
+                                arr_nulls.insert(idx);
+                                strings.push(String::new());
+                                if has_objects {
+                                    mixed_errors.push((idx, DataValueKind::Null));
+                                }
+                            }
+                            serde_json::Value::Array(_) => {
+                                mixed_errors.push((idx, DataValueKind::Array));
                             }
                             other => {
+                                if has_objects {
+                                    mixed_errors.push((idx, kind));
+                                }
                                 if let Some(s) = scalar_to_string(other) {
                                     strings.push(s);
                                 }
                             }
                         }
                     }
+                    if !mixed_errors.is_empty() {
+                        ctx.list_item_errors.insert(path.clone(), mixed_errors);
+                    }
+                    if !arr_nulls.is_empty() {
+                        ctx.null_array_items.insert(path.clone(), arr_nulls);
+                    }
+                    if !arr_kinds.is_empty() {
+                        ctx.array_item_kinds.insert(path.clone(), arr_kinds);
+                    }
+                    if !row_nulls.is_empty() {
+                        ctx.null_row_fields.insert(path.clone(), row_nulls);
+                    }
+                    if !row_kinds.is_empty() {
+                        ctx.row_value_kinds.insert(path.clone(), row_kinds);
+                    }
                     if !strings.is_empty() {
-                        out_arrays.insert(path.clone(), strings);
+                        ctx.arrays.insert(path.clone(), strings);
                     }
                     if !row_maps.is_empty() {
-                        out_rows.insert(path, row_maps);
+                        ctx.row_source_indices.insert(path.clone(), row_src_indices);
+                        ctx.rows.insert(path, row_maps);
                     }
                 }
             }
+            serde_json::Value::Null => {
+                ctx.null_fields.insert(path.clone());
+                ctx.fields.insert(path, String::new());
+            }
             other => {
                 if let Some(s) = scalar_to_string(other) {
-                    out_fields.insert(path, s);
+                    ctx.fields.insert(path, s);
                 }
             }
         }
@@ -338,6 +408,14 @@ fn load_from_csv(fs: &dyn SourceFs, path: &Path) -> Result<DataContext, DataInpu
         fields,
         arrays,
         rows: BTreeMap::new(),
+        null_fields: BTreeSet::new(),
+        value_kinds: BTreeMap::new(),
+        null_row_fields: BTreeMap::new(),
+        row_value_kinds: BTreeMap::new(),
+        null_array_items: BTreeMap::new(),
+        array_item_kinds: BTreeMap::new(),
+        row_source_indices: BTreeMap::new(),
+        list_item_errors: BTreeMap::new(),
     })
 }
 

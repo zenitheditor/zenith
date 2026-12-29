@@ -354,6 +354,10 @@ fn construction_overlay_appends_guide_commands_to_scene_json() {
         subset: true,
         flags: &PolicyFlags::default(),
         data: None,
+        data_mode: zenith_core::DataMode::Preview,
+        link_policy: None,
+        lang: None,
+        direction: None,
         construction_overlay: true,
         scale: 1.0,
         raster_scale: 1.0,
@@ -365,6 +369,8 @@ fn construction_overlay_appends_guide_commands_to_scene_json() {
         parsed: None,
         token_overrides: None,
         pdf_metadata: None,
+        limits: zenith_pipeline::RenderLimits::default(),
+        prepared: None,
     };
     let artifact = to_scene_json_with_options(CONSTRUCTION_DOC, None, 1, opts)
         .expect("scene render must succeed");

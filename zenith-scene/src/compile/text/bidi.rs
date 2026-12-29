@@ -11,7 +11,7 @@ use std::ops::Range;
 use zenith_core::TextNode;
 use zenith_layout::{
     LayoutError, ShapeRequest, TextDirection, TextLayoutEngine, ZenithGlyphRun, bidi_levels,
-    detect_direction, ideographic_breaks, level_direction, level_runs, visual_order,
+    detect_direction, ideographic_breaks, level_direction, level_runs, sea_breaks, visual_order,
 };
 
 use super::shape::{ResolvedSpan, WordToken};
@@ -31,11 +31,26 @@ pub(in crate::compile) fn explicit_direction(text: &TextNode) -> Option<TextDire
 /// span text decides (UAX #9 rules P2 and P3). Text with no strong character
 /// is LTR.
 pub(in crate::compile) fn node_direction(text: &TextNode) -> TextDirection {
+    node_direction_with_default(text, TextDirection::Ltr)
+}
+
+/// The base direction of `text`, falling back to `default_dir` (the document
+/// direction) when no non-data-formatted span has strong directional chars.
+///
+/// Explicit `direction` always wins. Spans bound to formatted data
+/// (`currency`, `number`, `percent`, `date`) never vote on paragraph direction
+/// so codes like `SAR` or CLDR LRM marks around `%` cannot flip an RTL cell
+/// to LTR or vice versa; literal labels around them still vote normally.
+pub(in crate::compile) fn node_direction_with_default(
+    text: &TextNode,
+    default_dir: TextDirection,
+) -> TextDirection {
     explicit_direction(text).unwrap_or_else(|| {
         text.spans
             .iter()
+            .filter(|span| span.data_format.is_none())
             .find_map(|span| detect_direction(&span.text))
-            .unwrap_or(TextDirection::Ltr)
+            .unwrap_or(default_dir)
     })
 }
 
@@ -112,17 +127,29 @@ pub(in crate::compile) fn shape_leveled(
     Ok(out)
 }
 
-/// The words of `segment` with their byte offsets, split as
-/// [`str::split_whitespace`] splits.
+/// True for whitespace characters where line wrapping may break.
+/// Non-breaking spaces (`U+00A0`, `U+202F`, `U+2007`, `U+2060`) stay glued to
+/// their adjacent characters so currency labels (`RM\u{00a0}1,234.56`) and
+/// 12-hour times (`2:30\u{202f}PM`) never split across lines.
+#[inline]
+pub(in crate::compile) fn is_breakable_whitespace(ch: char) -> bool {
+    ch.is_whitespace() && !matches!(ch, '\u{00a0}' | '\u{202f}' | '\u{2007}' | '\u{2060}')
+}
+
+/// The words of `segment` with their byte offsets, split on breakable
+/// whitespace (keeping `U+00A0`, `U+202F`, `U+2007`, `U+2060` inside tokens).
 pub(in crate::compile) fn split_whitespace_indexed(
     segment: &str,
 ) -> impl Iterator<Item = (usize, &str)> {
     let mut rest = segment.char_indices().peekable();
     std::iter::from_fn(move || {
-        while rest.next_if(|&(_, ch)| ch.is_whitespace()).is_some() {}
+        while rest
+            .next_if(|&(_, ch)| is_breakable_whitespace(ch))
+            .is_some()
+        {}
         let &(start, _) = rest.peek()?;
         let mut end = start;
-        while let Some((at, ch)) = rest.next_if(|&(_, ch)| !ch.is_whitespace()) {
+        while let Some((at, ch)) = rest.next_if(|&(_, ch)| !is_breakable_whitespace(ch)) {
             end = at + ch.len_utf8();
         }
         segment.get(start..end).map(|word| (start, word))
@@ -187,7 +214,11 @@ impl ParagraphLevels {
 pub(in crate::compile) fn break_pieces(word: &str) -> Vec<(usize, &str)> {
     let mut pieces = Vec::new();
     let mut start = 0;
-    for offset in ideographic_breaks(word) {
+    let mut offsets = ideographic_breaks(word);
+    offsets.extend(sea_breaks(word));
+    offsets.sort_unstable();
+    offsets.dedup();
+    for offset in offsets {
         if let Some(piece) = word.get(start..offset) {
             pieces.push((start, piece));
         }

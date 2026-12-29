@@ -333,13 +333,17 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "mirror-margins" | "facing-pages" => "bool",
         "line-jumps" => "bool",
         "paginate" | "repeat-header" => "bool",
+        "footer-rows" => "integer",
+        "footer-show" => "last | every",
+        "keep-with-total" => "u32 (>= 1)",
+        "scope" => "page | running | brought-forward | group",
 
         // ── Named enums (values confirmed in the validator) ───────────────
         "anchor" => {
             "enum: top-left|top-center|top-right|center-left|center|center-right|bottom-left|bottom-center|bottom-right"
         }
         "anchor-edge" => "enum: above|below|before|after",
-        "align" => "enum: start|center|end|justify",
+        "align" => "enum: start|center|end|left|right|justify|decimal",
         "overflow" => "enum: clip|visible|fit|autofit",
         "blend-mode" => {
             "enum: normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity"
@@ -355,10 +359,12 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "parity" => "enum: recto|verso",
         "page-parity-start" => "enum: recto|verso",
         "page-progression" => "enum: ltr|rtl",
+        "numbers" => "enum: auto|latn|native",
+        "locale" => "BCP 47 locale tag (e.g. en-MY, ms-MY, zh-Hans-MY, ta-MY, ar-SA, ar-AE, ar-EG)",
         "colorspace" => "enum: srgb|cmyk",
         "direction" => "enum: ltr|rtl (absent: the first strong char decides)",
         "overflow-wrap" => "enum: normal|break-word",
-        "h-align" => "enum: start|center|end",
+        "h-align" => "enum: start|center|end|left|right|decimal",
         "v-align" => "enum: top|middle|bottom",
 
         // ── Connector-specific ────────────────────────────────────────────
@@ -380,11 +386,13 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
 
         // ── Data binding (on a `span` or `row`) ─────────────────────────────
         "data-ref" => "string",
+        "link-ref" => "string",
         "repeat" => "string",
+        "group-by" | "group-header" | "group-footer" => "string",
         // span data format; text `format` is overridden per kind above.
-        "format" => "enum: currency|percent|number",
+        "format" => "enum: currency|percent|number|date",
+        "date-style" => "enum: short|medium|long",
         "precision" => "i64",
-        "locale" => "string",
 
         // ── Field / TOC / Footnote ────────────────────────────────────────
         "type" => "string",

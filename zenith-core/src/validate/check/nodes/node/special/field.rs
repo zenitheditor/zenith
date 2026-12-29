@@ -26,6 +26,7 @@ const KNOWN_FIELD_TYPES: &[&str] = &[
     "section-page-number",
     "section-page-count",
     "section-name",
+    "aggregate",
 ];
 
 /// Validate a `field` node:
@@ -46,6 +47,7 @@ pub(in crate::validate::check) fn check_field(
     seen_ids: &mut BTreeSet<String>,
     referenced_token_ids: &mut BTreeSet<String>,
     parent_ctx: AnchorParentCtx,
+    group_row_table: Option<&str>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let WalkCtx {
@@ -105,6 +107,81 @@ pub(in crate::validate::check) fn check_field(
 
     // A page-ref field with an unresolvable target → Warning. A page-ref with no
     // target at all is also unresolved (nothing to point at).
+    if field.field_type == "aggregate" {
+        match field.target.as_deref() {
+            None => diagnostics.push(Diagnostic::error(
+                "table.sum_invalid_value",
+                format!(
+                    "field '{}': type=\"aggregate\" requires target=\"<table>.<aggregate>\"",
+                    field.id
+                ),
+                field.source_span,
+                Some(field.id.clone()),
+            )),
+            Some(t) => match t.split_once('.') {
+                Some((tbl, agg)) if !tbl.is_empty() && !agg.is_empty() => {
+                    if !all_node_ids.contains(tbl) {
+                        diagnostics.push(Diagnostic::error(
+                            "table.sum_invalid_value",
+                            format!("field '{}': target table '{tbl}' does not exist", field.id),
+                            field.source_span,
+                            Some(field.id.clone()),
+                        ));
+                    }
+                }
+                _ => diagnostics.push(Diagnostic::error(
+                    "table.sum_invalid_value",
+                    format!(
+                        "field '{}': target {t:?} must have the form \"<table>.<aggregate>\"",
+                        field.id
+                    ),
+                    field.source_span,
+                    Some(field.id.clone()),
+                )),
+            },
+        }
+        match field.scope.as_deref() {
+            Some("page" | "running" | "brought-forward") => {}
+            Some("group") => {
+                let target_table = field
+                    .target
+                    .as_deref()
+                    .and_then(|t| t.split_once('.'))
+                    .map(|(tbl, _)| tbl);
+                let valid = target_table.is_some() && group_row_table == target_table;
+                if !valid {
+                    diagnostics.push(Diagnostic::error(
+                        "table.sum_invalid_value",
+                        format!(
+                            "field '{}': scope \"group\" is only valid inside a group-header or group-footer row of the target table",
+                            field.id
+                        ),
+                        field.source_span,
+                        Some(field.id.clone()),
+                    ));
+                }
+            }
+            Some(other) => diagnostics.push(Diagnostic::error(
+                "table.sum_invalid_value",
+                format!(
+                    "field '{}': unknown scope {other:?} (allowed: page, running, brought-forward, group)",
+                    field.id
+                ),
+                field.source_span,
+                Some(field.id.clone()),
+            )),
+            None => diagnostics.push(Diagnostic::error(
+                "table.sum_invalid_value",
+                format!(
+                    "field '{}': type=\"aggregate\" requires scope (page, running, brought-forward, or group)",
+                    field.id
+                ),
+                field.source_span,
+                Some(field.id.clone()),
+            )),
+        }
+    }
+
     if field.field_type == "page-ref" {
         let resolved = field
             .target

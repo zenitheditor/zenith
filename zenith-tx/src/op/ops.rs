@@ -94,6 +94,80 @@ pub enum Op {
         /// The new span text.
         text: String,
     },
+    /// Set or clear `link` and/or `link-ref` on one span (0-based) of a `text`
+    /// or `shape` node. Each field is tri-state: omit to keep, `null` to clear,
+    /// string to set.
+    SetSpanLink {
+        /// The stable node `id` to target.
+        node: String,
+        /// The 0-based span index.
+        span: usize,
+        /// Fixed hyperlink URL / preview fallback (`null` clears).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        link: Option<Option<String>>,
+        /// Data-field binding path for the hyperlink URL (`null` clears).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        link_ref: Option<Option<String>>,
+    },
+    /// Set or clear `data-ref` on one span (0-based) of a `text` or `shape`
+    /// node. Tri-state: omit to keep, `null` to clear, string to set.
+    SetSpanDataRef {
+        /// The stable node `id` to target.
+        node: String,
+        /// The 0-based span index.
+        span: usize,
+        /// Data-field binding path (`null` clears).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        data_ref: Option<Option<String>>,
+    },
+    /// Set or clear display formatting (`format`, `locale`, `precision`) on one
+    /// span (0-based) of a `text` node. Passing `format: null` clears the
+    /// entire `DataFormat`.
+    SetSpanFormat {
+        /// The stable node `id` to target.
+        node: String,
+        /// The 0-based span index.
+        span: usize,
+        /// Format kind (`"currency"`, `"percent"`, `"number"`, or `null` to clear).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        format: Option<Option<String>>,
+        /// Optional BCP 47 locale tag for `currency`.
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        locale: Option<Option<String>>,
+        /// Optional decimal precision (forbidden with locale-aware `currency`).
+        #[serde(
+            default,
+            deserialize_with = "super::layout::nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        precision: Option<Option<u8>>,
+    },
+    /// Set or clear the document-level BCP 47 `locale` attribute.
+    SetDocumentLocale {
+        /// BCP 47 locale tag (e.g. `"ar-SA"`, `"de-DE"`), or `None` to clear.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locale: Option<String>,
+    },
     /// Show or hide a node by setting its `visible` property.
     SetVisible {
         /// The stable node `id` to target.

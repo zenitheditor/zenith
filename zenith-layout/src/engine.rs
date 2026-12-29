@@ -12,7 +12,7 @@ use crate::error::LayoutError;
 /// Controls the rustybuzz buffer direction so glyph advances and complex-script
 /// joining (e.g. Arabic) are correct. The DEFAULT is [`TextDirection::Ltr`], so
 /// a request that omits the field shapes exactly as before (byte-identical).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum TextDirection {
     /// Left-to-right (the default).
     #[default]
@@ -27,7 +27,7 @@ pub enum TextDirection {
 /// The tag must be exactly four ASCII bytes, matching OpenType feature tags
 /// such as `liga`, `kern`, `ss01`, or `cv01`. The value follows HarfBuzz
 /// convention: `0` disables a feature, non-zero values enable or select it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FontFeature {
     tag: [u8; 4],
     value: u32,
@@ -137,6 +137,7 @@ pub struct ZenithGlyphRun {
 
 /// Result of fallback shaping: the shaped runs plus any characters that NO
 /// registered face (primary or fallback) could supply a glyph for.
+#[derive(Debug, Clone, PartialEq)]
 pub struct FallbackResult {
     /// Shaped glyph runs, one per contiguous sub-run that resolved to a single
     /// face and a single bidi level, in visual order.

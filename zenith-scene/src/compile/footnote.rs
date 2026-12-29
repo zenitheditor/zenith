@@ -105,6 +105,8 @@ fn synth_footnote_text(fnote: &FootnoteNode, marker: &str, x: f64, y: f64, w: f6
         highlight: None,
         code: None,
         link: None,
+        link_ref: None,
+        integer_end: None,
     });
     spans.extend(fnote.spans.iter().cloned());
 

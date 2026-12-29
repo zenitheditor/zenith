@@ -5,6 +5,7 @@
 //! `zenith_core::`/`common`).
 
 use std::collections::BTreeMap;
+use zenith_core::KdlSource;
 
 #[path = "common/codes.rs"]
 mod codes;
@@ -68,6 +69,11 @@ fn table_node(
         flows: None,
         paginate: None,
         repeat_header: None,
+        footer_rows: None,
+        footer_show: None,
+        keep_with_total: None,
+        aggregates: Vec::new(),
+        verifies: Vec::new(),
         gap: None,
         cell_padding: None,
         border_collapse: None,
@@ -116,6 +122,11 @@ fn two_cols() -> Vec<TableColumn> {
 fn table_missing_geometry_errors() {
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell_with_text("t.c1", 1), cell_with_text("t.c2", 1)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -135,6 +146,11 @@ fn table_colspan_overflow_errors() {
     // Single column, but a cell declares colspan=2 → overflow.
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell_with_text("t.c1", 2)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -158,6 +174,11 @@ fn table_colspan_overflow_errors() {
 fn table_bad_h_align_warns() {
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell_with_text("t.c1", 1), cell_with_text("t.c2", 1)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -183,12 +204,22 @@ fn table_well_formed_is_clean() {
     let rows = vec![
         TableRow {
             repeat: None,
+            repeat_source: None,
+            group_by: None,
+            group_header: None,
+            group_footer: None,
+            group_source: None,
             cells: vec![cell_with_text("t.c11", 1), cell_with_text("t.c12", 1)],
             source_span: None,
             unknown_props: BTreeMap::new(),
         },
         TableRow {
             repeat: None,
+            repeat_source: None,
+            group_by: None,
+            group_header: None,
+            group_footer: None,
+            group_source: None,
             cells: vec![cell_with_text("t.c21", 1), cell_with_text("t.c22", 1)],
             source_span: None,
             unknown_props: BTreeMap::new(),
@@ -239,6 +270,11 @@ fn table_cell_text_without_geometry_is_clean() {
     }];
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -278,6 +314,11 @@ fn table_cell_unknown_property_errors() {
     };
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -311,6 +352,11 @@ fn table_row_unknown_property_errors() {
     );
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell_with_text("t.r.c1", 1), cell_with_text("t.r.c2", 1)],
         source_span: None,
         unknown_props: row_unknown_props,
@@ -351,6 +397,11 @@ fn table_column_unknown_property_errors() {
     ];
     let rows = vec![TableRow {
         repeat: None,
+        repeat_source: None,
+        group_by: None,
+        group_header: None,
+        group_footer: None,
+        group_source: None,
         cells: vec![cell_with_text("t.col.c1", 1), cell_with_text("t.col.c2", 1)],
         source_span: None,
         unknown_props: BTreeMap::new(),
@@ -373,6 +424,11 @@ fn table_clean_no_unknown_property_warning() {
     let rows = vec![
         TableRow {
             repeat: None,
+            repeat_source: None,
+            group_by: None,
+            group_header: None,
+            group_footer: None,
+            group_source: None,
             cells: vec![
                 cell_with_text("t.clean.c11", 1),
                 cell_with_text("t.clean.c12", 1),
@@ -382,6 +438,11 @@ fn table_clean_no_unknown_property_warning() {
         },
         TableRow {
             repeat: None,
+            repeat_source: None,
+            group_by: None,
+            group_header: None,
+            group_footer: None,
+            group_source: None,
             cells: vec![
                 cell_with_text("t.clean.c21", 1),
                 cell_with_text("t.clean.c22", 1),
@@ -399,4 +460,157 @@ fn table_clean_no_unknown_property_warning() {
         codes(&report)
     );
     assert!(!report.has_errors());
+}
+
+#[test]
+fn keep_with_total_parse_format_and_schema() {
+    for prop in ["keep-with-total", "keep_with_total"] {
+        let src = format!(
+            r#"zenith version=1 {{
+  project id="kwt" name="KWT"
+  tokens format="zenith-token-v1" {{}}
+  styles {{}}
+  document id="d" title="KWT" {{
+    page id="p1" w=(px)400 h=(px)300 {{
+      table id="t1" x=(px)20 y=(px)20 w=(px)300 h=(px)200 paginate=#true footer-rows=1 footer-show="last" {prop}=3 {{
+        column width=(px)300
+        row {{ cell {{ text id="c1" "a" }} }}
+        row {{ cell {{ text id="c2" "total" }} }}
+      }}
+    }}
+  }}
+}}"#
+        );
+        let doc = zenith_core::KdlAdapter
+            .parse(src.as_bytes())
+            .expect("parse should succeed");
+        let report = validate(&doc);
+        assert!(
+            !has_code(&report, "node.unknown_property"),
+            "{prop} should be known; got {:?}",
+            codes(&report)
+        );
+        assert!(
+            !report.has_errors(),
+            "{prop} should validate cleanly; got {:?}",
+            codes(&report)
+        );
+        let formatted_bytes =
+            zenith_core::format::format_document(&doc).expect("format should succeed");
+        let formatted = std::str::from_utf8(&formatted_bytes).expect("utf-8 formatted");
+        let pos_show = formatted
+            .find("footer-show=\"last\"")
+            .expect("footer-show in formatted output");
+        let pos_kwt = formatted
+            .find("keep-with-total=3")
+            .expect("keep-with-total in formatted output");
+        assert!(
+            pos_kwt > pos_show,
+            "keep-with-total must follow footer-show in canonical format"
+        );
+        let reparsed = zenith_core::KdlAdapter
+            .parse(&formatted_bytes)
+            .expect("reparse formatted");
+        assert_eq!(
+            zenith_core::format::format_document(&reparsed).expect("reformat"),
+            formatted_bytes
+        );
+    }
+
+    let attrs = zenith_core::schema::node_attributes("table");
+    assert!(
+        attrs.contains(&"keep-with-total"),
+        "schema node_attributes(table) should contain keep-with-total: {attrs:?}"
+    );
+    assert_eq!(
+        zenith_core::schema::attribute_type("keep-with-total"),
+        "u32 (>= 1)"
+    );
+}
+
+#[test]
+fn keep_with_total_validation_cases() {
+    let make_table = |footer_rows: Option<u32>,
+                      paginate: Option<bool>,
+                      flows: Option<&str>,
+                      keep_with_total: Option<u32>| {
+        let mut node = table_node("t.kwt", true, None, vec![], two_cols());
+        if let Node::Table(t) = &mut node {
+            t.footer_rows = footer_rows;
+            t.paginate = paginate;
+            t.flows = flows.map(str::to_owned);
+            t.keep_with_total = keep_with_total;
+        }
+        node
+    };
+
+    // keep-with-total=0 is an error.
+    let doc = doc_with(
+        vec![],
+        vec![minimal_page(
+            "p1",
+            vec![make_table(Some(1), Some(true), None, Some(0))],
+        )],
+    );
+    let report = validate(&doc);
+    assert!(
+        has_code(&report, "table.invalid_keep_with_total"),
+        "expected table.invalid_keep_with_total; got {:?}",
+        codes(&report)
+    );
+    assert!(report.has_errors());
+
+    // No footer-rows => unused warning.
+    let doc = doc_with(
+        vec![],
+        vec![minimal_page(
+            "p1",
+            vec![make_table(None, Some(true), None, Some(2))],
+        )],
+    );
+    let report = validate(&doc);
+    assert!(
+        has_code(&report, "table.keep_with_total_unused"),
+        "expected unused warning without footer-rows; got {:?}",
+        codes(&report)
+    );
+    assert!(!report.has_errors());
+
+    // Neither paginates nor flows => unused warning.
+    let doc = doc_with(
+        vec![],
+        vec![minimal_page(
+            "p1",
+            vec![make_table(Some(1), None, None, Some(2))],
+        )],
+    );
+    let report = validate(&doc);
+    assert!(
+        has_code(&report, "table.keep_with_total_unused"),
+        "expected unused warning without paginate/flows; got {:?}",
+        codes(&report)
+    );
+    assert!(!report.has_errors());
+
+    // Both footer-rows and paginate/flows => clean.
+    for (paginate, flows) in [(Some(true), None), (None, Some("f1"))] {
+        let doc = doc_with(
+            vec![],
+            vec![minimal_page(
+                "p1",
+                vec![make_table(Some(1), paginate, flows, Some(2))],
+            )],
+        );
+        let report = validate(&doc);
+        assert!(
+            !has_code(&report, "table.keep_with_total_unused"),
+            "unexpected unused warning for paginate={paginate:?} flows={flows:?}; got {:?}",
+            codes(&report)
+        );
+        assert!(
+            !has_code(&report, "table.invalid_keep_with_total"),
+            "unexpected invalid error; got {:?}",
+            codes(&report)
+        );
+    }
 }

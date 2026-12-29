@@ -51,6 +51,8 @@ fn doc_with_styles(tokens: Vec<Token>, styles: Vec<Style>, pages: Vec<Page>) -> 
         facing_pages: None,
         spread_gutter: None,
         page_progression: None,
+        numbers: None,
+        locale: None,
         page_parity_start: None,
         margin_inner: None,
         margin_outer: None,

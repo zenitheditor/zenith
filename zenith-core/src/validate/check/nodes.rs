@@ -47,7 +47,7 @@ pub(super) struct WalkCtx<'a> {
 
 /// Per-recursion position state (changes as the walk descends frames/groups).
 #[derive(Clone, Copy)]
-pub(super) struct WalkPos {
+pub(super) struct WalkPos<'a> {
     pub(super) page_px_bounds: Option<(f64, f64)>,
     pub(super) in_flow_parent: bool,
     /// Layout mode of the direct parent frame when it positions children.
@@ -66,6 +66,9 @@ pub(super) struct WalkPos {
     /// `true` when an ancestor has `role="decoration"` or `role="background"`.
     /// Placement advisories skip the whole subtree.
     pub(super) exempt: bool,
+    /// `Some(table_id)` while walking inside a `group-header` or `group-footer`
+    /// row of that table, allowing `field type="aggregate" scope="group"`.
+    pub(super) group_row_table: Option<&'a str>,
 }
 
 /// Recursively walk a [`Node`], collecting all diagnostics.
@@ -295,6 +298,7 @@ fn walk_node_checks(
                 seen_ids,
                 referenced_token_ids,
                 parent_ctx,
+                pos.group_row_table,
                 diagnostics,
             );
         }
@@ -369,6 +373,7 @@ fn walk_node_checks(
                         in_container: true,
                         parent_box_known: true,
                         exempt,
+                        group_row_table: pos.group_row_table,
                     },
                     diagnostics,
                 );
@@ -415,6 +420,7 @@ fn walk_node_checks(
                         in_container: true,
                         parent_box_known: group_box_known,
                         exempt,
+                        group_row_table: pos.group_row_table,
                     },
                     diagnostics,
                 );
@@ -438,6 +444,11 @@ fn walk_node_checks(
             // `frame layout="grid"/"flow"`, so cell children are flow-positioned
             // and their x/y/w/h are OPTIONAL.
             for row in &t.rows {
+                let row_group_table = if row.group_header.is_some() || row.group_footer.is_some() {
+                    Some(t.id.as_str())
+                } else {
+                    None
+                };
                 for cell in &row.cells {
                     for child in &cell.children {
                         walk_node(
@@ -457,6 +468,7 @@ fn walk_node_checks(
                                 in_container: false,
                                 parent_box_known: false,
                                 exempt,
+                                group_row_table: row_group_table,
                             },
                             diagnostics,
                         );
@@ -489,6 +501,7 @@ fn walk_node_checks(
                         in_container: false,
                         parent_box_known: false,
                         exempt,
+                        group_row_table: pos.group_row_table,
                     },
                     diagnostics,
                 );

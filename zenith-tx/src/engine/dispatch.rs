@@ -18,7 +18,10 @@ use super::motion::{
     NodeMotionInput, PageTransitionInput, apply_clear_node_motion, apply_set_node_motion,
     apply_set_page_notes, apply_set_page_transition,
 };
-use super::node_props::{apply_set_node_token, apply_set_span_text};
+use super::node_props::{
+    SpanFormatArgs, apply_set_node_token, apply_set_span_data_ref, apply_set_span_format,
+    apply_set_span_link, apply_set_span_text,
+};
 use super::path::{
     MakePathSymmetricArgs, MovePathAnchorArgs, MovePathHandleArgs, PathBooleanArgs,
     apply_insert_path_anchor, apply_insert_path_anchor_at_point, apply_make_path_symmetric,
@@ -114,6 +117,70 @@ pub(super) fn apply_op(
             text,
         } => {
             apply_set_span_text(node_id, *span, text, doc, diagnostics, affected);
+        }
+        Op::SetSpanLink {
+            node: node_id,
+            span,
+            link,
+            link_ref,
+        } => {
+            apply_set_span_link(
+                node_id,
+                *span,
+                link.as_ref().map(Option::as_deref),
+                link_ref.as_ref().map(Option::as_deref),
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::SetSpanDataRef {
+            node: node_id,
+            span,
+            data_ref,
+        } => {
+            apply_set_span_data_ref(
+                node_id,
+                *span,
+                data_ref.as_ref().map(Option::as_deref),
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::SetSpanFormat {
+            node: node_id,
+            span,
+            format,
+            locale,
+            precision,
+        } => {
+            apply_set_span_format(
+                node_id,
+                *span,
+                SpanFormatArgs {
+                    format: format.as_ref().map(Option::as_deref),
+                    locale: locale.as_ref().map(Option::as_deref),
+                    precision: precision.as_ref().copied(),
+                },
+                doc,
+                diagnostics,
+                affected,
+            );
+        }
+        Op::SetDocumentLocale { locale } => {
+            if let Some(tag) = locale.as_deref()
+                && let Err(reason) = zenith_core::validate_bcp47(tag)
+            {
+                diagnostics.push(Diagnostic::error(
+                    "document.invalid_locale",
+                    format!("invalid BCP 47 locale tag {tag:?}: {reason}"),
+                    None,
+                    None,
+                ));
+            } else {
+                doc.locale.clone_from(locale);
+            }
         }
         Op::SetVisible {
             node: node_id,

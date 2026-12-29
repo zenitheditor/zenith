@@ -219,6 +219,7 @@ pub(crate) const FIELD_KNOWN_PROPS: &[&str] = &[
     "recto",
     "verso",
     "target",
+    "scope",
     "folio-style",
     "folio_style",
     "suppress-first",
@@ -278,6 +279,7 @@ pub(super) fn transform_field(node: &KdlNode) -> Result<FieldNode, ParseError> {
     let font_size = optional_property_value_aliased(node, "font-size", "font_size");
     let folio_style =
         optional_string_prop_aliased(node, "folio-style", "folio_style").map(str::to_owned);
+    let scope = optional_string_prop(node, "scope").map(str::to_owned);
     let suppress_first = optional_bool_prop(node, "suppress-first")
         .or_else(|| optional_bool_prop(node, "suppress_first"));
 
@@ -291,6 +293,7 @@ pub(super) fn transform_field(node: &KdlNode) -> Result<FieldNode, ParseError> {
         recto: optional_string_prop(node, "recto").map(str::to_owned),
         verso: optional_string_prop(node, "verso").map(str::to_owned),
         target: optional_string_prop(node, "target").map(str::to_owned),
+        scope,
         folio_style,
         suppress_first,
         format: optional_string_prop(node, "format").map(str::to_owned),

@@ -135,8 +135,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "axp-core"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8fb046128abd4e473672bc545f17c84d157c6a6b1e0de2d38fc91d7bd8e4d07"
 dependencies = [
  "axp-proto",
  "axp-sandbox",
@@ -156,8 +157,9 @@ dependencies = [
 
 [[package]]
 name = "axp-proto"
-version = "1.0.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "1.0.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c21754af0b3d7689dabb66be5a2a5450bb9ef4d2e0a0af1fdc50019e1613c907"
 dependencies = [
  "rkyv",
  "serde",
@@ -166,8 +168,9 @@ dependencies = [
 
 [[package]]
 name = "axp-sandbox"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05d13bd9afaf3f968d05dc6e0888f86661a709d57dc7d4be0066c95d56d1086b"
 dependencies = [
  "axp-proto",
  "crc32fast",
@@ -185,8 +188,9 @@ dependencies = [
 
 [[package]]
 name = "axp-studio"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ec0d0ad3b063a6a861b8e0c5dba90261c193f1bc581613941bce6d3109661cd"
 dependencies = [
  "axp-core",
  "axp-proto",
@@ -202,8 +206,9 @@ dependencies = [
 
 [[package]]
 name = "axp-transport"
-version = "0.11.0"
-source = "git+https://github.com/ml-rust/axp.git?rev=8aa5b935f462aa035a087c2d3190e34afcd11f29#8aa5b935f462aa035a087c2d3190e34afcd11f29"
+version = "0.11.0-beta.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7e4f18bea126cb19418e7209e8cda27343eb0ebb27292f448c2e9921f1cfe79"
 dependencies = [
  "async-stream",
  "axp-core",
@@ -1258,10 +1263,31 @@ checksum = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0"
 dependencies = [
  "displaydoc",
  "litemap",
+ "serde",
  "tinystr",
  "writeable",
  "zerovec",
 ]
+
+[[package]]
+name = "icu_locale_fallback"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "406e9ae5b95d8aa37db6293405931b766a6172d1848daee22d70eb44aa78a43c"
+dependencies = [
+ "icu_locale_core",
+ "icu_locale_fallback_data",
+ "icu_provider",
+ "potential_utf",
+ "tinystr",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_locale_fallback_data"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3632ebbd0c5c3637ba1a40bdf8288f2cb9d2268e73441a69d5fc73d7cfbaa87c"
 
 [[package]]
 name = "icu_normalizer"
@@ -1312,12 +1338,38 @@ checksum = "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514"
 dependencies = [
  "displaydoc",
  "icu_locale_core",
+ "serde",
+ "stable_deref_trait",
  "writeable",
  "yoke",
  "zerofrom",
  "zerotrie",
  "zerovec",
 ]
+
+[[package]]
+name = "icu_segmenter"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61b195dc605f81aa181bec9b3bd14e26cc71b903e4644f6af578ca9772c7a710"
+dependencies = [
+ "core_maths",
+ "icu_collections",
+ "icu_locale_fallback",
+ "icu_provider",
+ "icu_segmenter_data",
+ "potential_utf",
+ "smallvec",
+ "utf8_iter",
+ "zerotrie",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_segmenter_data"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3"
 
 [[package]]
 name = "idna"
@@ -1920,6 +1972,8 @@ version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661"
 dependencies = [
+ "serde_core",
+ "writeable",
  "zerovec",
 ]
 
@@ -2831,6 +2885,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
+ "serde_core",
  "zerovec",
 ]
 
@@ -3279,35 +3334,23 @@ dependencies = [
 
 [[package]]
 name = "vt100"
-version = "0.15.2"
+version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84cd863bf0db7e392ba3bd04994be3473491b31e66340672af5d11943c6274de"
+checksum = "054ff75fb8fa83e609e685106df4faeffdf3a735d3c74ebce97ec557d5d36fd9"
 dependencies = [
  "itoa",
- "log",
- "unicode-width 0.1.14",
+ "unicode-width 0.2.3",
  "vte",
 ]
 
 [[package]]
 name = "vte"
-version = "0.11.1"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5022b5fbf9407086c180e9557be968742d839e68346af7792b8592489732197"
+checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
 dependencies = [
  "arrayvec",
- "utf8parse",
- "vte_generate_state_changes",
-]
-
-[[package]]
-name = "vte_generate_state_changes"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e369bee1b05d510a7b4ed645f5faa90619e05437111783ea5848f28d97d3c2e"
-dependencies = [
- "proc-macro2",
- "quote",
+ "memchr",
 ]
 
 [[package]]
@@ -3637,7 +3680,26 @@ dependencies = [
  "oxidoc-highlight",
  "serde",
  "ttf-parser 0.25.1",
+ "url",
  "zenith-geometry",
+]
+
+[[package]]
+name = "zenith-core-engine"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zenith-core",
+ "zenith-tx",
+]
+
+[[package]]
+name = "zenith-core-wasm"
+version = "0.4.0"
+dependencies = [
+ "serde_json",
+ "zenith-core-engine",
 ]
 
 [[package]]
@@ -3683,6 +3745,9 @@ dependencies = [
 [[package]]
 name = "zenith-embed"
 version = "0.4.0"
+dependencies = [
+ "zenith-core-engine",
+]
 
 [[package]]
 name = "zenith-fonts-fallback"
@@ -3700,9 +3765,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenith-intl"
+version = "0.4.0"
+
+[[package]]
 name = "zenith-layout"
 version = "0.4.0"
 dependencies = [
+ "icu_segmenter",
  "rustybuzz 0.20.1",
  "unicode-bidi",
  "unicode-linebreak",
@@ -3742,6 +3812,7 @@ dependencies = [
  "zenith-core",
  "zenith-fonts-fallback",
  "zenith-geometry",
+ "zenith-intl",
  "zenith-layout",
  "zenith-motion",
  "zenith-perception",
@@ -3799,6 +3870,7 @@ dependencies = [
  "zenith-core",
  "zenith-fonts-fallback",
  "zenith-geometry",
+ "zenith-intl",
  "zenith-layout",
  "zenith-motion",
 ]
@@ -3923,6 +3995,7 @@ dependencies = [
  "displaydoc",
  "yoke",
  "zerofrom",
+ "zerovec",
 ]
 
 [[package]]
@@ -3931,6 +4004,7 @@ version = "0.11.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40"
 dependencies = [
+ "serde",
  "yoke",
  "zerofrom",
  "zerovec-derive",

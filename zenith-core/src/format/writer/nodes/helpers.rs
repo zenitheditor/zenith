@@ -64,6 +64,7 @@ pub(super) fn write_span(span: &TextSpan, out: &mut String, depth: usize) {
     write_opt_property_value(out, "highlight", &span.highlight);
     write_opt_bool(out, "code", &span.code);
     write_opt_str(out, "link", &span.link);
+    write_opt_str(out, "link-ref", &span.link_ref);
     write_opt_str(out, "vertical-align", &span.vertical_align);
     write_opt_str(out, "footnote-ref", &span.footnote_ref);
 
@@ -86,6 +87,10 @@ fn write_span_data_format(out: &mut String, fmt: &Option<DataFormat>) {
         DataFormat::Currency { locale, precision } => ("currency", precision, locale),
         DataFormat::Percent { precision } => ("percent", precision, &None),
         DataFormat::Number { precision } => ("number", precision, &None),
+        DataFormat::Date { locale, date_style } => {
+            write_opt_str(out, "date-style", date_style);
+            ("date", &None, locale)
+        }
     };
     out.push_str(" format=\"");
     out.push_str(name);

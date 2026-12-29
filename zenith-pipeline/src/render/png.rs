@@ -8,7 +8,6 @@ use zenith_scene::{DocumentPrep, PageCompiler, Scene};
 
 use super::compile::{PageSelection, compile_for_render, compile_local_for_render};
 use super::options::{RenderOptions, SpreadOptions};
-use super::raster::rasterize_pages;
 use crate::assets::{
     build_asset_provider_with_imports, build_font_provider_with_imports,
     disk_diagnostics_with_imports, image_sizes, read_image_sizes, resolve_text_sources,
@@ -18,8 +17,8 @@ use crate::host::Host;
 use crate::imports::ImportFiles;
 use crate::io::map_slice;
 use crate::prepare::{
-    ValidatedParts, govern_compile_diagnostics, parse_validate, parse_validate_with,
-    resolve_page_index,
+    ResolvedParts, ValidatedParts, govern_compile_diagnostics, parse_validate, resolve_page_index,
+    resolve_parts,
 };
 
 /// Scene JSON plus the diagnostics that produced it.
@@ -84,28 +83,69 @@ pub fn render_scene_json(
     page: usize,
     opts: RenderOptions<'_>,
 ) -> Result<SceneArtifact, PipelineError> {
-    let ValidatedParts {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         diagnostics: validation,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(
+            host.fs,
+            doc.to_mut(),
+            project_dir,
+            &mut text_src_diagnostics,
+        );
+    }
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, false)?;
-    let prep = DocumentPrep::new_with_overrides(
+    let img_sizes = read_image_sizes(host.fs, &doc, project_dir, &imports);
+    watch
+        .charge_image_sizes(&budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
+        &budget,
     )
-    .with_image_sizes(read_image_sizes(host.fs, &doc, project_dir, &imports));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let page_index = resolve_page_index(compiler.document(), page)?;
     let compile_result = compile_for_render(compiler.document(), &compiler, page_index, opts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    watch
+        .charge_scene(&budget, &compile_result.scene)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let json = compile_result.scene.to_json().map_err(|e| {
         PipelineError::new(
             "render.scene_serialize_failed",
@@ -113,9 +153,12 @@ pub fn render_scene_json(
             2,
         )
     })?;
+    watch
+        .charge_output(&budget, json.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let mut diagnostics = validation;
     diagnostics.extend(text_src_diagnostics);
-    diagnostics.extend(import_diagnostics);
+    diagnostics.extend(import_diagnostics.iter().cloned());
     diagnostics.extend(disk_diagnostics_with_imports(
         host.fs,
         &doc,
@@ -126,6 +169,10 @@ pub fn render_scene_json(
         compile_result.diagnostics,
         &policy,
     ));
+    let diagnostics = Diagnostic::dedup(diagnostics);
+    if opts.data_mode == zenith_core::DataMode::Delivery && Diagnostic::has_errors(&diagnostics) {
+        return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
+    }
     Ok(SceneArtifact {
         json,
         diagnostics: Diagnostic::dedup(diagnostics),
@@ -152,18 +199,24 @@ pub fn render_png(
     page: usize,
     opts: RenderOptions<'_>,
 ) -> Result<PngArtifact, PipelineError> {
-    let compiled = compile_png_page(host, src, project_dir, page, opts)?;
-    let raster_err = |e: zenith_render::RenderError| {
-        PipelineError::new("render.raster_failed", format!("render error: {e}"), 2)
-    };
-    let image = render_image_scaled(
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
+    let compiled =
+        compile_png_page_with_budget(host, src, project_dir, page, opts, &watch, &budget)?;
+    let image = zenith_render::render_image_with_budget(
         &compiled.scene,
         opts.scale,
         &compiled.fonts,
         &compiled.assets,
+        zenith_render::RasterOptions::default(),
+        &budget,
     )
-    .map_err(raster_err)?;
-    let png = encode_png(&image).map_err(raster_err)?;
+    .map_err(|e| watch.map_render_error(&budget, e, "render.raster_failed", ""))?;
+    watch.check_budget(&budget)?;
+    let png = encode_png(&image)
+        .map_err(|e| watch.map_render_error(&budget, e, "render.raster_failed", ""))?;
+    watch.charge_output(&budget, png.len())?;
     Ok(PngArtifact {
         png,
         width: image.width,
@@ -191,42 +244,82 @@ pub(super) struct PngPage {
 /// # Errors
 ///
 /// The non-raster errors of [`render_png`].
-pub(super) fn compile_png_page(
+pub(super) fn compile_png_page_with_budget(
     host: Host<'_>,
     src: &str,
     project_dir: Option<&Path>,
     page: usize,
     opts: RenderOptions<'_>,
+    watch: &super::guard::LimitWatch<'_>,
+    budget: &zenith_core::RenderBudget<'_>,
 ) -> Result<PngPage, PipelineError> {
-    let ValidatedParts {
+    let ResolvedParts {
         mut doc,
         policy,
         imports,
         diagnostics: validation,
         import_diagnostics,
         import_files,
-    } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+        has_text_sources,
+    } = resolve_parts(
+        host,
+        src,
+        opts.parsed,
+        project_dir,
+        opts.flags,
+        opts.prepared,
+    )?;
+    let import_files = import_files.into_owned();
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
     let mut text_src_diagnostics: Vec<Diagnostic> = Vec::new();
-    resolve_text_sources(host.fs, &mut doc, project_dir, &mut text_src_diagnostics);
+    if has_text_sources {
+        resolve_text_sources(
+            host.fs,
+            doc.to_mut(),
+            project_dir,
+            &mut text_src_diagnostics,
+        );
+    }
     let fonts = build_font_provider_with_imports(host, &doc, project_dir, &imports, opts.locked)?;
     let assets = match project_dir {
         Some(dir) => build_asset_provider_with_imports(host.fs, &doc, dir, &imports, opts.locked)?,
         None => BytesAssetProvider::new(),
     };
-    let prep = DocumentPrep::new_with_overrides(
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
+        opts.data_mode,
+        opts.link_policy,
+        budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let page_index = resolve_page_index(compiler.document(), page)?;
     let compile_result = compile_for_render(compiler.document(), &compiler, page_index, opts);
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    watch
+        .charge_scene(budget, &compile_result.scene)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let mut diagnostics = validation;
     diagnostics.extend(text_src_diagnostics);
-    diagnostics.extend(import_diagnostics);
+    diagnostics.extend(import_diagnostics.iter().cloned());
     diagnostics.extend(disk_diagnostics_with_imports(
         host.fs,
         &doc,
@@ -237,6 +330,10 @@ pub(super) fn compile_png_page(
         compile_result.diagnostics,
         &policy,
     ));
+    let diagnostics = Diagnostic::dedup(diagnostics);
+    if opts.data_mode == zenith_core::DataMode::Delivery && Diagnostic::has_errors(&diagnostics) {
+        return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
+    }
     let page_count = compiler.page_count();
     Ok(PngPage {
         scene: compile_result.scene,
@@ -265,20 +362,42 @@ pub fn render_png_pages(
     project_dir: Option<&Path>,
     opts: RenderOptions<'_>,
 ) -> Result<PngPagesArtifact, PipelineError> {
-    let rasters = rasterize_pages(host, src, project_dir, PageSelection::All, opts, &|_| {
-        Ok(opts.scale)
-    })?;
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
+    let rasters = super::raster::rasterize_pages_with_budget(
+        host,
+        src,
+        project_dir,
+        PageSelection::All,
+        opts,
+        &|_| Ok(opts.scale),
+        (&watch, &budget),
+    )?;
     // Pages encode through the runner; results stay in page order.
-    let encoded = map_slice(host.runner, &rasters.images, encode_png);
+    let encoded = map_slice(host.runner, &rasters.images, |img| {
+        if !budget.proceed() {
+            return None;
+        }
+        Some(encode_png(img))
+    });
+    watch.check_budget(&budget)?;
     let mut pages = Vec::with_capacity(encoded.len());
-    for (png, page) in encoded.into_iter().zip(&rasters.page_numbers) {
-        pages.push(png.map_err(|e| {
+    for (maybe_png, page) in encoded.into_iter().zip(&rasters.page_numbers) {
+        let Some(png) = maybe_png else {
+            return Err(
+                watch.limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+            );
+        };
+        let bytes = png.map_err(|e| {
             PipelineError::new(
                 "render.raster_failed",
                 format!("render error on page {page}: {e}"),
                 2,
             )
-        })?);
+        })?;
+        watch.charge_output(&budget, bytes.len())?;
+        pages.push(bytes);
     }
     Ok(PngPagesArtifact {
         pages,
@@ -314,6 +433,8 @@ pub fn render_png_spread(
         locked,
         flags,
         data,
+        data_mode,
+        link_policy,
         construction_overlay,
         scale,
     } = opts;
@@ -344,12 +465,26 @@ pub fn render_png_spread(
     let render_opts = RenderOptions::new(flags)
         .with_locked(locked)
         .with_data(data)
+        .with_data_mode(data_mode)
+        .with_link_policy(link_policy)
         .with_construction_overlay(construction_overlay);
-    let prep = DocumentPrep::new(&doc, data, Some(&scene_imports)).with_image_sizes(image_sizes(
+    let prep = DocumentPrep::new_with_delivery(
         &doc,
-        Some(&imports),
-        &assets,
-    ));
+        data,
+        Some(&scene_imports),
+        None,
+        data_mode,
+        link_policy,
+    )
+    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    if data_mode == zenith_core::DataMode::Delivery
+        && Diagnostic::has_errors(prep.shared_diagnostics())
+    {
+        return Err(
+            PipelineError::blocked(prep.shared_diagnostics().to_vec(), 2)
+                .with_import_files(import_files),
+        );
+    }
     let compiler = PageCompiler::new(&prep, &fonts);
     let index_a = resolve_page_index(compiler.document(), page_a)?;
     let index_b = resolve_page_index(compiler.document(), page_b)?;

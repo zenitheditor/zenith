@@ -92,6 +92,7 @@ pub(super) fn shape_with_fallback_in(
     fallbacks: FallbackSlots<'_>,
     req: &ShapeRequest<'_>,
     notes: &dyn FontProvider,
+    capture_noted: Option<&mut Vec<(char, Option<String>)>>,
 ) -> Result<Option<FallbackResult>, LayoutError> {
     let store = cache.store();
     let primary_data = store
@@ -163,11 +164,24 @@ pub(super) fn shape_with_fallback_in(
                 }
                 // Coverage uses ttf-parser's `Face::glyph_index`, exposed on
                 // `rustybuzz::Face` via Deref. Each probe parses at most once.
-                let covering = fallback_slots.iter().copied().find(|&slot| {
-                    cache
-                        .face(slot)
-                        .is_some_and(|face| face.glyph_index(ch).is_some())
-                });
+                // Prefer the covering fallback face whose weight is closest to
+                // the primary face's weight; `min_by_key` keeps chain order on
+                // ties so weight-400 documents stay byte-identical.
+                let target_weight = primary_face.weight().to_number();
+                let covering = fallback_slots
+                    .iter()
+                    .copied()
+                    .filter(|&slot| {
+                        cache
+                            .face(slot)
+                            .is_some_and(|face| face.glyph_index(ch).is_some())
+                    })
+                    .min_by_key(|&slot| {
+                        cache
+                            .face(slot)
+                            .map(|f| f.weight().to_number().abs_diff(target_weight))
+                            .unwrap_or(u16::MAX)
+                    });
                 match covering {
                     Some(slot) => {
                         if store
@@ -280,6 +294,9 @@ pub(super) fn shape_with_fallback_in(
             })
             .collect();
         notes.note_fallback_glyphs(&noted);
+        if let Some(out) = capture_noted {
+            out.extend(noted.iter().map(|&(ch, id)| (ch, id.map(str::to_owned))));
+        }
     }
 
     Ok(Some(FallbackResult {

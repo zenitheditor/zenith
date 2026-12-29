@@ -11,6 +11,10 @@ fn options(flags: &PolicyFlags) -> RenderOptions<'_> {
         subset: true,
         flags,
         data: None,
+        data_mode: zenith_core::DataMode::Preview,
+        link_policy: None,
+        lang: None,
+        direction: None,
         construction_overlay: false,
         scale: 1.0,
         raster_scale: 1.0,
@@ -22,6 +26,8 @@ fn options(flags: &PolicyFlags) -> RenderOptions<'_> {
         parsed: None,
         token_overrides: None,
         pdf_metadata: None,
+        limits: zenith_pipeline::RenderLimits::default(),
+        prepared: None,
     }
 }
 

@@ -5,7 +5,7 @@ use zenith_core::{Diagnostic, TableNode};
 
 use super::super::text::MeasureEnv;
 use super::super::util::resolve_property_dimension_px;
-use super::layout::{GridDims, TableLayout, compute_table_layout};
+use super::layout::{GridDims, TableLayout, compute_table_layout_with_budget};
 use super::place::place_cells;
 
 /// The natural `(w, h)` of `table`, in px.
@@ -35,7 +35,7 @@ pub(in crate::compile) fn table_natural_size(
         col_widths,
         row_heights,
         row_natural: _,
-    } = compute_table_layout(
+    } = compute_table_layout_with_budget(
         &table.columns,
         &placed,
         GridDims {
@@ -47,7 +47,7 @@ pub(in crate::compile) fn table_natural_size(
             table_h: f64::INFINITY,
         },
         env,
-        &mut scratch,
+        (&mut scratch, &zenith_core::RenderBudget::unlimited()),
         header_rows,
         table.header_style.as_deref(),
     );

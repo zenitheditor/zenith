@@ -250,6 +250,8 @@ impl<'e, 'a> Ctx<'e, 'a> {
         }
         let opts = ViewOptions {
             data: self.env.data,
+            data_mode: zenith_core::DataMode::Preview,
+            link_policy: None,
             lint: false,
             raster,
             viewport,

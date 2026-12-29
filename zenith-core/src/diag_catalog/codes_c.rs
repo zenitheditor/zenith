@@ -47,9 +47,29 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Recipe palette references an unknown or non-color token.",
     ),
     info(
+        "render.fields_serialize_failed",
+        Severity::Error,
+        "Serializing template field discovery JSON failed.",
+    ),
+    info(
+        "render.clock_missing",
+        Severity::Error,
+        "A render timeout was configured without a host clock.",
+    ),
+    info(
         "render.icc_read_failed",
         Severity::Error,
         "Reading the requested `--icc-profile` file failed.",
+    ),
+    info(
+        "render.invalid_language",
+        Severity::Error,
+        "Provided BCP 47 language tag is invalid.",
+    ),
+    info(
+        "render.limit_exceeded",
+        Severity::Error,
+        "Render exceeded a configured page, memory, or time limit.",
     ),
     info(
         "render.no_pages",
@@ -60,6 +80,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "render.page_out_of_range",
         Severity::Error,
         "Requested page index is outside the document.",
+    ),
+    info(
+        "render.prepared_mismatch",
+        Severity::Error,
+        "Prepared template does not match the render source, project directory, or policy flags.",
     ),
     info(
         "render.raster_failed",
@@ -294,9 +319,84 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Table `h-align` value is not recognized.",
     ),
     info(
+        "table.footer_exceeds_page",
+        Severity::Warning,
+        "Table footer height leaves no room for body rows on a page.",
+    ),
+    info(
+        "table.header_footer_overflow",
+        Severity::Warning,
+        "Table `header-rows` + `footer-rows` exceeds the total row count.",
+    ),
+    info(
+        "table.invalid_footer_show",
+        Severity::Error,
+        "Table `footer-show` value is not recognized (allowed values: `last`, `every`).",
+    ),
+    info(
+        "table.invalid_keep_with_total",
+        Severity::Error,
+        "Table `keep-with-total` value must be a positive integer (>= 1).",
+    ),
+    info(
+        "table.keep_with_total_unmet",
+        Severity::Advisory,
+        "Table could not keep the requested number of body rows with the final footer.",
+    ),
+    info(
+        "table.keep_with_total_unused",
+        Severity::Warning,
+        "Table `keep-with-total` has no effect without `footer-rows >= 1` and `paginate=#true` or `flows`.",
+    ),
+    info(
         "table.invalid_v_align",
         Severity::Error,
         "Table `v-align` value is not recognized.",
+    ),
+    info(
+        "table.group_invalid",
+        Severity::Error,
+        "Table grouping declaration (`group-by`, `group-header`, `group-footer`) is malformed or misplaced.",
+    ),
+    info(
+        "table.group_not_contiguous",
+        Severity::Warning,
+        "A table `group-by` value reappears later in the list and produces a second subtotal.",
+    ),
+    info(
+        "table.sum_invalid_value",
+        Severity::Error,
+        "A row in a summed table column has missing or non-numeric bound data.",
+    ),
+    info(
+        "table.sum_mixed_currency",
+        Severity::Error,
+        "A summed table column mixes values with different currency codes.",
+    ),
+    info(
+        "table.sum_mixed_kind",
+        Severity::Error,
+        "A summed table column mixes monetary and plain decimal values.",
+    ),
+    info(
+        "table.sum_mixed_scale",
+        Severity::Error,
+        "A summed table column mixes plain decimal values with different scales.",
+    ),
+    info(
+        "table.sum_overflow",
+        Severity::Error,
+        "Exact `i128` addition overflowed while summing a table column.",
+    ),
+    info(
+        "table.aggregate_absent_on_page",
+        Severity::Advisory,
+        "A table aggregate field was skipped on a page without its target table, or had no value yet on that page (such as brought-forward on page 1 or page on an empty slice).",
+    ),
+    info(
+        "table.verify_total_mismatch",
+        Severity::Error,
+        "Final table aggregate value does not equal the caller-supplied expected value.",
     ),
     info(
         "text-exclusion.unresolved_ref",
@@ -324,6 +424,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Text `v-align` value is not recognized.",
     ),
     info(
+        "text.line_height_clips_glyphs",
+        Severity::Warning,
+        "Glyphs extend past a clipped table cell (e.g. a fixed `line-height` smaller than Arabic, Thai, or Myanmar ascenders/descenders); promoted to an error in `--delivery` mode.",
+    ),
+    info(
         "text.forced_break",
         Severity::Warning,
         "A text line was force-broken during wrapping to prevent infinite layout.",
@@ -342,6 +447,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "text.overflow",
         Severity::Warning,
         "Text content overflows its box and is clipped at the box edge (`overflow=\"clip\"`, the default); the message names the box size that keeps the type scale and the font size that fits.",
+    ),
+    info(
+        "text.sea_linebreak_unavailable",
+        Severity::Warning,
+        "Text contains Southeast Asian script (Thai/Lao/Myanmar/Khmer) and overflows its box because LSTM line breaking is not compiled in; rebuild with `--features sea` (or `extended`).",
     ),
     info(
         "text.src_missing",

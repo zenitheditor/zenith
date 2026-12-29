@@ -16,6 +16,7 @@ use super::super::boxes::Expansion;
 use super::super::font_ns::NamespacedFontProvider;
 use super::super::imports::{ImportSource, parse_import_source, stamp_import};
 use super::super::intrinsic::lower_expanded;
+use super::super::util::estimated_nodes_bytes;
 use super::super::util::{is_identity_transform, resolve_geometry_px};
 use super::super::{NodeCtx, RenderCtx};
 use super::group::{compile_group, group_children_bounds};
@@ -78,6 +79,10 @@ pub(in crate::compile) fn compile_instance(
         return;
     };
 
+    let node_bytes = estimated_nodes_bytes(&component.children);
+    if !cx.budget.proceed() || !cx.budget.charge(node_bytes) {
+        return;
+    }
     // Clone the component subtree (the stored definition is never mutated),
     // apply overrides against LOCAL ids, then prefix ids with the instance id.
     let mut children = expand_local(component, instance);
@@ -108,6 +113,7 @@ pub(in crate::compile) fn compile_instance(
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
                 motion_shift: ctx.motion_shift,
+                direction: ctx.direction,
             };
             if is_identity_transform(sx, sy, tx, ty) {
                 compile_group(
@@ -228,6 +234,10 @@ fn compile_imported_instance(
         return;
     };
 
+    let node_bytes = estimated_nodes_bytes(&component.children);
+    if !cx.budget.proceed() || !cx.budget.charge(node_bytes) {
+        return;
+    }
     let mut children = expand_imported(component, instance, import_id, cx.resolved);
 
     // Route the imported subtree's font resolution through a namespaced wrapper:
@@ -255,6 +265,7 @@ fn compile_imported_instance(
         emit_node_groups: cx.emit_node_groups,
         page_motion: cx.page_motion,
         motion_states: cx.motion_states,
+        budget: cx.budget,
     };
 
     let mut imported_diagnostics: Vec<Diagnostic> = Vec::new();
@@ -295,6 +306,7 @@ fn compile_imported_instance(
                 baseline_grid: ctx.baseline_grid,
                 page_origin: ctx.page_origin,
                 motion_shift: ctx.motion_shift,
+                direction: ctx.direction,
             };
             if is_identity_transform(sx, sy, tx, ty) {
                 compile_group(

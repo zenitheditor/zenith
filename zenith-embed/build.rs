@@ -20,17 +20,39 @@ fn fnv1a_128_hex(chunks: &[&[u8]]) -> String {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/zenith-embed.js");
+    let parts = [
+        "assets/src/01-core.js",
+        "assets/src/02-state.js",
+        "assets/src/03-blocks.js",
+        "assets/src/04-preview.js",
+        "assets/src/05-element.js",
+    ];
+    for p in parts {
+        println!("cargo:rerun-if-changed={p}");
+    }
     println!("cargo:rerun-if-changed=assets/zenith-embed.css");
 
-    let js = fs::read("assets/zenith-embed.js").expect("failed to read assets/zenith-embed.js");
+    let mut js_text = String::new();
+    for p in parts {
+        let chunk = fs::read_to_string(p).unwrap_or_else(|e| panic!("failed to read {p}: {e}"));
+        for line in chunk.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            js_text.push_str(trimmed);
+            js_text.push('\n');
+        }
+    }
+    let js = js_text.into_bytes();
     let css = fs::read("assets/zenith-embed.css").expect("failed to read assets/zenith-embed.css");
     let digest = fnv1a_128_hex(&[&js, &css]);
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
-    let dest = out_dir.join("asset_hash.rs");
+    fs::write(out_dir.join("zenith-embed.js"), &js)
+        .expect("failed to write joined zenith-embed.js");
     let content = format!(
         "/// Compile-time hex digest of `EMBED_JS` and `EMBED_CSS` for cache busting.\npub const ASSET_HASH: &str = \"{digest}\";\n"
     );
-    fs::write(dest, content).expect("failed to write asset_hash.rs");
+    fs::write(out_dir.join("asset_hash.rs"), content).expect("failed to write asset_hash.rs");
 }

@@ -245,6 +245,13 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
     write_opt_str(out, "flows", &t.flows);
     write_opt_bool(out, "paginate", &t.paginate);
     write_opt_bool(out, "repeat-header", &t.repeat_header);
+    if let Some(n) = t.footer_rows {
+        let _ = write!(out, " footer-rows={n}");
+    }
+    write_opt_str(out, "footer-show", &t.footer_show);
+    if let Some(n) = t.keep_with_total {
+        let _ = write!(out, " keep-with-total={n}");
+    }
     write_opt_property_value(out, "gap", &t.gap);
     write_opt_property_value(out, "cell-padding", &t.cell_padding);
     write_opt_str(out, "border-collapse", &t.border_collapse);
@@ -273,6 +280,21 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
     }
 
     out.push_str(" {\n");
+    for agg in &t.aggregates {
+        indent(out, depth + 1);
+        out.push_str("aggregate");
+        write_opt_str(out, "id", &Some(agg.id.clone()));
+        write_opt_str(out, "op", &Some(agg.op.as_str().to_owned()));
+        write_opt_str(out, "field", &agg.field);
+        out.push('\n');
+    }
+    for v in &t.verifies {
+        indent(out, depth + 1);
+        out.push_str("verify");
+        write_opt_str(out, "aggregate", &Some(v.aggregate.clone()));
+        write_opt_str(out, "expected", &Some(v.expected.clone()));
+        out.push('\n');
+    }
     for col in &t.columns {
         indent(out, depth + 1);
         out.push_str("column");
@@ -297,6 +319,9 @@ fn write_table_row(r: &TableRow, out: &mut String, depth: usize) {
     indent(out, depth);
     out.push_str("row");
     write_opt_str(out, "repeat", &r.repeat);
+    write_opt_str(out, "group-by", &r.group_by);
+    write_opt_str(out, "group-header", &r.group_header);
+    write_opt_str(out, "group-footer", &r.group_footer);
 
     // Unknown properties in sorted key order (BTreeMap iteration is sorted).
     for (key, prop) in &r.unknown_props {

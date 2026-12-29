@@ -32,7 +32,7 @@ env:
   # user namespaces its sandbox needs, so the tests pass `--no-sandbox`.
   ZENITH_E2E_NO_SANDBOX: "1"
   # Omit `nvenc` (CUDA) on CPU runners because `cudarc` requires `nvcc`.
-  ZENITH_CI_FEATURES: "zenith-tool/http,zenith-core/bundled-fonts-extended,zenith-fonts-fallback/embed,zenith-editor-wasm/bundled-fonts-extended"
+  ZENITH_CI_FEATURES: "zenith-tool/http,zenith-core/bundled-fonts-extended,zenith-fonts-fallback/embed,zenith-tool/extended,zenith-editor-wasm/bundled-fonts-extended"
 
 jobs:
   lint:

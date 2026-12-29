@@ -113,6 +113,8 @@ pub(crate) const TEXT_KNOWN_PROPS: &[&str] = &[
     // family of recognized text/span props is documented in one place).
     "data-ref",
     "data_ref",
+    "link-ref",
+    "link_ref",
     "precision",
     "locale",
 ];

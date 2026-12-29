@@ -6,6 +6,7 @@ members = [
     "zenith-raster",
     "zenith-perception",
     "zenith-geometry",
+    "zenith-intl",
     "zenith-motion",
     "zenith-fonts-fallback",
     "zenith-scene",
@@ -19,6 +20,8 @@ members = [
     "zenith-editor",
     "zenith-editor/benches",
     "zenith-editor-wasm",
+    "zenith-core-engine",
+    "zenith-core-wasm",
     "zenith-axp",
     "zenith-embed",
 ]
@@ -41,11 +44,12 @@ publish = true
 # Default features off: the bundled-font set is chosen per binary. A crate that
 # needs the full set (the CLI) adds `features = ["bundled-fonts-extended"]`.
 # Test builds of library crates add it as a dev-dependency.
-zenith-core = { version = "=0.4.0", path = "zenith-core", default-features = false }
+zenith-core = { version = "=0.4.0", path = "zenith-core", default-features = false, features = ["bundled-fonts", "local-fonts", "syntax-highlight", "link-policy"] }
 zenith-layout = { version = "=0.4.0", path = "zenith-layout" }
 zenith-raster = { version = "=0.4.0", path = "zenith-raster" }
 zenith-perception = { version = "=0.4.0", path = "zenith-perception" }
 zenith-geometry = { version = "=0.4.0", path = "zenith-geometry" }
+zenith-intl = { version = "=0.4.0", path = "zenith-intl" }
 zenith-motion = { version = "=0.4.0", path = "zenith-motion" }
 zenith-scene = { version = "=0.4.0", path = "zenith-scene" }
 zenith-render = { version = "=0.4.0", path = "zenith-render" }
@@ -56,10 +60,10 @@ zenith-producers = { version = "=0.4.0", path = "zenith-producers" }
 zenith-pipeline = { version = "=0.4.0", path = "zenith-pipeline" }
 zenith-editor = { version = "=0.4.0", path = "zenith-editor" }
 zenith-axp = { version = "=0.4.0", path = "zenith-axp" }
-axp-core = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29", default-features = false }
-axp-proto = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29" }
-axp-studio = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29" }
-axp-transport = { git = "https://github.com/ml-rust/axp.git", rev = "8aa5b935f462aa035a087c2d3190e34afcd11f29", default-features = false }
+axp-core = { version = "=0.11.0-beta.7", default-features = false }
+axp-proto = { version = "=1.0.0-beta.7" }
+axp-studio = { version = "=0.11.0-beta.7" }
+axp-transport = { version = "=0.11.0-beta.7", default-features = false }
 # Default features off: the 6.7 MB of fallback font bytes is chosen per
 # binary. The CLI adds `features = ["embed"]`. The browser module does not.
 zenith-fonts-fallback = { version = "=0.4.0", path = "zenith-fonts-fallback", default-features = false }

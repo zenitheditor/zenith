@@ -78,7 +78,7 @@ pub struct ImportEdge {
 }
 
 /// Parsed import graph plus diagnostics and edge records from traversal.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct LoadedImportGraph {
     pub(super) diagnostics: Vec<Diagnostic>,
     pub(super) documents: BTreeMap<String, Document>,

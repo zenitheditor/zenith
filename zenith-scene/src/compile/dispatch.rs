@@ -44,6 +44,9 @@ pub(in crate::compile) fn compile_node(
     connector_strokes: &mut Vec<usize>,
     ctx: RenderCtx,
 ) -> f64 {
+    if !cx.budget.proceed() {
+        return 0.0;
+    }
     // Non-printing guide nodes (`role="guide"`) are excluded from render output
     // entirely — including their subtree when the guide is a group/frame.
     if node.role() == Some("guide") {
@@ -196,6 +199,7 @@ fn compile_kind(
         emit_node_groups: _,
         page_motion: _,
         motion_states: _,
+        budget: _,
     } = cx;
 
     match node {
@@ -401,6 +405,7 @@ fn compile_kind(
                     image_sizes,
                     boxes,
                     backdrop,
+                    budget: cx.budget,
                 },
                 commands,
                 diagnostics,

@@ -585,6 +585,39 @@ pub(in crate::validate::check) fn check_table(
             .with_fix(replace_value_fix("border-collapse", bc, BORDER_COLLAPSES)),
         );
     }
+    if let Some(n) = t.keep_with_total {
+        if n == 0 {
+            diagnostics.push(Diagnostic::error(
+                "table.invalid_keep_with_total",
+                format!(
+                    "table '{}': invalid keep-with-total value 0 — must be a positive integer (>= 1)",
+                    t.id
+                ),
+                t.source_span,
+                Some(t.id.clone()),
+            ));
+        } else {
+            let has_footer = t.footer_rows.unwrap_or(0) >= 1;
+            let flows_or_paginates = t.paginate == Some(true) || t.flows.is_some();
+            if !has_footer || !flows_or_paginates {
+                let reason = match (has_footer, flows_or_paginates) {
+                    (false, false) => "has no footer-rows and neither paginates nor flows",
+                    (false, true) => "has no footer-rows (>= 1)",
+                    (true, false) => "neither paginates nor flows",
+                    (true, true) => "",
+                };
+                diagnostics.push(Diagnostic::warning(
+                    "table.keep_with_total_unused",
+                    format!(
+                        "table '{}': keep-with-total={n} has no effect because the table {reason}",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+        }
+    }
 
     // Per-cell enum checks, mirroring the table-level checks.
     for row in &t.rows {
@@ -684,6 +717,71 @@ pub(in crate::validate::check) fn check_table(
         }
     }
 
+    // ── Table aggregates & verify declarations ─────────────────────
+    {
+        let mut agg_ids: BTreeSet<&str> = BTreeSet::new();
+        for agg in &t.aggregates {
+            if !agg_ids.insert(agg.id.as_str()) {
+                diagnostics.push(Diagnostic::error(
+                    "id.duplicate",
+                    format!(
+                        "table '{}' declares duplicate aggregate id '{}'",
+                        t.id, agg.id
+                    ),
+                    agg.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+            match agg.op {
+                crate::ast::node::AggregateOp::Sum
+                | crate::ast::node::AggregateOp::First
+                | crate::ast::node::AggregateOp::Last
+                | crate::ast::node::AggregateOp::Min
+                | crate::ast::node::AggregateOp::Max => {
+                    if agg.field.as_deref().is_none_or(str::is_empty) {
+                        diagnostics.push(Diagnostic::error(
+                            "table.sum_invalid_value",
+                            format!(
+                                "table '{}' aggregate '{}': op=\"{}\" requires a field name",
+                                t.id,
+                                agg.id,
+                                agg.op.as_str()
+                            ),
+                            agg.source_span,
+                            Some(t.id.clone()),
+                        ));
+                    }
+                }
+                crate::ast::node::AggregateOp::Count => {
+                    if agg.field.is_some() {
+                        diagnostics.push(Diagnostic::error(
+                            "table.sum_invalid_value",
+                            format!(
+                                "table '{}' aggregate '{}': op=\"count\" does not take a field attribute",
+                                t.id, agg.id
+                            ),
+                            agg.source_span,
+                            Some(t.id.clone()),
+                        ));
+                    }
+                }
+            }
+        }
+        for v in &t.verifies {
+            if !agg_ids.contains(v.aggregate.as_str()) {
+                diagnostics.push(Diagnostic::error(
+                    "table.verify_total_mismatch",
+                    format!(
+                        "table '{}': verify references unknown aggregate '{}'",
+                        t.id, v.aggregate
+                    ),
+                    v.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+        }
+    }
+
     // ── Cell-span consistency ──────────────────────────────────────
     // HTML-table cell flow: place each cell in the next free column of
     // its row, honoring colspan/rowspan via a BTreeSet occupancy grid
@@ -736,6 +834,210 @@ pub(in crate::validate::check) fn check_table(
                 }
             }
             col_cursor += cs;
+        }
+    }
+    check_table_groups(t, diagnostics);
+}
+
+/// Validate `repeat` + `group-by`, `group-header`, and `group-footer` rows:
+/// - empty names on any group attribute
+/// - at most one of `repeat` / `group-header` / `group-footer` per row
+/// - `group-by` requires `repeat`
+/// - `group-header="<k>"` runs must sit directly before `row repeat="<k>" group-by="..."`
+/// - `group-footer="<k>"` runs must sit directly after `row repeat="<k>" group-by="..."`
+/// - no `rowspan` may cross into or out of a group-header / repeat+group-by / group-footer block
+fn check_table_groups(t: &TableNode, diagnostics: &mut Vec<Diagnostic>) {
+    let n = t.rows.len();
+    let hdr_count = (t.header_rows.unwrap_or(0) as usize).min(n);
+    let ftr_count = (t.footer_rows.unwrap_or(0) as usize).min(n.saturating_sub(hdr_count));
+    let ftr_start = n.saturating_sub(ftr_count);
+
+    for (r, row) in t.rows.iter().enumerate() {
+        let roles = usize::from(row.repeat.is_some())
+            + usize::from(row.group_header.is_some())
+            + usize::from(row.group_footer.is_some());
+        if roles > 1 {
+            diagnostics.push(Diagnostic::error(
+                "table.group_invalid",
+                format!(
+                    "table '{}': row {r} may declare at most one of repeat, group-header, or group-footer",
+                    t.id
+                ),
+                row.source_span,
+                Some(t.id.clone()),
+            ));
+        }
+        let is_group_row =
+            row.group_header.is_some() || row.group_footer.is_some() || row.group_by.is_some();
+        if is_group_row && r < hdr_count {
+            diagnostics.push(Diagnostic::error(
+                "table.group_invalid",
+                format!(
+                    "table '{}': row {r} declares grouping inside header-rows={hdr_count}",
+                    t.id
+                ),
+                row.source_span,
+                Some(t.id.clone()),
+            ));
+        }
+        if is_group_row && ftr_count > 0 && r >= ftr_start {
+            diagnostics.push(Diagnostic::error(
+                "table.group_invalid",
+                format!(
+                    "table '{}': row {r} declares grouping inside footer-rows={ftr_count}",
+                    t.id
+                ),
+                row.source_span,
+                Some(t.id.clone()),
+            ));
+        }
+        if let Some(gb) = row.group_by.as_deref() {
+            if gb.is_empty() {
+                diagnostics.push(Diagnostic::error(
+                    "table.group_invalid",
+                    format!("table '{}': row {r} has an empty group-by field name", t.id),
+                    row.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+            if row.repeat.is_none() {
+                diagnostics.push(Diagnostic::error(
+                    "table.group_invalid",
+                    format!("table '{}': row {r} declares group-by without repeat", t.id),
+                    row.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+        }
+        if let Some(k) = row.group_header.as_deref()
+            && k.is_empty()
+        {
+            diagnostics.push(Diagnostic::error(
+                "table.group_invalid",
+                format!("table '{}': row {r} has an empty group-header key", t.id),
+                row.source_span,
+                Some(t.id.clone()),
+            ));
+        }
+        if let Some(k) = row.group_footer.as_deref()
+            && k.is_empty()
+        {
+            diagnostics.push(Diagnostic::error(
+                "table.group_invalid",
+                format!("table '{}': row {r} has an empty group-footer key", t.id),
+                row.source_span,
+                Some(t.id.clone()),
+            ));
+        }
+    }
+
+    // Assign each row a block id for rowspan-boundary checking:
+    // each contiguous run of `group-header` rows, each `repeat+group-by` row,
+    // and each contiguous run of `group-footer` rows is its own block.
+    let mut block_id: Vec<Option<usize>> = vec![None; n];
+    let mut next_block = 1usize;
+    let mut i = 0usize;
+    while let Some(row) = t.rows.get(i) {
+        if let Some(key) = row.group_header.as_deref()
+            && !key.is_empty()
+        {
+            let start = i;
+            let bid = next_block;
+            next_block += 1;
+            while t
+                .rows
+                .get(i)
+                .is_some_and(|cur| cur.group_header.as_deref() == Some(key))
+            {
+                if let Some(slot) = block_id.get_mut(i) {
+                    *slot = Some(bid);
+                }
+                i += 1;
+            }
+            let ok = t
+                .rows
+                .get(i)
+                .is_some_and(|next| next.repeat.as_deref() == Some(key) && next.group_by.is_some());
+            if !ok {
+                diagnostics.push(Diagnostic::error(
+                    "table.group_invalid",
+                    format!(
+                        "table '{}': group-header row(s) {start}..{i} for '{key}' must sit directly before a row repeat=\"{key}\" group-by=\"...\"",
+                        t.id
+                    ),
+                    row.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+            continue;
+        }
+        if row.repeat.is_some() && row.group_by.is_some() {
+            let key = row.repeat.as_deref().unwrap_or("");
+            let bid = next_block;
+            next_block += 1;
+            if let Some(slot) = block_id.get_mut(i) {
+                *slot = Some(bid);
+            }
+            i += 1;
+            if !key.is_empty()
+                && t.rows
+                    .get(i)
+                    .is_some_and(|cur| cur.group_footer.as_deref() == Some(key))
+            {
+                let fbid = next_block;
+                next_block += 1;
+                while t
+                    .rows
+                    .get(i)
+                    .is_some_and(|cur| cur.group_footer.as_deref() == Some(key))
+                {
+                    if let Some(slot) = block_id.get_mut(i) {
+                        *slot = Some(fbid);
+                    }
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if let Some(key) = row.group_footer.as_deref()
+            && !key.is_empty()
+        {
+            diagnostics.push(Diagnostic::error(
+                "table.group_invalid",
+                format!(
+                    "table '{}': group-footer row {i} for '{key}' must sit directly after a row repeat=\"{key}\" group-by=\"...\"",
+                    t.id
+                ),
+                row.source_span,
+                Some(t.id.clone()),
+            ));
+        }
+        i += 1;
+    }
+
+    // Reject any rowspan that leaves its group block or enters a group block.
+    for (r, row) in t.rows.iter().enumerate() {
+        let my_block = block_id.get(r).copied().flatten();
+        for cell in &row.cells {
+            let rs = cell.rowspan.max(1) as usize;
+            if rs <= 1 {
+                continue;
+            }
+            let end = (r + rs).min(n);
+            let crosses = block_id
+                .get(r..end)
+                .is_some_and(|slice| slice.iter().any(|&b| b != my_block));
+            if crosses || (my_block.is_some() && r + rs > n) {
+                diagnostics.push(Diagnostic::error(
+                    "table.group_invalid",
+                    format!(
+                        "table '{}': cell at row {r} with rowspan {rs} leaves its group row block",
+                        t.id
+                    ),
+                    cell.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
         }
     }
 }

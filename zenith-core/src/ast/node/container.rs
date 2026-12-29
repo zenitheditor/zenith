@@ -287,12 +287,105 @@ pub struct TableCell {
     pub unknown_props: BTreeMap<String, UnknownProperty>,
 }
 
+/// Operation for a declared [`TableAggregate`].
+///
+/// All six operations (`Sum`, `Count`, `First`, `Last`, `Min`, and `Max`) are
+/// supported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AggregateOp {
+    Sum,
+    Count,
+    First,
+    Last,
+    Min,
+    Max,
+}
+
+impl AggregateOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sum => "sum",
+            Self::Count => "count",
+            Self::First => "first",
+            Self::Last => "last",
+            Self::Min => "min",
+            Self::Max => "max",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "sum" => Some(Self::Sum),
+            "count" => Some(Self::Count),
+            "first" => Some(Self::First),
+            "last" => Some(Self::Last),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+}
+
+/// A declared aggregate on a [`TableNode`], independent of displayed columns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableAggregate {
+    pub id: String,
+    pub op: AggregateOp,
+    /// Record field name for `sum`, `first`, `last`, `min`, and `max` (absent for `count`).
+    pub field: Option<String>,
+    pub source_span: Option<Span>,
+}
+
+/// A declared equality check comparing a table's final aggregate value
+/// against a caller-supplied bound data field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableVerify {
+    pub aggregate: String,
+    pub expected: String,
+    pub source_span: Option<Span>,
+}
+
+/// Kind of row inside an expanded repeating group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupRowKind {
+    Header,
+    Record,
+    Footer,
+}
+
+/// AST-only group membership mark stamped on expanded group header, record, and
+/// footer rows. Never written to KDL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupRowSource {
+    /// Source table's list key (same as `repeat`).
+    pub list_key: String,
+    /// 0-based index of the group within the table's expanded repeating block.
+    pub group_index: usize,
+    /// Whether this row is a group header, a record, or a group footer.
+    pub kind: GroupRowKind,
+}
 /// A single row in a [`TableNode`] (a `row` child), holding cells left→right.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableRow {
     /// Optional data-binding key for repeating this row over `DataContext::rows`
     /// (e.g. `repeat="items"`). `None` for ordinary static rows.
     pub repeat: Option<String>,
+    /// Optional record field name to group consecutive repeated records by
+    /// (e.g. `group-by="department"`). Valid only when `repeat` is set.
+    pub group_by: Option<String>,
+    /// Optional list key for a group header row placed directly before a
+    /// `row repeat="<key>" group-by="..."`. Expands once per group.
+    pub group_header: Option<String>,
+    /// Optional list key for a group footer row placed directly after a
+    /// `row repeat="<key>" group-by="..."`. Expands once per group.
+    pub group_footer: Option<String>,
+    /// AST-only origin `(list_key, original_row_index)` stamped when `repeat`
+    /// expands a row. Never written to KDL. Used by table sums so repeated rows
+    /// resolve bound fields directly from `DataContext::rows`.
+    pub repeat_source: Option<(String, usize)>,
+    /// AST-only group mark stamped when `repeat` + `group-by` expands rows.
+    /// Never written to KDL.
+    pub group_source: Option<GroupRowSource>,
     /// Cells in source order (left→right).
     pub cells: Vec<TableCell>,
     /// Source declaration span, when available.
@@ -325,6 +418,10 @@ pub struct TableNode {
     pub columns: Vec<TableColumn>,
     /// Row declarations, order = top→bottom.
     pub rows: Vec<TableRow>,
+    /// Declared table aggregates (`aggregate id="..." op="sum|count|first|last|min|max" [field="..."]`).
+    pub aggregates: Vec<TableAggregate>,
+    /// Declared table equality checks (`verify aggregate="..." expected="..."`).
+    pub verifies: Vec<TableVerify>,
     /// First N rows are headers: styled via `header_fill`/`header_style` and
     /// repeated atop each page slice in multi-page flow.
     pub header_rows: Option<u32>,
@@ -342,6 +439,14 @@ pub struct TableNode {
     /// auto-paginated table. `None` / `Some(true)` repeats headers (default);
     /// `Some(false)` renders headers only on the first page.
     pub repeat_header: Option<bool>,
+    /// Last N rows are footer rows (e.g. page subtotal or grand total).
+    pub footer_rows: Option<u32>,
+    /// When `footer_rows` appear in multi-page flow: `"last"` (default) shows
+    /// them only on the final page; `"every"` repeats them on every page.
+    pub footer_show: Option<String>,
+    /// Minimum number of body rows to keep with the final footer rows when the
+    /// table spans multiple pages. `None` keeps the default orphan-footer guard.
+    pub keep_with_total: Option<u32>,
     /// Uniform gutter between cells in px (token or literal).
     pub gap: Option<PropertyValue>,
     /// Inset inside each cell in px (token or literal).

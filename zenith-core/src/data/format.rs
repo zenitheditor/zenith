@@ -18,6 +18,11 @@ pub enum DataFormat {
     Percent { precision: Option<u8> },
     /// Plain number with thousands separators. `precision` defaults to 0.
     Number { precision: Option<u8> },
+    /// Civil ISO 8601 date (`YYYY-MM-DD`) formatted via `zenith-intl`.
+    Date {
+        locale: Option<String>,
+        date_style: Option<String>,
+    },
 }
 
 /// Format `raw` according to `fmt`.
@@ -30,7 +35,19 @@ pub fn format_data_value(raw: &str, fmt: &DataFormat) -> String {
         Ok(v) => v,
         Err(_) => return raw.to_owned(),
     };
+    format_f64_value(value, fmt)
+}
 
+/// Strictly format `raw` according to `fmt` for Delivery mode.
+///
+/// Returns `None` when `raw` does not parse as a finite `f64`.
+#[must_use]
+pub fn try_format_data_value(raw: &str, fmt: &DataFormat) -> Option<String> {
+    let value: f64 = raw.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    Some(format_f64_value(value, fmt))
+}
+
+fn format_f64_value(value: f64, fmt: &DataFormat) -> String {
     match fmt {
         DataFormat::Currency { precision, .. } => {
             let prec = precision.unwrap_or(2) as usize;
@@ -60,6 +77,7 @@ pub fn format_data_value(raw: &str, fmt: &DataFormat) -> String {
                 formatted
             }
         }
+        DataFormat::Date { .. } => value.to_string(),
     }
 }
 

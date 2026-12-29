@@ -64,6 +64,21 @@ pub fn compile_email_page(
     assets: &BTreeMap<String, PreloadedEmailAsset>,
     opts: EmailCompileOptions,
 ) -> EmailOutput {
+    compile_email_page_with_lang(doc, resolved, assets, opts, None, None)
+}
+
+/// Like [`compile_email_page`], with optional validated BCP 47 `lang` and
+/// explicit [`TextDirection`](zenith_core::TextDirection). When both are `None`,
+/// output is byte-identical to [`compile_email_page`].
+#[must_use]
+pub fn compile_email_page_with_lang(
+    doc: &Document,
+    resolved: &BTreeMap<String, ResolvedToken>,
+    assets: &BTreeMap<String, PreloadedEmailAsset>,
+    opts: EmailCompileOptions,
+    lang: Option<&str>,
+    direction: Option<zenith_core::TextDirection>,
+) -> EmailOutput {
     if doc.body.pages.is_empty() {
         return EmailOutput {
             html: String::new(),
@@ -108,7 +123,7 @@ pub fn compile_email_page(
         diagnostics: Vec::new(),
     };
 
-    let html = render_page_html(&mut cx, page);
+    let html = render_page_html(&mut cx, page, lang, direction);
     check_gmail_clip(html.len(), &page.id, page.source_span, &mut cx.diagnostics);
     let text = compile_email_text(doc, page, resolved);
 
@@ -120,7 +135,12 @@ pub fn compile_email_page(
     }
 }
 
-fn render_page_html(cx: &mut CompileCtx<'_>, page: &Page) -> String {
+fn render_page_html(
+    cx: &mut CompileCtx<'_>,
+    page: &Page,
+    lang: Option<&str>,
+    direction: Option<zenith_core::TextDirection>,
+) -> String {
     let title = cx
         .doc
         .project
@@ -183,8 +203,27 @@ fn render_page_html(cx: &mut CompileCtx<'_>, page: &Page) -> String {
     }
 
     let mut out = String::with_capacity(2048 + body_rows.len());
+    let has_lang_or_dir = lang.is_some() || direction.is_some();
+    let html_lang = lang.unwrap_or("en");
+    let dir_attr = if has_lang_or_dir {
+        Some(zenith_core::resolve_direction(
+            direction.unwrap_or(zenith_core::TextDirection::Auto),
+            lang,
+        ))
+    } else {
+        None
+    };
+
     out.push_str("<!DOCTYPE html>\n");
-    out.push_str("<html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n");
+    if let Some(dir) = dir_attr {
+        let _ = writeln!(
+            out,
+            "<html lang=\"{}\" dir=\"{dir}\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">",
+            escape_html(html_lang)
+        );
+    } else {
+        out.push_str("<html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n");
+    }
     out.push_str("<head>\n");
     out.push_str("<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
@@ -196,10 +235,17 @@ fn render_page_html(cx: &mut CompileCtx<'_>, page: &Page) -> String {
     out.push_str("<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->\n");
     out.push_str("<style>:root{color-scheme:light dark;supported-color-schemes:light dark;}body,table,td,p,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}table,td{mso-table-lspace:0pt;mso-table-rspace:0pt;}img{-ms-interpolation-mode:bicubic;border:0;height:auto;line-height:100%;outline:none;text-decoration:none;}</style>\n");
     out.push_str("</head>\n");
-    let _ = writeln!(
-        out,
-        "<body style=\"margin:0;padding:0;background-color:{page_bg};width:100%;\">"
-    );
+    if let Some(dir) = dir_attr {
+        let _ = writeln!(
+            out,
+            "<body dir=\"{dir}\" style=\"margin:0;padding:0;background-color:{page_bg};width:100%;\">"
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "<body style=\"margin:0;padding:0;background-color:{page_bg};width:100%;\">"
+        );
+    }
 
     if !preheader.is_empty() {
         let _ = writeln!(

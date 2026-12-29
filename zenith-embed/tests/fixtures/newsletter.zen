@@ -1,0 +1,57 @@
+zenith version=1 {
+  project id="sample.newsletter" name="Sample Newsletter"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#f6f7f9"
+    token id="color.surface" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="color.muted" type="color" value="#52525b"
+    token id="color.accent" type="color" value="#2563eb"
+    token id="color.accent_fg" type="color" value="#ffffff"
+    token id="type.h1" type="dimension" value=(px)24
+    token id="type.body" type="dimension" value=(px)15
+    token id="type.small" type="dimension" value=(px)12
+    token id="radius.md" type="dimension" value=(px)6
+    token id="weight.bold" type="fontWeight" value=700
+  }
+  assets {
+    asset id="asset.cover" kind="image" src="cover.png"
+  }
+  styles {}
+  // Neutral sample email with nested sections, no id="card", comments, and a locked unsupported block.
+  document id="doc.newsletter" title="Sample Newsletter" {
+    page id="page.1" w=(px)600 h=(px)720 background=(token)"color.bg" {
+      frame id="header.section" layout="column" x=(px)20 y=(px)20 w=(px)560 h=(px)120 fill=(token)"color.surface" padding-top=(px)24 padding-right=(px)24 padding-bottom=(px)24 padding-left=(px)24 {
+        text id="hero.title" font-size=(token)"type.h1" font-weight=(token)"weight.bold" fill=(token)"color.ink" {
+          span "Monthly update for "
+          span "Reader" data-ref="subscriber.name"
+        }
+        text id="hero.lead" font-size=(token)"type.body" fill=(token)"color.muted" {
+          span "Highlights from the past month."
+        }
+      }
+      // Two-column feature row
+      frame id="features.row" layout="row" x=(px)20 y=(px)160 w=(px)560 h=(px)180 gap=(px)16 {
+        frame id="col.left" layout="column" w=(px)272 h=(px)180 fill=(token)"color.surface" padding-top=(px)16 padding-right=(px)16 padding-bottom=(px)16 padding-left=(px)16 {
+          text id="col.left.text" font-size=(token)"type.body" fill=(token)"color.ink" {
+            span "Feature summary goes here."
+          }
+          frame id="cta.wrap" role="cta" layout="row" fill=(token)"color.accent" radius=(token)"radius.md" padding-top=(px)10 padding-right=(px)18 padding-bottom=(px)10 padding-left=(px)18 {
+            text id="cta.label" font-size=(token)"type.body" font-weight=(token)"weight.bold" fill=(token)"color.accent_fg" {
+              span "Read more" link="https://example.com/post" link-ref="article.url"
+            }
+          }
+        }
+        frame id="col.right" layout="column" w=(px)272 h=(px)180 fill=(token)"color.surface" padding-top=(px)16 padding-right=(px)16 padding-bottom=(px)16 padding-left=(px)16 {
+          image id="hero.img" asset="asset.cover" name="Newsletter cover illustration" w=(px)240 h=(px)140
+        }
+      }
+      chart id="ext.widget" kind="bar" x=(px)20 y=(px)410 w=(px)560 h=(px)120 {
+        series label="S" 10 20 30
+      }
+      // Footer comment must survive byte-for-byte
+      text id="footer.note" x=(px)20 y=(px)360 w=(px)560 h=(px)32 font-size=(token)"type.small" fill=(token)"color.muted" {
+        span "Manage preferences" link="https://example.com/prefs" link-ref="prefs.url"
+      }
+    }
+  }
+}

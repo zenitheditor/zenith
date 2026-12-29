@@ -24,6 +24,9 @@ pub(crate) fn op_lock_targets(op: &Op) -> Vec<&str> {
         | Op::SetStrokeWidth { node, .. }
         | Op::SetNodeToken { node, .. }
         | Op::SetSpanText { node, .. }
+        | Op::SetSpanLink { node, .. }
+        | Op::SetSpanDataRef { node, .. }
+        | Op::SetSpanFormat { node, .. }
         | Op::SetGeometry { node, .. }
         | Op::NudgeGeometry { node, .. }
         | Op::NudgeAnchorGap { node, .. }
@@ -88,6 +91,7 @@ pub(crate) fn op_lock_targets(op: &Op) -> Vec<&str> {
         | Op::MovePage { .. }
         | Op::SwapPages { .. }
         | Op::SetPageSize { .. }
+        | Op::SetDocumentLocale { .. }
         // AddAsset creates new content and never mutates a node; exempt like AddNode.
         | Op::AddAsset { .. }
         // Token ops mutate the token block, not the node tree; no per-node lock target.
