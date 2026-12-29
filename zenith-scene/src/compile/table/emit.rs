@@ -893,6 +893,7 @@ fn emit_cell_children(
                 motion_shift: ctx.motion_shift,
                 direction: ctx.direction,
             };
+            let cell_cmd_start = commands.len();
             let _ = compile_node(
                 &effective_child,
                 node_cx,
@@ -901,6 +902,43 @@ fn emit_cell_children(
                 &mut Vec::new(),
                 child_ctx,
             );
+            // Warn (error in delivery) when a fixed line height or tight cell
+            // clips real glyph ascenders/descenders (e.g. Arabic 2.11em, Myanmar
+            // 2.18em, Thai 1.51em). Use script-aware hhea metrics so documents
+            // that fit stay byte-identical and zero false positives fire.
+            let mut max_clip_needed: Option<f64> = None;
+            for cmd in commands.get(cell_cmd_start..).unwrap_or(&[]) {
+                if let SceneCommand::DrawGlyphRun {
+                    y,
+                    font_size,
+                    glyphs,
+                    ..
+                } = cmd
+                {
+                    let (asc_em, desc_em) = glyph_run_vertical_em(glyphs);
+                    let fs = f64::from(*font_size);
+                    let top = *y - fs * asc_em;
+                    let bot = *y + fs * desc_em;
+                    let needed = fs * (asc_em + desc_em);
+                    if needed > content_h + 1.0
+                        && (top < content_y - 1.0 || bot > content_y + content_h + 1.0)
+                    {
+                        max_clip_needed =
+                            Some(max_clip_needed.map_or(needed, |prev| prev.max(needed)));
+                    }
+                }
+            }
+            if let Some(needed) = max_clip_needed {
+                diagnostics.push(Diagnostic::warning(
+                    "text.line_height_clips_glyphs",
+                    format!(
+                        "text '{}': glyphs need ~{needed:.1}px vertical height but clipped cell provides {content_h:.1}px (increase line-height or row height)",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
             continue;
         }
 
@@ -936,4 +974,33 @@ fn emit_cell_children(
     }
 
     commands.push(SceneCommand::PopClip);
+}
+
+/// Conservative `(ascent_em, descent_em)` envelope for a shaped glyph run,
+/// matching the bundled Noto `hhea` metrics for tall scripts.
+fn glyph_run_vertical_em(glyphs: &[crate::SceneGlyph]) -> (f64, f64) {
+    let mut asc = 1.069_f64;
+    let mut desc = 0.293_f64;
+    for g in glyphs {
+        for ch in g.text.chars() {
+            let (a, d) = match ch as u32 {
+                0x0600..=0x06FF
+                | 0x0750..=0x077F
+                | 0x08A0..=0x08FF
+                | 0xFB50..=0xFDFF
+                | 0xFE70..=0xFEFF => (1.374, 0.738), // Arabic
+                0x1000..=0x109F | 0xA9E0..=0xA9FF | 0xAA60..=0xAA7F => (1.324, 0.860), // Myanmar
+                0x0E00..=0x0E7F => (1.061, 0.450),                                     // Thai
+                0x0E80..=0x0EFF => (1.135, 0.510),                                     // Lao
+                _ => continue,
+            };
+            if a > asc {
+                asc = a;
+            }
+            if d > desc {
+                desc = d;
+            }
+        }
+    }
+    (asc, desc)
 }
