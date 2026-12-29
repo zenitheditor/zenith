@@ -64,6 +64,35 @@ zenith version=1 locale="ar-SA" numbers="auto" {
 - **Long table pagination (`paginate=#true`):** tables with explicit `column width=(px)...` (or `footer-rows`) use the $O(N)$ single-layout fast path. Tables with auto-width columns and no `footer-rows` keep per-page layout so existing documents remain byte-identical.
 - **Mixed Arabic/Latin row spacing:** Arabic (`NotoSansArabic` `hhea` `2.112em`) has a taller ascent than Latin (`NotoSans` `hhea` `1.362em`), so mixed-script rows align to the taller baseline (`~4–5 px` lower). Set an explicit fixed `line-height` token on the table style when uniform row pitch is desired.
 
+## Table aggregates & verification
+
+```kdl
+table id="lines" paginate=#true repeat-header=#true header-rows=1 {
+  aggregate id="net" op="sum" field="net_amount"
+  aggregate id="items_n" op="count"
+  verify aggregate="net" expected="expected_net"
+  column width=(px)240
+  column width=(px)120
+  row {
+    cell { text id="h0" { span "Item" } }
+    cell h-align="end" { text id="h1" { span "Net" } }
+  }
+  row repeat="items" {
+    cell { text id="rc0" { span "Sample" data-ref="item.name" } }
+    cell h-align="end" { text id="rc1" { span "0" data-ref="item.net_amount" format="currency" } }
+  }
+}
+field id="bf" type="aggregate" target="lines.net" scope="brought-forward" x=(px)20 y=(px)252 w=(px)110 h=(px)18
+field id="pg" type="aggregate" target="lines.net" scope="page" x=(px)140 y=(px)252 w=(px)110 h=(px)18
+field id="rn" type="aggregate" target="lines.net" scope="running" x=(px)260 y=(px)252 w=(px)110 h=(px)18
+```
+
+- **Column independence:** moving, renaming, or hiding columns never changes which values are summed or checked.
+- **No formulas:** Zenith adds supplied exact `i128` minor units (never floats, never rounding) and checks declared equalities.
+- **Scope definitions:** `running(p) = brought-forward(p) + page(p)`; `brought-forward(p) = running(p - 1)`; `running(last) = whole table`.
+- **Repeated rows only:** header and footer rows never count; a hand-written body row in an aggregate table is an error naming the row number.
+- **No leaked values:** aggregate and `verify` diagnostics report only table id, aggregate id, field path, row number, and error code.
+
 ## License
 
 CLDR data is redistributed under the Unicode License v3 (`CLDR-LICENSE.txt`).

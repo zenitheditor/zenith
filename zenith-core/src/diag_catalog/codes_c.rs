@@ -351,7 +351,7 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
     info(
         "table.verify_total_mismatch",
         Severity::Error,
-        "Final page `running-sum` does not equal the caller-supplied total.",
+        "Final table aggregate value does not equal the caller-supplied expected value.",
     ),
     info(
         "text-exclusion.unresolved_ref",

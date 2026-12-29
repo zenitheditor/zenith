@@ -296,10 +296,11 @@ pub struct FieldNode {
     pub recto: Option<String>,
     /// Verso-side text for a `running-head` field (even pages).
     pub verso: Option<String>,
-    /// Target node id for a `page-ref`, `page-sum`, `running-sum`, or `carried-sum` field.
+    /// Target node id for `page-ref` (`node_id`) or `aggregate` (`table_id.aggregate_id`).
     pub target: Option<String>,
-    /// Zero-based column index or name for `page-sum`, `running-sum`, or `carried-sum` fields.
-    pub column: Option<String>,
+    /// Aggregate display scope for `field type="aggregate"`: `"page"`,
+    /// `"running"`, or `"brought-forward"`. (`"group"` is reserved.)
+    pub scope: Option<String>,
     /// Folio numbering style for numeric fields (`page-number`, `page-count`,
     /// `page-ref`): `"decimal"` (default), `"lower-roman"`, or `"upper-roman"`.
     /// Ignored by `running-head`. Unknown values fall back to decimal.

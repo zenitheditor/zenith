@@ -57,7 +57,7 @@ fn child_policy(kind: &str) -> ChildPolicy {
         "polygon" | "polyline" => ChildPolicy::Allowed(&["point"]),
         "path" => ChildPolicy::Allowed(&["anchor", "subpath"]),
         // Structured content.
-        "table" => ChildPolicy::Allowed(&["column", "row"]),
+        "table" => ChildPolicy::Allowed(&["column", "row", "aggregate", "verify"]),
         "chart" => ChildPolicy::Allowed(&["series", "categories", "label-colors", "slice-colors"]),
         "instance" => ChildPolicy::Allowed(&["override"]),
         // Motif bearer.

@@ -23,6 +23,7 @@ it.
 - **Template field list:** run `zenith render --fields` (or call `zenith_scene::document_fields_with_imports`) to list every reachable data field, its kinds, and the nodes that use it.
 - **Internationalization (`zenith-intl`) & document `locale`:** added 42 CLDR 49.1.0 locales, document-level `locale="..."` and `numbers="auto|latn|native"` attributes, exact base-10 half-away-from-zero formatting for `currency`, `number`, `percent` (including CLDR NBSP and prefix `%`), and `date`, PDF `/Lang` fallback, `Op::SetDocumentLocale`, and `RenderLimits`.
 - **Opt-in Indic & Southeast Asian script packs:** default builds embed Arabic, Hebrew, Tamil, CJK SC subset, and monochrome Emoji (`0 B` added). Enable `--features indic` (Devanagari, Bengali, `834 KB`), `--features sea` (Thai, Lao, Myanmar, Khmer, `753 KB`, plus pure-Rust `icu_segmenter` LSTM line breaking), or `--features extended` (both) on `zenith-scene`, `zenith-pipeline`, or `zenith-cli`.
+- **Table aggregates & verification:** declare `aggregate id="..." op="sum|count" [field="..."]` and `verify aggregate="..." expected="..."` directly on `table` over `row repeat="..."` records, and display results with `field type="aggregate" target="<table>.<agg>" scope="page|running|brought-forward"`. Moving or hiding columns never changes which amounts are added or checked; no formulas or arithmetic between fields; diagnostics never print monetary values.
 
 ## [0.4.0] — 2026-12-18
 
