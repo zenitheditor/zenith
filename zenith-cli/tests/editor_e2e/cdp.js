@@ -130,7 +130,8 @@ export class Browser {
     await exited;
     clearTimeout(timer);
     this.ws.close();
-    rmSync(this.profile, { recursive: true, force: true });
+    // Chromium helpers can still write to the profile right after it exits.
+    rmSync(this.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }
 

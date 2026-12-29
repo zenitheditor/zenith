@@ -23,6 +23,9 @@ export async function starterSource(starter, spec) {
   };
 }
 
+/** A save that takes longer than this tells the user to keep a copy. */
+const SLOW_SAVE_MS = 10_000;
+
 export class Drafts {
   constructor(open) {
     this.store = new DraftStore();
@@ -37,7 +40,10 @@ export class Drafts {
     this.hasDrafts = false;
     this.error = false;
     this.reading = 0;
+    /** `true` while the dialog opens: the newest read fills its list. */
+    this.opening = false;
     this.writes = new Map();
+    this.slowSaveMs = SLOW_SAVE_MS;
     try {
       this.channel = new BroadcastChannel("zenith-editor-drafts");
       this.channel.onmessage = ({ data }) => {
@@ -97,6 +103,7 @@ export class Drafts {
       enabled: !!record || Boolean(source),
       pending: false,
       writing: false,
+      slow: false,
       message: "",
     };
     this.render();
@@ -139,10 +146,16 @@ export class Drafts {
         const id = scope.id;
         const committing = this.store.save({ id, name, text, source }, scope.revision);
         this.writes.set(id, committing);
+        const slow = setTimeout(() => {
+          scope.slow = true;
+          if (scope === this.active) this.render();
+        }, this.slowSaveMs);
         let record;
         try {
           record = await committing;
         } finally {
+          clearTimeout(slow);
+          scope.slow = false;
           this.writes.delete(id);
         }
         if (!record) {
@@ -208,7 +221,8 @@ export class Drafts {
     byId("welcome-drafts-label").textContent = this.hasDrafts ? "Resume draft" : "Browser drafts";
     this.optIn.hidden = !(scope?.source?.kind === "device" && !scope.enabled);
     const status = byId("status-draft");
-    const label = scope?.message || (scope?.writing || scope?.pending ? "Saving browser draft…"
+    const label = scope?.message || (scope?.slow ? "Browser storage is not responding. Download .zen to keep a copy."
+      : scope?.writing || scope?.pending ? "Saving browser draft…"
       : scope?.confirmed === scope?.text && scope?.revision ? "Saved in this browser" : "");
     if (status.textContent !== label) status.textContent = label;
     status.hidden = !label;
@@ -225,16 +239,18 @@ export class Drafts {
   async show() {
     hydrateIcons(this.dialog);
     this.message.textContent = this.active?.message ?? "";
-    await this.refresh(true);
+    this.opening = true;
+    await this.refresh();
     if (!this.dialog.open) this.dialog.showModal();
   }
 
-  async refresh(opening = false) {
+  async refresh() {
     const reading = ++this.reading;
-    const populate = opening || this.dialog.open;
     try {
       const { records, unreadable } = await this.store.list();
       if (reading !== this.reading) return;
+      const populate = this.opening || this.dialog.open;
+      this.opening = false;
       this.hasDrafts = records.length > 0;
       this.error = unreadable;
       this.renderWelcomeRecent(records);
@@ -247,6 +263,8 @@ export class Drafts {
     } catch (error) {
       if (reading !== this.reading) return;
       this.error = true;
+      const populate = this.opening || this.dialog.open;
+      this.opening = false;
       if (populate) this.message.textContent = this.storageError(error);
     }
     this.render();

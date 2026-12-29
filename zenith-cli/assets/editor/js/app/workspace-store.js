@@ -3,6 +3,8 @@
 //   - `handles`: remembered `FileSystemDirectoryHandle` for 1-click reconnect
 //   - `thumbs`: cached small preview data URLs keyed by draft ID
 
+import { databaseExists } from "../util/idb.js";
+
 const DB_NAME = "zenith-editor-workspace";
 const VERSION = 1;
 const HANDLES = "handles";
@@ -33,6 +35,7 @@ function openDb() {
 }
 
 async function runTx(storeName, mode, fn) {
+  if (mode === "readonly" && !dbPromise && !(await databaseExists(DB_NAME))) return null;
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
