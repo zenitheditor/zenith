@@ -39,6 +39,7 @@ fn field_node(id: &str, field_type: &str) -> FieldNode {
         verso: None,
         target: None,
         folio_style: None,
+        column: None,
         suppress_first: None,
         format: None,
         align: None,

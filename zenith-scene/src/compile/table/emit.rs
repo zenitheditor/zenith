@@ -893,6 +893,7 @@ fn emit_cell_children(
                 motion_shift: ctx.motion_shift,
                 direction: ctx.direction,
             };
+            let cell_cmd_start = commands.len();
             let _ = compile_node(
                 &effective_child,
                 node_cx,
@@ -901,6 +902,80 @@ fn emit_cell_children(
                 &mut Vec::new(),
                 child_ctx,
             );
+            // Warn (error in delivery) when any line's real glyph outline ink
+            // (from `ttf_parser::Face::glyph_bounding_box` via
+            // `engine.glyph_ink_box`) leaves the clipped cell box OR when two
+            // wrapped lines' real ink intervals overlap vertically inside it.
+            // Zero script tables, zero letter lists, zero em heuristics.
+            use zenith_layout::TextLayoutEngine;
+            let mut max_clip_needed: Option<f64> = None;
+            let mut line_ink: BTreeMap<i64, (f64, f64)> = BTreeMap::new();
+            for cmd in commands.get(cell_cmd_start..).unwrap_or(&[]) {
+                if let SceneCommand::DrawGlyphRun {
+                    y,
+                    font_id,
+                    font_size,
+                    glyphs,
+                    ..
+                } = cmd
+                {
+                    let mut run_top = f64::INFINITY;
+                    let mut run_bot = f64::NEG_INFINITY;
+                    for g in glyphs {
+                        if let Some(b) = cx
+                            .engine
+                            .glyph_ink_box(font_id, g.glyph_id, *font_size, cx.fonts)
+                        {
+                            let gt = *y + f64::from(g.dy) + f64::from(b.y_min);
+                            let gb = *y + f64::from(g.dy) + f64::from(b.y_max);
+                            if gt < run_top {
+                                run_top = gt;
+                            }
+                            if gb > run_bot {
+                                run_bot = gb;
+                            }
+                        }
+                    }
+                    if run_top.is_finite() && run_bot.is_finite() {
+                        if run_top < content_y - 0.5 || run_bot > content_y + content_h + 0.5 {
+                            let needed = run_bot - run_top;
+                            max_clip_needed =
+                                Some(max_clip_needed.map_or(needed, |prev| prev.max(needed)));
+                        }
+                        let key = (*y * 2.0).round() as i64;
+                        line_ink
+                            .entry(key)
+                            .and_modify(|(t_acc, b_acc)| {
+                                *t_acc = (*t_acc).min(run_top);
+                                *b_acc = (*b_acc).max(run_bot);
+                            })
+                            .or_insert((run_top, run_bot));
+                    }
+                }
+            }
+            let intervals: Vec<(f64, f64)> = line_ink.into_values().collect();
+            let lines_overlap = intervals.windows(2).any(|w| w[0].1 > w[1].0 + 0.5);
+            if let Some(needed) = max_clip_needed {
+                diagnostics.push(Diagnostic::warning(
+                    "text.line_height_clips_glyphs",
+                    format!(
+                        "text '{}': glyphs need ~{needed:.1}px vertical ink height but clipped cell provides {content_h:.1}px (increase line-height or row height)",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            } else if lines_overlap {
+                diagnostics.push(Diagnostic::warning(
+                    "text.line_height_clips_glyphs",
+                    format!(
+                        "text '{}': wrapped lines' glyph ink overlaps vertically inside cell (increase line-height)",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
             continue;
         }
 

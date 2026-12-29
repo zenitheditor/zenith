@@ -11,6 +11,7 @@ use zenith_motion::{BoxBounds, MotionPlan};
 use crate::layout::LayoutBox;
 
 use super::super::chain::{ChainAssignments, resolve_chains_document};
+use super::super::field::TableSumMap;
 use super::super::field::{
     SectionAssignment, build_page_index_map, build_section_assignments,
     build_section_assignments_for,
@@ -18,6 +19,7 @@ use super::super::field::{
 use super::super::imports::ImportScopes;
 use super::super::table_flow::{TableFlowAssignments, resolve_table_flows};
 use super::super::table_paginate::paginate_tables;
+use super::super::table_sums::compute_document_table_sums;
 use super::super::{ComponentMap, MasterMap};
 use super::fonts::FontsRef;
 use super::layout::{LayoutPassEnv, LayoutStats, PageLayouts, lower_pages};
@@ -45,6 +47,7 @@ pub struct PageCompiler<'p, F: ?Sized + FontProvider = dyn FontProvider> {
     pub(super) page_index_by_node_id: BTreeMap<String, usize>,
     pub(super) chains: ChainAssignments,
     pub(super) flows: TableFlowAssignments,
+    pub(super) table_sums: TableSumMap,
     pub(super) section_assignments: Vec<Option<SectionAssignment<'p>>>,
     /// Chain and table-flow diagnostics. Only page 0 reports them.
     pub(super) page0_diagnostics: Vec<Diagnostic>,
@@ -117,7 +120,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
         // same store, so shaped output is identical.
         let font_faces = FontFaceStore::new(dyn_fonts);
         let mut page0_diagnostics: Vec<Diagnostic> = Vec::new();
-        let (layouts, chains, flows) = {
+        let (layouts, chains, flows, table_sums) = {
             let engine = RustybuzzEngine::new(&font_faces);
             // Auto-layout runs first: the pagination, chain, and flow
             // pre-passes read the lowered boxes.
@@ -159,7 +162,9 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                 &engine,
                 &mut page0_diagnostics,
             );
-            (layouts, chains, flows)
+            let table_sums =
+                compute_document_table_sums(lowered, &flows, prep.data, &mut page0_diagnostics);
+            (layouts, chains, flows, table_sums)
         };
         let PageLayouts {
             doc: lowered,
@@ -179,6 +184,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
             page_index_by_node_id,
             chains,
             flows,
+            table_sums,
             section_assignments,
             page0_diagnostics,
             lowered,
