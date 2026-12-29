@@ -81,9 +81,8 @@ cargo test -p zenith-pipeline --test integration_contract --locked
 
 - `RenderLimits` enforces page count (`RenderLimits::recommended()`); timeout
   and memory-byte caps are not enforced yet.
-- `op="sum"` and `op="count"` are implemented on repeated rows (`row repeat`);
-  `first`, `last`, `min`, `max`, and `scope="group"` are reserved and return
-  explicit errors.
+- Table aggregates run on repeated rows (`row repeat`) only; `scope="group"` is
+  reserved and returns an explicit error.
 - Aggregate fields inside component instances or email outputs are not yet
   supported and return explicit errors.
 - `zenith-intl` ships 42 CLDR 49.1.0 locales; CJK Bold is not bundled due to

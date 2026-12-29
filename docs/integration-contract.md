@@ -88,7 +88,6 @@ milliseconds.
 
 - **Render timeout and peak memory-byte caps** (`RenderLimits` currently enforces
   page count; wall-clock timeout and RSS caps are not implemented yet).
-- **Grouping subtotals (`scope="group"`), `first`/`last`/`min`/`max` aggregates,
-  and keep-rows-with-total** (syntax reserved and rejected loudly).
+- **Grouping subtotals (`scope="group"`)** (syntax reserved and rejected loudly).
 - **Cross-render shared shaping cache / template context** (not implemented
   yet).
