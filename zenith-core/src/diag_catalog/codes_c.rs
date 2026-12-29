@@ -304,9 +304,54 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Table `h-align` value is not recognized.",
     ),
     info(
+        "table.footer_exceeds_page",
+        Severity::Warning,
+        "Table footer height leaves no room for body rows on a page.",
+    ),
+    info(
+        "table.header_footer_overflow",
+        Severity::Warning,
+        "Table `header-rows` + `footer-rows` exceeds the total row count.",
+    ),
+    info(
+        "table.invalid_footer_show",
+        Severity::Error,
+        "Table `footer-show` value is not recognized (allowed values: `last`, `every`).",
+    ),
+    info(
         "table.invalid_v_align",
         Severity::Error,
         "Table `v-align` value is not recognized.",
+    ),
+    info(
+        "table.sum_invalid_value",
+        Severity::Error,
+        "A row in a summed table column has missing or non-numeric bound data.",
+    ),
+    info(
+        "table.sum_mixed_currency",
+        Severity::Error,
+        "A summed table column mixes values with different currency codes.",
+    ),
+    info(
+        "table.sum_mixed_kind",
+        Severity::Error,
+        "A summed table column mixes monetary and plain decimal values.",
+    ),
+    info(
+        "table.sum_mixed_scale",
+        Severity::Error,
+        "A summed table column mixes plain decimal values with different scales.",
+    ),
+    info(
+        "table.sum_overflow",
+        Severity::Error,
+        "Exact `i128` addition overflowed while summing a table column.",
+    ),
+    info(
+        "table.verify_total_mismatch",
+        Severity::Error,
+        "Final page `running-sum` does not equal the caller-supplied total.",
     ),
     info(
         "text-exclusion.unresolved_ref",
@@ -352,6 +397,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "text.overflow",
         Severity::Warning,
         "Text content overflows its box and is clipped at the box edge (`overflow=\"clip\"`, the default); the message names the box size that keeps the type scale and the font size that fits.",
+    ),
+    info(
+        "text.sea_linebreak_unavailable",
+        Severity::Warning,
+        "Text contains Southeast Asian script (Thai/Lao/Myanmar/Khmer) and overflows its box because LSTM line breaking is not compiled in; rebuild with `--features sea` (or `extended`).",
     ),
     info(
         "text.src_missing",
