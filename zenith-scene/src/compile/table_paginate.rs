@@ -225,64 +225,72 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
     let pad =
         resolve_property_dimension_px(table.cell_padding.as_ref(), env.resolved, 0.0).max(0.0);
     let col_count = table.columns.len().max(1);
-    let header_rows = (table.header_rows.unwrap_or(0) as usize).min(table.rows.len());
-    let header: &[TableRow] = table.rows.get(..header_rows).unwrap_or(&[]);
-    let body: &[TableRow] = table.rows.get(header_rows..).unwrap_or(&[]);
+    let total_rows = table.rows.len();
+    let header_rows = (table.header_rows.unwrap_or(0) as usize).min(total_rows);
+    let footer_rows =
+        (table.footer_rows.unwrap_or(0) as usize).min(total_rows.saturating_sub(header_rows));
+    let body_end = total_rows.saturating_sub(footer_rows);
+    let body: &[TableRow] = table.rows.get(header_rows..body_end).unwrap_or(&[]);
     if body.is_empty() {
         return 1;
     }
 
     let repeat_header = table.repeat_header.unwrap_or(true);
+    let show_footer_every = footer_rows > 0 && table.footer_show.as_deref() == Some("every");
     let avail = (h - 2.0 * pad).max(0.0);
     let mut scratch_diags: Vec<Diagnostic> = Vec::new();
+
+    // Compute natural row heights ONCE for the whole table (O(N)) rather than
+    // re-shaping every remaining row on every generated page (O(N^2)).
+    let placed = place_cells(&table.rows, col_count, total_rows);
+    let layout = compute_table_layout(
+        &table.columns,
+        &placed,
+        GridDims {
+            col_count,
+            row_count: total_rows,
+            gap,
+            pad,
+            table_w: w,
+            table_h: h,
+        },
+        env,
+        &mut scratch_diags,
+        header_rows,
+        table.header_style.as_deref(),
+    );
+    let all_natural = &layout.row_natural;
+    let full_header_h = block_height(all_natural, 0, header_rows, gap);
+    let footer_h = block_height(all_natural, body_end, footer_rows, gap);
+    let footer_reserve = if footer_rows > 0 { footer_h + gap } else { 0.0 };
+    let every_avail = if show_footer_every {
+        (avail - footer_reserve).max(0.0)
+    } else {
+        avail
+    };
+
     let mut cursor = 0usize;
     let mut pages = 0usize;
+    let mut last_used = 0.0f64;
 
     while cursor < body.len() {
         let remaining_body = body.get(cursor..).unwrap_or(&[]);
         let include_header = pages == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };
-
-        let mut candidate: Vec<TableRow> =
-            Vec::with_capacity(eff_header_rows + remaining_body.len());
-        if include_header {
-            candidate.extend_from_slice(header);
-        }
-        candidate.extend_from_slice(remaining_body);
-        let row_count = candidate.len();
-        if row_count == 0 {
-            break;
-        }
-
-        let placed = place_cells(&candidate, col_count, row_count);
-        let layout = compute_table_layout(
-            &table.columns,
-            &placed,
-            GridDims {
-                col_count,
-                row_count,
-                gap,
-                pad,
-                table_w: w,
-                table_h: h,
-            },
-            env,
-            &mut scratch_diags,
-            eff_header_rows,
-            table.header_style.as_deref(),
-        );
-        let row_natural = &layout.row_natural;
-        let header_h = block_height(row_natural, 0, eff_header_rows, gap);
+        let header_h = if include_header { full_header_h } else { 0.0 };
         let after_header_gap = if eff_header_rows > 0 { gap } else { 0.0 };
         let mut used = header_h + after_header_gap;
+        let body_heights = all_natural
+            .get(header_rows + cursor..body_end)
+            .unwrap_or(&[]);
 
         let take = greedy_take(
             remaining_body,
-            row_natural,
+            body_heights,
             GreedyCtx {
-                header_rows: eff_header_rows,
+                header_rows: 0,
                 gap,
-                avail,
+                avail: every_avail,
                 table_id: &table.id,
                 source_span: table.source_span,
             },
@@ -292,7 +300,13 @@ fn measure_pages_needed(table: &TableNode, env: MeasureEnv<'_>) -> usize {
         .max(1)
         .min(remaining_body.len());
 
+        last_used = used;
         cursor += take;
+        pages += 1;
+    }
+
+    // For show="last", ensure the final page also has room for the footer rows.
+    if footer_rows > 0 && !show_footer_every && last_used + footer_reserve > avail + f64::EPSILON {
         pages += 1;
     }
 

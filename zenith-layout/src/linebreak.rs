@@ -147,36 +147,28 @@ mod tests {
     #[test]
     #[cfg(feature = "sea-linebreak")]
     fn sea_lstm_breaks_thai_lao_myanmar_khmer_udhr() {
-        let cases = [
-            ("thai", "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ"),
-            ("lao", "ມະນຸດທຸກຄົນເກີດມາມີອິດສະຫຼະ"),
-            ("myanmar", "လူတိုင်းသည်တူညီလွတ်လပ်သော"),
-            ("khmer", "មនុស្សទាំងអស់កើតមកមានសេរីភាព"),
+        let cases: &[(&str, &str, &[usize])] = &[
+            (
+                "thai",
+                "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ",
+                &[18, 30, 39, 51, 57, 63, 78, 87, 99, 108, 117, 123, 150, 159],
+            ),
+            ("lao", "ມະນຸດທຸກຄົນເກີດມາມີອິດສະຫຼະ", &[15, 24, 33, 45, 57, 66]),
+            ("myanmar", "လူတိုင်းသည်တူညီလွတ်လပ်သော", &[6, 24, 39, 45, 66]),
+            ("khmer", "មនុស្សទាំងអស់កើតមកមានសេរីភាព", &[18, 39, 54, 63]),
         ];
-        for (name, sample) in cases {
+        for (name, sample, expected) in cases {
             let first = sea_breaks(sample);
             let second = sea_breaks(sample);
-            // Deterministic across calls and every offset lies strictly on a char boundary.
             assert_eq!(first, second, "{name}: non-deterministic LSTM breaks");
-            assert!(
-                !first.is_empty(),
-                "{name}: expected non-empty LSTM break offsets for {sample:?}"
+            assert_eq!(
+                first.as_slice(),
+                *expected,
+                "{name}: LSTM break offsets changed for {sample:?}"
             );
             for b in &first {
                 assert!(*b > 0 && *b < sample.len() && sample.is_char_boundary(*b));
             }
-            // Also verify pieces reconstruct the exact input with zero dropped bytes.
-            let mut joined = String::new();
-            let mut start = 0;
-            for b in first {
-                joined.push_str(&sample[start..b]);
-                start = b;
-            }
-            joined.push_str(&sample[start..]);
-            assert_eq!(
-                joined, sample,
-                "{name}: break pieces must reconstruct input"
-            );
         }
         // Pure Latin text produces zero SEA breaks (byte-identical).
         assert!(sea_breaks("HelloWorld").is_empty());

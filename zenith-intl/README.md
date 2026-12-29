@@ -61,6 +61,8 @@ zenith version=1 locale="ar-SA" numbers="auto" {
 - **Currency isolation:** currency codes come strictly from data (`{"amount_minor": "450000", "currency": "SAR"}`), never from language. Passing `precision` on a locale-aware `currency` span is rejected with `data.currency_precision_forbidden`.
 - **Paragraph direction:** explicit `direction="..."` wins. Otherwise only non-data-formatted literal spans vote (so codes like `SAR` or CLDR LRM marks around `%` never flip an RTL cell). When no literal span votes, the document direction (`page-progression="rtl"` or RTL `doc.locale`) applies.
 - **PDF `/Lang`:** PDF export populates the Catalog `/Lang` entry from `--lang` / `RenderOptions::lang`, falling back to `doc.locale`.
+- **Long table pagination (`paginate=#true`):** tables with explicit `column width=(px)...` (or `footer-rows`) use the $O(N)$ single-layout fast path. Tables with auto-width columns and no `footer-rows` keep per-page layout so existing documents remain byte-identical.
+- **Mixed Arabic/Latin row spacing:** Arabic (`NotoSansArabic` `hhea` `2.112em`) has a taller ascent than Latin (`NotoSans` `hhea` `1.362em`), so mixed-script rows align to the taller baseline (`~4–5 px` lower). Set an explicit fixed `line-height` token on the table style when uniform row pitch is desired.
 
 ## License
 
