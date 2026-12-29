@@ -79,8 +79,9 @@ cargo test -p zenith-pipeline --test integration_contract --locked
 
 ## Known Limits
 
-- `RenderLimits` enforces page count (`RenderLimits::recommended()`); timeout
-  and memory-byte caps are not enforced yet.
+- `RenderLimits` is cooperative: parsing, validation, markdown resolution, and
+  shaping one very long text node run to their end before the next timeout
+  check. The memory limit is a deterministic estimate, not process memory.
 - Table aggregates run on repeated rows (`row repeat`) only; `scope="group"` is
   reserved and returns an explicit error.
 - Aggregate fields inside component instances or email outputs are not yet

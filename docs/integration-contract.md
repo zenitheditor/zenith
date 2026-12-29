@@ -43,11 +43,15 @@ pages without cutting a row in half, repeats header rows on continuation pages,
 and computes exact `page`, `running`, and `brought-forward` aggregates from
 bound `row repeat` records so `carried(page n) == running(page n - 1)`.
 
-### Z5 — Render Page Limits (`contract_05_render_page_limit_enforced`)
-When a host configures `RenderLimits::recommended()` (or an explicit page cap),
-documents exceeding the limit fail cleanly with a structured error rather than
-exhausting resources. *(Timeout and memory-byte enforcement are listed under
-"Not yet promised" below.)*
+### Z5 — Render Limits (`contract_05_render_page_limit_enforced`, `contract_05_render_time_and_memory_limits_enforced`)
+When a host configures `RenderLimits`, a document over `max_pages`,
+`max_memory_bytes`, or `timeout` fails cleanly with `render.limit_exceeded` and
+no output rather than exhausting resources. The memory limit is a deterministic
+estimate, not process memory: the same document gets the same answer on every
+machine. The timeout is checked cooperatively and needs a host-supplied
+`Clock`; a timeout without a clock fails with `render.clock_missing`.
+`RenderLimits::recommended()` sets pages and memory, not the timeout.
+`SpreadOptions` and `ViewOptions` carry no limits.
 
 ### Z6 — Host-Provided I/O Isolation (`contract_06_no_io_outside_host_traits`)
 `zenith-pipeline`, `zenith-scene`, `zenith-render`, and `zenith-core` perform
@@ -86,8 +90,6 @@ milliseconds.
 
 ## Not Yet Promised
 
-- **Render timeout and peak memory-byte caps** (`RenderLimits` currently enforces
-  page count; wall-clock timeout and RSS caps are not implemented yet).
 - **Grouping subtotals (`scope="group"`)** (syntax reserved and rejected loudly).
 - **Cross-render shared shaping cache / template context** (not implemented
   yet).
