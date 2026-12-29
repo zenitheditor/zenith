@@ -26,9 +26,7 @@ const KNOWN_FIELD_TYPES: &[&str] = &[
     "section-page-number",
     "section-page-count",
     "section-name",
-    "page-sum",
-    "running-sum",
-    "carried-sum",
+    "aggregate",
 ];
 
 /// Validate a `field` node:
@@ -108,6 +106,39 @@ pub(in crate::validate::check) fn check_field(
 
     // A page-ref field with an unresolvable target → Warning. A page-ref with no
     // target at all is also unresolved (nothing to point at).
+    if field.field_type == "aggregate" {
+        match field.scope.as_deref() {
+            Some("page" | "running" | "brought-forward") => {}
+            Some("group") => diagnostics.push(Diagnostic::error(
+                "table.sum_invalid_value",
+                format!(
+                    "field '{}': scope \"group\" is reserved and not yet supported",
+                    field.id
+                ),
+                field.source_span,
+                Some(field.id.clone()),
+            )),
+            Some(other) => diagnostics.push(Diagnostic::error(
+                "table.sum_invalid_value",
+                format!(
+                    "field '{}': unknown scope {other:?} (allowed: page, running, brought-forward)",
+                    field.id
+                ),
+                field.source_span,
+                Some(field.id.clone()),
+            )),
+            None => diagnostics.push(Diagnostic::error(
+                "table.sum_invalid_value",
+                format!(
+                    "field '{}': type=\"aggregate\" requires scope (page, running, or brought-forward)",
+                    field.id
+                ),
+                field.source_span,
+                Some(field.id.clone()),
+            )),
+        }
+    }
+
     if field.field_type == "page-ref" {
         let resolved = field
             .target

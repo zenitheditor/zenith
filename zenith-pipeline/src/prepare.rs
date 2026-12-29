@@ -173,8 +173,10 @@ pub(crate) fn elevate_delivery_diagnostics(
 ) {
     if mode == zenith_core::DataMode::Delivery {
         for d in diagnostics {
-            if (d.code == "font.glyph_missing" || d.code == "text.line_height_clips_glyphs")
-                && d.severity == zenith_core::Severity::Warning
+            if matches!(
+                d.code.as_str(),
+                "font.glyph_missing" | "text.line_height_clips_glyphs" | "email.unsafe_url"
+            ) && d.severity == zenith_core::Severity::Warning
             {
                 d.severity = zenith_core::Severity::Error;
             }

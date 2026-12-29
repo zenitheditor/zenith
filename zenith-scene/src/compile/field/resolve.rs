@@ -132,9 +132,7 @@ pub(in crate::compile) fn resolve_field_to_text(
             | "page-ref"
             | "section-page-number"
             | "section-page-count"
-            | "page-sum"
-            | "running-sum"
-            | "carried-sum"
+            | "aggregate"
     );
     if field.suppress_first.is_some_and(|v| v) && ctx.page_index_1based == 1 && is_numeric_type {
         return None;
@@ -184,17 +182,19 @@ pub(in crate::compile) fn resolve_field_to_text(
                 "start",
             )
         }
-        "page-sum" | "running-sum" | "carried-sum" => {
-            let table_id = field.target.as_deref()?;
-            let col = field.column.as_deref()?;
+        "aggregate" => {
+            let target = field.target.as_deref()?;
+            let (table_id, agg_id) = target.split_once('.')?;
+            let scope = field.scope.as_deref()?;
             let page0 = ctx.page_index_1based.saturating_sub(1);
             let map = ctx.table_sums?;
-            let (carried, page, running) =
-                map.get(&(table_id.to_owned(), col.to_owned(), page0))?;
-            let s = match field.field_type.as_str() {
-                "carried-sum" => carried,
-                "page-sum" => page,
-                _ => running,
+            let (brought_forward, page, running) =
+                map.get(&(table_id.to_owned(), agg_id.to_owned(), page0))?;
+            let s = match scope {
+                "brought-forward" => brought_forward,
+                "page" => page,
+                "running" => running,
+                _ => return None,
             };
             (s.clone(), "end")
         }
@@ -381,7 +381,7 @@ mod tests {
             verso: None,
             target: None,
             folio_style: None,
-            column: None,
+            scope: None,
             suppress_first: None,
             format: None,
             align: None,
@@ -547,7 +547,7 @@ mod tests {
             verso: None,
             target: None,
             folio_style: folio_style.map(str::to_owned),
-            column: None,
+            scope: None,
             suppress_first,
             format: None,
             align: None,
@@ -584,7 +584,7 @@ mod tests {
             verso: Some("My Book".to_owned()),
             target: None,
             folio_style: None,
-            column: None,
+            scope: None,
             suppress_first,
             format: None,
             align: None,
@@ -701,7 +701,7 @@ mod tests {
             verso: None,
             target: None,
             folio_style: folio_style.map(str::to_owned),
-            column: None,
+            scope: None,
             suppress_first: None,
             format: None,
             align: None,
