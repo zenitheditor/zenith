@@ -39,6 +39,7 @@ pub(in crate::compile) struct GridDims {
 /// while `row_natural` holds the per-row content height BEFORE any vertical shrink
 /// — the pre-pass measures row fit against the natural heights so a member's box
 /// height decides the body-row slice deterministically.
+#[derive(Clone)]
 pub(in crate::compile) struct TableLayout {
     pub(in crate::compile) col_widths: Vec<f64>,
     pub(in crate::compile) row_heights: Vec<f64>,
