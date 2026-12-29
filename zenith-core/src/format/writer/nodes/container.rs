@@ -245,6 +245,11 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
     write_opt_str(out, "flows", &t.flows);
     write_opt_bool(out, "paginate", &t.paginate);
     write_opt_bool(out, "repeat-header", &t.repeat_header);
+    if let Some(n) = t.footer_rows {
+        let _ = write!(out, " footer-rows={n}");
+    }
+    write_opt_str(out, "footer-show", &t.footer_show);
+    write_opt_str(out, "verify-total", &t.verify_total);
     write_opt_property_value(out, "gap", &t.gap);
     write_opt_property_value(out, "cell-padding", &t.cell_padding);
     write_opt_str(out, "border-collapse", &t.border_collapse);
