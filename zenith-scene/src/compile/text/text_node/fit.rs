@@ -114,6 +114,25 @@ fn report_overflow(
     ) {
         diagnostics.push(d);
     }
+    #[cfg(not(feature = "sea"))]
+    if facts.width_overflow
+        && text
+            .spans
+            .iter()
+            .any(|s| s.text.chars().any(zenith_layout::is_sea_script))
+    {
+        diagnostics.push(Diagnostic::warning(
+            "text.sea_linebreak_unavailable",
+            format!(
+                "{}: text contains Southeast Asian script (Thai/Lao/Myanmar/Khmer) and \
+                 overflows its box because LSTM line breaking is not compiled in; \
+                 rebuild with `--features sea` (or `extended`)",
+                site.who
+            ),
+            text.source_span,
+            Some(site.subject.to_owned()),
+        ));
+    }
 }
 
 /// The largest integer px strictly below `font_size`.

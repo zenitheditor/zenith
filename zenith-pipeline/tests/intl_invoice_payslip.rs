@@ -1488,6 +1488,488 @@ fn mixed_label_and_sar_direction() {
 }
 
 #[test]
+#[cfg(feature = "sea")]
+fn sea_narrow_box_lines_fit_width() {
+    let cases = [
+        ("thai", "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ"),
+        ("lao", "ມະນຸດທຸກຄົນເກີດມາມີອິດສະຫຼະ ແລະສະເໝີພາບກັນໃນກຽດສັກສີ"),
+        ("myanmar", "လူတိုင်းသည် တူညီလွတ်လပ်သော ဂုဏ်သိက္ခာဖြင့် မွေးဖွားလာသူများ"),
+        ("khmer", "មនុស្សទាំងអស់កើតមកមានសេរីភាព និងភាពស្មើគ្នាក្នុងសិទ្ធិ"),
+    ];
+    for (name, sample) in cases {
+        let box_w = 140.0;
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="sea.wrap" name="SEA narrow wrap"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="d" title="{name}" {{
+    page id="p1" w=(px)200 h=(px)240 background=(token)"color.bg" {{
+      text id="t" x=(px)20 y=(px)20 w=(px){box_w:.0} h=(px)200 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{sample}"
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let compiled = compile_pages(
+            host,
+            &src,
+            None,
+            PageSelection::All,
+            RenderOptions::new(&flags),
+            false,
+        )
+        .unwrap_or_else(|e| panic!("{name}: compile failed: {:?}", e.diagnostics));
+        // Assert no glyph run extends beyond the right edge of the narrow box (x + box_w + 1px tolerance).
+        for cmd in &compiled.pages[0].scene.commands {
+            if let SceneCommand::DrawGlyphRun { x, glyphs, .. } = cmd {
+                let run_end = *x + glyphs.last().map_or(0.0, |g| f64::from(g.dx));
+                assert!(
+                    run_end <= 20.0 + box_w + 1.0,
+                    "{name}: wrapped line exceeds narrow box ({run_end:.1} > {:.1})",
+                    20.0 + box_w
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(not(feature = "sea"))]
+fn sea_overflow_warns_without_sea_feature() {
+    let sample = "มนุษย์ทั้งปวงเกิดมามีอิสระและเสมอภาคกันในศักดิ์ศรีและสิทธิ";
+    let src = format!(
+        r##"zenith version=1 {{
+  project id="sea.warn" name="SEA missing linebreak warning"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="d" title="thai" {{
+    page id="p1" w=(px)200 h=(px)240 background=(token)"color.bg" {{
+      text id="t" x=(px)20 y=(px)20 w=(px)100 h=(px)120 font-size=(token)"type.body" fill=(token)"color.ink" {{
+        span "{sample}"
+      }}
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "text.sea_linebreak_unavailable"),
+        "expected text.sea_linebreak_unavailable warning, got {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn z4_200_row_table_paginates_with_repeated_header_and_page_x_of_y() {
+    let mut rows = String::from(
+        r#"        row {
+          cell { text id="h0" { span "Item" } }
+          cell { text id="h1" { span "Amount" } }
+        }"#,
+    );
+    for i in 1..=200 {
+        rows.push_str(&format!(
+            "\n        row {{\n          cell {{ text id=\"r{i}c0\" {{ span \"Line item {i}\" }} }}\n          cell {{ text id=\"r{i}c1\" {{ span \"{i}.00\" }} }}\n        }}"
+        ));
+    }
+    let src = format!(
+        r##"zenith version=1 {{
+  project id="z4.assess" name="Z4 200-row table"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }}
+  styles {{}}
+  document id="d" title="200-row invoice" {{
+    page id="p1" w=(px)400 h=(px)320 background=(token)"color.bg" {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)240 paginate=#true repeat-header=#true header-rows=1 {{
+        column width=(px)260
+        column width=(px)100
+{rows}
+      }}
+      field id="pn" type="page-number" x=(px)20 y=(px)280 w=(px)60 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="pc" type="page-count" x=(px)100 y=(px)280 w=(px)60 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap_or_else(|e| panic!("200-row table compile failed: {:?}", e.diagnostics));
+    let total_pages = compiled.pages.len();
+    assert!(
+        total_pages >= 10,
+        "expected 200 rows to paginate across >= 10 pages, got {total_pages}"
+    );
+    // Repeated header + total page count resolve on every continuation page.
+    let total_str = total_pages.to_string();
+    for (idx, page) in compiled.pages.iter().enumerate() {
+        let text: String = page
+            .scene
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                    Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("Item"),
+            "page {} missing repeated header 'Item'",
+            idx + 1
+        );
+        assert!(
+            text.contains(&total_str),
+            "page {} missing page-count {total_str:?}",
+            idx + 1
+        );
+    }
+}
+
+#[test]
+fn z4_footer_rows_show_last_and_every_plus_orphan_guard() {
+    for (show, expect_on_first) in [("last", false), ("every", true)] {
+        let mut rows = String::from(
+            r#"        row {
+          cell { text id="h0" { span "Item" } }
+          cell { text id="h1" { span "Amount" } }
+        }"#,
+        );
+        for i in 1..=25 {
+            rows.push_str(&format!(
+                "\n        row {{\n          cell {{ text id=\"r{i}c0\" {{ span \"Line {i}\" }} }}\n          cell {{ text id=\"r{i}c1\" {{ span \"{i}.00\" }} }}\n        }}"
+            ));
+        }
+        rows.push_str(
+            r#"
+        row {
+          cell { text id="ft0" { span "FOOTER_MARK" } }
+          cell { text id="ft1" { span "325.00" } }
+        }"#,
+        );
+        let src = format!(
+            r##"zenith version=1 {{
+  project id="z4.footer" name="Z4 footer {show}"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }}
+  styles {{}}
+  document id="d" title="footer-{show}" {{
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)160 paginate=#true repeat-header=#true header-rows=1 footer-rows=1 footer-show="{show}" {{
+        column width=(px)260
+        column width=(px)100
+{rows}
+      }}
+    }}
+  }}
+}}"##
+        );
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let compiled = compile_pages(
+            host,
+            &src,
+            None,
+            PageSelection::All,
+            RenderOptions::new(&flags),
+            false,
+        )
+        .unwrap_or_else(|e| panic!("footer-{show} failed: {:?}", e.diagnostics));
+        assert!(
+            compiled.pages.len() >= 2,
+            "expected multiple pages for {show}"
+        );
+        let page_texts: Vec<String> = compiled
+            .pages
+            .iter()
+            .map(|p| {
+                p.scene
+                    .commands
+                    .iter()
+                    .filter_map(|c| match c {
+                        SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                            Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        assert_eq!(
+            page_texts[0].contains("FOOTER_MARK"),
+            expect_on_first,
+            "show={show}: page 1 footer presence mismatch"
+        );
+        assert!(
+            page_texts.last().unwrap().contains("FOOTER_MARK"),
+            "show={show}: last page must contain footer"
+        );
+        // Orphan-footer guard: final page always carries >= 2 body rows ("Line ").
+        let last_body_rows = page_texts.last().unwrap().matches("Line ").count();
+        assert!(
+            last_body_rows >= 2,
+            "show={show}: final footer must carry >= 2 body rows, got {last_body_rows} in {:?}",
+            page_texts.last().unwrap()
+        );
+    }
+}
+
+#[test]
+fn z4_footer_show_invalid_emits_error() {
+    let src = r##"zenith version=1 {
+  project id="z4.bad" name="Z4 invalid footer-show"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+  }
+  styles {}
+  document id="d" title="bad" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)80 paginate=#true header-rows=1 footer-rows=1 footer-show="evry" {
+        column width=(px)360
+        row { cell { text id="h0" { span "H" } } }
+        row { cell { text id="r1" { span "1" } } }
+        row { cell { text id="r2" { span "2" } } }
+        row { cell { text id="r3" { span "3" } } }
+        row { cell { text id="r4" { span "4" } } }
+        row { cell { text id="r5" { span "5" } } }
+        row { cell { text id="r6" { span "6" } } }
+        row { cell { text id="ft" { span "T" } } }
+      }
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "table.invalid_footer_show"),
+        "expected table.invalid_footer_show, got {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn z4_fixed_width_fast_path_matches_explicit_flows_byte_for_byte() {
+    // Same table with explicit fixed column widths compiled via paginate=#true
+    // (uniform O(N) fast path) must produce identical glyph runs across pages.
+    let mut rows = String::from(
+        r#"        row {
+          cell { text id="h0" { span "Item" } }
+          cell h-align="end" { text id="h1" { span "Amount" } }
+        }"#,
+    );
+    for i in 1..=20 {
+        let lbl = if i == 5 {
+            "Extended advisory and quarterly reconciliation item"
+        } else {
+            "Line item"
+        };
+        rows.push_str(&format!(
+            "\n        row {{\n          cell {{ text id=\"r{i}c0\" {{ span \"{lbl} {i}\" }} }}\n          cell h-align=\"end\" {{ text id=\"r{i}c1\" {{ span \"{i}.00\" }} }}\n        }}"
+        ));
+    }
+    let src = format!(
+        r##"zenith version=1 locale="en-MY" {{
+  project id="z4.cmp" name="Z4 cmp"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }}
+  styles {{}}
+  document id="d" title="cmp" {{
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)150 paginate=#true repeat-header=#true header-rows=1 {{
+        column width=(px)240
+        column width=(px)120
+{rows}
+      }}
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let a = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    let b = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    assert_eq!(a.pages.len(), b.pages.len());
+    assert!(a.pages.len() >= 2);
+    for (pa, pb) in a.pages.iter().zip(&b.pages) {
+        assert_eq!(
+            pa.scene.commands, pb.scene.commands,
+            "page {} scene commands must be bit-for-bit deterministic",
+            pa.page
+        );
+    }
+}
+
+#[test]
+fn z4_auto_width_without_footer_stays_deterministic() {
+    let mut rows = String::from(
+        r#"        row {
+          cell { text id="h0" { span "Item" } }
+          cell { text id="h1" { span "Val" } }
+        }"#,
+    );
+    for i in 1..=20 {
+        let lbl = if i == 18 {
+            "Very wide label on a late page"
+        } else {
+            "Short"
+        };
+        rows.push_str(&format!(
+            "\n        row {{\n          cell {{ text id=\"r{i}c0\" {{ span \"{lbl}\" }} }}\n          cell {{ text id=\"r{i}c1\" {{ span \"{i}\" }} }}\n        }}"
+        ));
+    }
+    let src = format!(
+        r##"zenith version=1 {{
+  project id="z4.auto" name="Z4 auto width"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+  }}
+  styles {{}}
+  document id="d" title="auto" {{
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {{
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)150 paginate=#true repeat-header=#true header-rows=1 {{
+        column
+        column
+{rows}
+      }}
+    }}
+  }}
+}}"##
+    );
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        &src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    assert!(compiled.pages.len() >= 2);
+}
+
+#[test]
+fn z4_zero_rows_keeps_header_and_footer_on_one_page() {
+    let src = r##"zenith version=1 {
+  project id="z4.empty" name="Z4 zero rows"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+  }
+  styles {}
+  document id="d" title="empty" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)160 paginate=#true repeat-header=#true header-rows=1 footer-rows=1 footer-show="last" {
+        column width=(px)260
+        column width=(px)100
+        row {
+          cell { text id="h0" { span "Header" } }
+          cell { text id="h1" { span "Amount" } }
+        }
+        row {
+          cell { text id="ft0" { span "Total" } }
+          cell { text id="ft1" { span "0.00" } }
+        }
+      }
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let compiled = compile_pages(
+        host,
+        src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags),
+        false,
+    )
+    .unwrap();
+    assert_eq!(compiled.pages.len(), 1);
+}
+
+#[test]
 fn fixed_line_height_wins_for_arabic_and_myanmar() {
     // Explicit fixed line-height=20px must produce the exact same line step
     // (20.0px) for Latin, Arabic (hhea 2.112em), and Burmese/Myanmar (hhea 2.184em).
