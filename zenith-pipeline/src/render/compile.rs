@@ -141,6 +141,32 @@ pub fn compile_pages(
     opts: RenderOptions<'_>,
     boxes: bool,
 ) -> Result<CompiledPages, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
+    compile_pages_with_budget(
+        host,
+        src,
+        project_dir,
+        selection,
+        opts,
+        boxes,
+        (&watch, &budget),
+    )
+}
+
+pub(crate) fn compile_pages_with_budget(
+    host: Host<'_>,
+    src: &str,
+    project_dir: Option<&Path>,
+    selection: PageSelection,
+    opts: RenderOptions<'_>,
+    boxes: bool,
+    (watch, budget): (
+        &super::guard::LimitWatch<'_>,
+        &zenith_core::RenderBudget<'_>,
+    ),
+) -> Result<CompiledPages, PipelineError> {
     let ValidatedParts {
         mut doc,
         policy,
@@ -149,6 +175,9 @@ pub fn compile_pages(
         import_diagnostics,
         import_files,
     } = parse_validate_with(host, src, opts.parsed, project_dir, opts.flags)?.into_parts();
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
     let mut diagnostics: Vec<Diagnostic> = validation;
     resolve_text_sources(host.fs, &mut doc, project_dir, &mut diagnostics);
@@ -164,16 +193,27 @@ pub fn compile_pages(
         project_dir,
         &imports,
     ));
-    let prep = DocumentPrep::new_with_delivery(
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
         opts.data_mode,
         opts.link_policy,
+        budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let page_count = compiler.page_count();
     if page_count == 0 {
         return Err(PipelineError::new(
@@ -186,12 +226,18 @@ pub fn compile_pages(
         PageSelection::All => (0..page_count).collect(),
         PageSelection::One(page) => vec![resolve_page_index(compiler.document(), page)?],
     };
+    watch
+        .check_pages(indices.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
     ));
     let compiled = map_slice(host.runner, &indices, |&page_index| {
-        if boxes {
+        if !budget.proceed() {
+            return None;
+        }
+        let item = if boxes {
             let (result, recorded) = compiler.compile_page_with_boxes(page_index, true);
             (
                 with_overlay(compiler.document(), result, page_index, opts),
@@ -202,10 +248,22 @@ pub fn compile_pages(
                 compile_local_for_render(compiler.document(), &compiler, page_index, opts),
                 None,
             )
+        };
+        if !budget.charge(item.0.scene.estimated_bytes()) {
+            return None;
         }
+        Some(item)
     });
+    watch
+        .check_budget(budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let mut pages = Vec::with_capacity(compiled.len());
-    for ((result, recorded), page_index) in compiled.into_iter().zip(&indices) {
+    for (maybe_item, page_index) in compiled.into_iter().zip(&indices) {
+        let Some((result, recorded)) = maybe_item else {
+            return Err(watch
+                .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                .with_import_files(import_files));
+        };
         let ast = compiler
             .document()
             .body
@@ -227,9 +285,6 @@ pub fn compile_pages(
             boxes: recorded,
         });
     }
-    opts.limits
-        .check_pages(pages.len())
-        .map_err(|e| e.with_import_files(import_files.clone()))?;
     crate::prepare::elevate_delivery_diagnostics(&mut diagnostics, opts.data_mode);
     crate::prepare::elevate_page_field_overflow(
         compiler.document(),

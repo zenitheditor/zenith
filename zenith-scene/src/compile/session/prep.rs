@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::defaults::IdAliases;
 use zenith_core::{
     DataContext, DataMode, Diagnostic, Document, LinkPolicy, ResolvedToken, resolve_tokens,
@@ -49,6 +50,8 @@ pub struct DocumentPrep<'d> {
     /// Internal copy id → authored id of the host and import defaults
     /// lowerings. Every diagnostic a page compile returns maps through it.
     pub(in crate::compile) id_aliases: IdAliases,
+    /// Cooperative time/memory budget shared across preparation and page compiles.
+    pub(in crate::compile) budget: &'d RenderBudget<'d>,
 }
 
 impl<'d> DocumentPrep<'d> {
@@ -103,6 +106,31 @@ impl<'d> DocumentPrep<'d> {
         data_mode: DataMode,
         link_policy: Option<&'d LinkPolicy>,
     ) -> Self {
+        static UNLIMITED: RenderBudget<'static> = RenderBudget::unlimited();
+        Self::new_with_budget(
+            doc,
+            data,
+            imports,
+            token_overrides,
+            data_mode,
+            link_policy,
+            &UNLIMITED,
+        )
+    }
+
+    /// Run the document-level compile steps for `doc` with optional
+    /// pre-lowering flat `token_overrides`, [`DataMode`], [`LinkPolicy`], and
+    /// a cooperative [`RenderBudget`].
+    #[must_use]
+    pub fn new_with_budget(
+        doc: &'d Document,
+        data: Option<&'d DataContext>,
+        imports: Option<&'d ImportGraph<'d>>,
+        token_overrides: Option<&'d BTreeMap<String, String>>,
+        data_mode: DataMode,
+        link_policy: Option<&'d LinkPolicy>,
+        budget: &'d RenderBudget<'d>,
+    ) -> Self {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
         let default_policy = LinkPolicy::default();
         let active_policy = link_policy.unwrap_or(&default_policy);
@@ -127,6 +155,7 @@ impl<'d> DocumentPrep<'d> {
                     data_mode,
                     local_comps,
                     true,
+                    budget,
                     &mut diagnostics,
                 );
                 // Resolve markdown BEFORE validating links so markdown-created
@@ -155,6 +184,7 @@ impl<'d> DocumentPrep<'d> {
                                 data_mode,
                                 Some(comp_ids),
                                 false,
+                                budget,
                                 &mut imp_diags,
                             );
                             let imp_md = resolve_markdown_with_mode(&mut imp_clone, data_mode);
@@ -297,6 +327,7 @@ impl<'d> DocumentPrep<'d> {
             shared_diagnostics: diagnostics,
             image_sizes: ImageSizes::new(),
             id_aliases,
+            budget,
         }
     }
 
@@ -345,6 +376,12 @@ impl<'d> DocumentPrep<'d> {
     #[must_use]
     pub fn shared_diagnostics(&self) -> &[Diagnostic] {
         &self.shared_diagnostics
+    }
+
+    /// Cooperative render budget attached to this prepared document.
+    #[must_use]
+    pub fn budget(&self) -> &RenderBudget<'_> {
+        self.budget
     }
 }
 

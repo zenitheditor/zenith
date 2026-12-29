@@ -91,14 +91,14 @@ pub(in crate::pdf) fn translate_with(
     (content, res)
 }
 
-pub(in crate::pdf) fn translate_strict(
+pub(in crate::pdf) fn translate_strict_with_budget(
     scene: &Scene,
     fonts: &dyn FontProvider,
     assets: &dyn AssetProvider,
     font_plan: &FontPlan,
     regions: &[crate::pdf::report::PlannedRegion],
-    raster_scale: f64,
-    cmyk: bool,
+    (raster_scale, cmyk): (f64, bool),
+    budget: &zenith_core::RenderBudget<'_>,
 ) -> Result<(Content, PageResources), crate::RenderError> {
     let mut content = Content::new();
     let mut res = PageResources {
@@ -109,34 +109,55 @@ pub(in crate::pdf) fn translate_strict(
     let page = (scene.width, scene.height);
     let mut cursor = 0;
     for region in regions {
-        for cmd in scene
+        for (idx, cmd) in scene
             .commands
             .get(cursor..region.range.start)
             .unwrap_or_default()
+            .iter()
+            .enumerate()
         {
+            if (idx & 0xFF) == 0 && !budget.proceed() {
+                return Err(crate::RenderError::budget_exceeded());
+            }
             emit_command(&mut content, &mut res, cmd, page, fonts, assets, font_plan);
+        }
+        if !budget.proceed() {
+            return Err(crate::RenderError::budget_exceeded());
         }
         let commands = scene.commands.get(region.range.clone()).ok_or_else(|| {
             crate::RenderError::new("invalid PDF capture range; correct scene commands")
         })?;
-        crate::pdf::raster_embed::embed_strict(
+        crate::pdf::raster_embed::embed_strict_with_budget(
             &mut content,
             &mut res,
             commands,
             page,
             fonts,
             assets,
-            raster_scale,
+            (raster_scale, budget),
         )
         .map_err(|error| {
-            crate::RenderError::new(format!(
-                "PDF commands {}..{} capture error: {error}; correct scene dimensions or resources",
-                region.range.start, region.range.end
-            ))
+            if error.is_budget_exceeded() {
+                error
+            } else {
+                crate::RenderError::new(format!(
+                    "PDF commands {}..{} capture error: {error}; correct scene dimensions or resources",
+                    region.range.start, region.range.end
+                ))
+            }
         })?;
         cursor = region.range.end;
     }
-    for cmd in scene.commands.get(cursor..).unwrap_or_default() {
+    for (idx, cmd) in scene
+        .commands
+        .get(cursor..)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+    {
+        if (idx & 0xFF) == 0 && !budget.proceed() {
+            return Err(crate::RenderError::budget_exceeded());
+        }
         emit_command(&mut content, &mut res, cmd, page, fonts, assets, font_plan);
     }
     Ok((content, res))

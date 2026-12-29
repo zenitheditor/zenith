@@ -5,7 +5,10 @@
 //! [`host`] to `zenith-pipeline`. The browser editor passes an in-memory
 //! host instead, so both report the same diagnostics and bytes.
 
-use zenith_pipeline::{Host, WarningSink};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+use zenith_pipeline::{Clock, Host, WarningSink};
 
 pub use zenith_axp::host_io::{
     NativeConfig, NativeFs, NativeLocalFonts, ThreadPoolRunner, font_index_path,
@@ -14,6 +17,17 @@ pub use zenith_axp::host_io::{
 
 static DEFAULT_FS: NativeFs = NativeFs::unconfined();
 static DEFAULT_CONFIG: NativeConfig = NativeConfig::unconfined();
+static CLOCK_ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
+static DEFAULT_CLOCK: NativeClock = NativeClock;
+
+/// Monotonic clock backed by [`std::time::Instant`].
+struct NativeClock;
+
+impl Clock for NativeClock {
+    fn now(&self) -> Duration {
+        CLOCK_ORIGIN.elapsed()
+    }
+}
 
 /// The native host: [`NativeFs`], [`NativeConfig`], [`NativeLocalFonts`],
 /// [`ThreadPoolRunner`], and [`StderrWarnings`].
@@ -23,6 +37,7 @@ pub fn host() -> Host<'static> {
         .with_local_fonts(&NativeLocalFonts)
         .with_runner(&ThreadPoolRunner)
         .with_warnings(&StderrWarnings)
+        .with_clock(&DEFAULT_CLOCK)
 }
 
 /// Prints each warning to stderr as `warning: <message>`.

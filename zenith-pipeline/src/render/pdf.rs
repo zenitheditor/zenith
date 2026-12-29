@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use zenith_core::{BytesAssetProvider, Diagnostic};
-use zenith_render::{PdfExportOptions, PdfRasterizedRegion, render_pdf_multi_report_with_options};
+use zenith_render::{PdfExportOptions, PdfRasterizedRegion};
 use zenith_scene::{DocumentPrep, PageCompiler};
 
 use super::compile::{compile_local_for_render, compile_local_for_render_with_options};
@@ -73,6 +73,9 @@ fn render_pages(
     page: Option<usize>,
     opts: RenderOptions<'_>,
 ) -> Result<PdfArtifact, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     check_vector_raster_scale(opts.raster_scale)?;
     let ValidatedParts {
         mut doc,
@@ -106,17 +109,31 @@ fn render_pages(
         project_dir,
         &imports,
     ));
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(&budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_delivery(
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
         opts.data_mode,
         opts.link_policy,
+        &budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let indices = match page {
         Some(page) => vec![
             resolve_page_index(compiler.document(), page)
@@ -157,9 +174,15 @@ fn render_pages(
                 }
             }
         }
+        watch
+            .check_pages(jobs.len())
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
         let source_pages: Vec<usize> = jobs.iter().map(|&(idx, _)| idx + 1).collect();
         let results = map_slice(host.runner, &jobs, |&(index, motion_query)| {
-            compile_local_for_render_with_options(
+            if !budget.proceed() {
+                return None;
+            }
+            let res = compile_local_for_render_with_options(
                 compiler.document(),
                 &compiler,
                 index,
@@ -168,21 +191,40 @@ fn render_pages(
                     emit_node_groups: false,
                     motion_query,
                 },
-            )
+            );
+            if !budget.charge(res.scene.estimated_bytes()) {
+                return None;
+            }
+            Some(res)
         });
         (results, source_pages)
     } else {
+        watch
+            .check_pages(indices.len())
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
         let source_pages: Vec<usize> = indices.iter().map(|&idx| idx + 1).collect();
         let results = map_slice(host.runner, &indices, |&index| {
-            compile_local_for_render(compiler.document(), &compiler, index, opts)
+            if !budget.proceed() {
+                return None;
+            }
+            let res = compile_local_for_render(compiler.document(), &compiler, index, opts);
+            if !budget.charge(res.scene.estimated_bytes()) {
+                return None;
+            }
+            Some(res)
         });
         (results, source_pages)
     };
-    let mut scenes = Vec::with_capacity(compiled.len());
-    opts.limits
-        .check_pages(compiled.len())
+    watch
+        .check_budget(&budget)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
-    for result in compiled {
+    let mut scenes = Vec::with_capacity(compiled.len());
+    for maybe_result in compiled {
+        let Some(result) = maybe_result else {
+            return Err(watch
+                .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                .with_import_files(import_files));
+        };
         diagnostics.extend(govern_compile_diagnostics(result.diagnostics, &policy));
         scenes.push(result.scene);
     }
@@ -200,7 +242,7 @@ fn render_pages(
             .map_err(|e| e.with_import_files(import_files.clone()))?,
         None => scenes,
     };
-    let mut output = render_pdf_multi_report_with_options(
+    let mut output = zenith_render::render_pdf_multi_report_with_budget(
         &scenes,
         &fonts,
         &assets,
@@ -236,8 +278,14 @@ fn render_pages(
                 }
             },
         },
+        &budget,
     )
     .map_err(|e| {
+        if e.is_budget_exceeded() || budget.tripped().is_some() {
+            return watch
+                .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                .with_import_files(import_files.clone());
+        }
         let mut all = std::mem::take(&mut diagnostics);
         let context = page.map_or_else(
             || "PDF export failed".to_owned(),
@@ -251,6 +299,12 @@ fn render_pages(
         ));
         PipelineError::blocked(all, 2).with_import_files(import_files.clone())
     })?;
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    watch
+        .charge_output(&budget, output.bytes.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     if opts.impose.is_none() {
         for region in &mut output.rasterized_regions {
             if let Some(&source_page) = region

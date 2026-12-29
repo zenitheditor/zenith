@@ -267,6 +267,73 @@ pub(in crate::compile) fn doc_uses_native_digits(doc: &zenith_core::Document) ->
     }
 }
 
+/// Count `nodes` recursively using an exhaustive match over [`zenith_core::Node`].
+pub(in crate::compile) fn count_nodes(nodes: &[zenith_core::Node]) -> u64 {
+    let mut count = 0u64;
+    for node in nodes {
+        count = count.saturating_add(count_node(node));
+    }
+    count
+}
+
+/// Count one node and its owned descendants recursively.
+pub(in crate::compile) fn count_node(node: &zenith_core::Node) -> u64 {
+    use zenith_core::Node;
+    let children = match node {
+        Node::Frame(f) => count_nodes(&f.children),
+        Node::Group(g) => count_nodes(&g.children),
+        Node::Unknown(u) => count_nodes(&u.children),
+        Node::Table(t) => {
+            let mut c = 0u64;
+            for row in &t.rows {
+                c = c.saturating_add(count_row_nodes(row));
+            }
+            c
+        }
+        Node::Pattern(p) => count_node(&p.motif),
+        Node::Rect(_)
+        | Node::Ellipse(_)
+        | Node::Line(_)
+        | Node::Text(_)
+        | Node::Code(_)
+        | Node::Image(_)
+        | Node::Polygon(_)
+        | Node::Polyline(_)
+        | Node::Path(_)
+        | Node::Instance(_)
+        | Node::Field(_)
+        | Node::Footnote(_)
+        | Node::Toc(_)
+        | Node::Shape(_)
+        | Node::Connector(_)
+        | Node::Chart(_)
+        | Node::Light(_)
+        | Node::Mesh(_) => 0,
+    };
+    1u64.saturating_add(children)
+}
+
+/// Count all nodes inside a table row's cells.
+pub(in crate::compile) fn count_row_nodes(row: &zenith_core::TableRow) -> u64 {
+    let mut count = 0u64;
+    for cell in &row.cells {
+        count = count.saturating_add(count_nodes(&cell.children));
+    }
+    count
+}
+
+/// Deterministic byte estimate for cloning `nodes`: `count * size_of::<Node>()`.
+pub(in crate::compile) fn estimated_nodes_bytes(nodes: &[zenith_core::Node]) -> u64 {
+    count_nodes(nodes).saturating_mul(std::mem::size_of::<zenith_core::Node>() as u64)
+}
+
+/// Deterministic byte estimate for cloning one table row: node count * `size_of::<Node>()`.
+pub(in crate::compile) fn estimated_row_bytes(row: &zenith_core::TableRow) -> u64 {
+    count_row_nodes(row)
+        .max(1)
+        .saturating_mul(std::mem::size_of::<zenith_core::Node>() as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

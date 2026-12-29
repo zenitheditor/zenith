@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{BlockStyle, FontProvider, PageMotion, ResolvedToken, Style};
 use zenith_layout::RustybuzzEngine;
 use zenith_motion::NodeMotionState;
@@ -81,6 +82,8 @@ pub(in crate::compile) struct NodeCtx<'a> {
     /// Evaluated per-node motion for `CompileOptions::motion_query`, with
     /// the pivot each node scales and rotates around.
     pub(in crate::compile) motion_states: Option<&'a MotionFrame<'a>>,
+    /// Cooperative time/memory budget for this render.
+    pub(in crate::compile) budget: &'a RenderBudget<'a>,
 }
 
 /// One evaluated motion frame of a page.

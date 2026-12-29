@@ -1341,6 +1341,7 @@ fn render_limits_rejects_excess_pages() {
     let opts = RenderOptions::new(&flags).with_limits(zenith_pipeline::RenderLimits {
         max_pages: Some(1),
         max_memory_bytes: None,
+        timeout: None,
     });
     let err = render_pdf_pages(host, src, None, opts).unwrap_err();
     assert!(

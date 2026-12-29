@@ -5,8 +5,8 @@ use std::sync::Arc;
 use zenith_core::{FontMissLog, FontSource, FontStyle};
 
 use crate::io::{
-    ConfigSource, IgnoreWarnings, LocalFontSource, NoLocalFonts, PageRunner, Sequential, SourceFs,
-    WarningSink,
+    Clock, ConfigSource, IgnoreWarnings, LocalFontSource, NoLocalFonts, PageRunner, Sequential,
+    SourceFs, WarningSink,
 };
 
 /// A font face a host supplies beyond the embedded set.
@@ -65,6 +65,8 @@ pub struct Host<'a> {
     /// When set, the font provider records every face request it cannot
     /// match exactly.
     pub font_log: Option<&'a FontMissLog>,
+    /// Monotonic clock used to enforce [`RenderLimits::timeout`](crate::RenderLimits::timeout).
+    pub clock: Option<&'a dyn Clock>,
 }
 
 impl<'a> Host<'a> {
@@ -80,6 +82,7 @@ impl<'a> Host<'a> {
             warnings: &IgnoreWarnings,
             extra_fonts: &[],
             font_log: None,
+            clock: None,
         }
     }
 
@@ -115,6 +118,13 @@ impl<'a> Host<'a> {
     #[must_use]
     pub fn with_font_log(mut self, log: &'a FontMissLog) -> Self {
         self.font_log = Some(log);
+        self
+    }
+
+    /// This host with `clock` supplying monotonic time for render timeouts.
+    #[must_use]
+    pub fn with_clock(mut self, clock: &'a dyn Clock) -> Self {
+        self.clock = Some(clock);
         self
     }
 }

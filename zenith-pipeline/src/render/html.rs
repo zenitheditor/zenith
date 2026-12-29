@@ -7,7 +7,7 @@ use std::path::Path;
 use zenith_core::{BytesAssetProvider, Diagnostic};
 use zenith_motion::{BoxBounds, build_slide_export_ir, compile_page_motion, plan_transform_morph};
 use zenith_render::{
-    HtmlDeckOptions, HtmlSlide, SvgOptions, render_html_deck, render_svg_with_prefix,
+    HtmlDeckOptions, HtmlSlide, SvgOptions, render_html_deck, render_svg_with_prefix_and_budget,
 };
 use zenith_scene::{CompileOptions, CompiledBox, DocumentPrep, PageCompiler};
 
@@ -64,6 +64,9 @@ pub fn render_html(
     page: Option<usize>,
     opts: RenderOptions<'_>,
 ) -> Result<HtmlArtifact, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     check_vector_raster_scale(opts.raster_scale)?;
     let ValidatedParts {
         mut doc,
@@ -90,17 +93,28 @@ pub fn render_html(
         &imports,
     ));
 
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(&budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_delivery(
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
         opts.data_mode,
         opts.link_policy,
+        &budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let indices: Vec<usize> = match page {
         Some(page) => vec![
             resolve_page_index(compiler.document(), page)
@@ -124,24 +138,44 @@ pub fn render_html(
         &policy,
     ));
 
+    watch
+        .check_pages(indices.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compile_opts = CompileOptions {
         emit_node_groups: true,
         motion_query: None,
     };
-    let mut compiled = map_slice(host.runner, &indices, |&index| {
-        compile_local_for_render_with_options(
+    let compiled = map_slice(host.runner, &indices, |&index| {
+        if !budget.proceed() {
+            return None;
+        }
+        let res = compile_local_for_render_with_options(
             compiler.document(),
             &compiler,
             index,
             opts,
             compile_opts,
-        )
+        );
+        if !budget.charge(res.scene.estimated_bytes()) {
+            return None;
+        }
+        Some(res)
     });
-    for result in &mut compiled {
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let mut scenes = Vec::with_capacity(compiled.len());
+    for maybe_result in compiled {
+        let Some(mut result) = maybe_result else {
+            return Err(watch
+                .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                .with_import_files(import_files));
+        };
         diagnostics.extend(govern_compile_diagnostics(
             std::mem::take(&mut result.diagnostics),
             &policy,
         ));
+        scenes.push(result);
     }
     if Diagnostic::has_errors(&diagnostics) {
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
@@ -194,10 +228,10 @@ pub fn render_html(
     }
 
     let mut owned_slides = Vec::with_capacity(indices.len());
-    for ((slot, result), &index) in compiled.into_iter().enumerate().zip(&indices) {
+    for ((slot, result), &index) in scenes.into_iter().enumerate().zip(&indices) {
         let page_num = index + 1;
         let prefix = format!("p{index}_");
-        let output = render_svg_with_prefix(
+        let output = render_svg_with_prefix_and_budget(
             &result.scene,
             &fonts,
             &assets,
@@ -205,8 +239,14 @@ pub fn render_html(
                 raster_scale: opts.raster_scale,
             },
             &prefix,
+            &budget,
         )
         .map_err(|e| {
+            if e.is_budget_exceeded() || budget.tripped().is_some() {
+                return watch
+                    .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+                    .with_import_files(import_files.clone());
+            }
             let mut all = std::mem::take(&mut diagnostics);
             all.push(Diagnostic::error(
                 "render.html_failed",
@@ -218,6 +258,9 @@ pub fn render_html(
             ));
             PipelineError::blocked(all, 2).with_import_files(import_files.clone())
         })?;
+        watch
+            .check_budget(&budget)
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
         diagnostics.extend(govern_compile_diagnostics(
             rasterization_diagnostics(&output.rasterized_regions, page_num),
             &policy,
@@ -358,7 +401,9 @@ pub fn render_html(
         PipelineError::new("render.html_failed", format!("HTML export failed: {e}"), 2)
             .with_import_files(import_files.clone())
     })?;
-
+    watch
+        .charge_output(&budget, html.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     Ok(HtmlArtifact {
         html,
         pages: slides.len(),

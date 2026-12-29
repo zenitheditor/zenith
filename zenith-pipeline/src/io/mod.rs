@@ -7,6 +7,7 @@
 //! - [`PageRunner`] — how per-page jobs are scheduled.
 //! - [`WarningSink`] — where non-diagnostic warnings go.
 
+mod clock;
 mod config_source;
 mod local_fonts;
 mod mem_fs;
@@ -14,6 +15,7 @@ mod page_runner;
 mod source_fs;
 mod warnings;
 
+pub use clock::Clock;
 pub use config_source::{ConfigFile, ConfigSource, FsConfig, LOCAL_CONFIG_NAME, NoConfig};
 pub use local_fonts::{LocalFontSource, NoLocalFonts};
 pub use mem_fs::{MEM_NOT_FOUND_MESSAGE, MemFs};

@@ -1,6 +1,7 @@
 //! Render options shared by every entry point.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use zenith_core::{DataContext, DataMode, Document, LinkPolicy, TextDirection};
 use zenith_render::PdfMetadata;
@@ -11,23 +12,54 @@ use crate::policy::PolicyFlags;
 /// Upper bounds for a single library render call.
 ///
 /// The default has no limits, so existing documents render as before. A service
-/// that renders untrusted documents should start from [`RenderLimits::recommended`].
+/// that renders untrusted documents should start from [`RenderLimits::recommended`]
+/// and attach a timeout with [`RenderLimits::with_timeout`] plus a host
+/// [`Clock`](crate::Clock):
+///
+/// ```no_run
+/// # use zenith_pipeline::RenderLimits;
+/// let limits = RenderLimits::recommended().with_timeout(RenderLimits::RECOMMENDED_TIMEOUT);
+/// ```
+///
+/// [`SpreadOptions`] and [`ViewOptions`](super::ViewOptions) do not carry a
+/// `limits` field and are not bounded by `RenderLimits`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderLimits {
     /// Maximum number of output pages rendered in one call.
     pub max_pages: Option<usize>,
     /// Maximum estimated pixel/scene memory budget in bytes.
     pub max_memory_bytes: Option<u64>,
+    /// Maximum wall time for one render call. Requires [`Host::clock`](crate::Host::clock);
+    /// setting this without a host clock fails immediately with `render.clock_missing`.
+    ///
+    /// Markdown resolution, link validation, and shaping one single very long text node
+    /// are linear in input size and are not split with budget checks.
+    pub timeout: Option<Duration>,
 }
 
 impl RenderLimits {
+    /// Recommended timeout (30 s) for services that supply a host [`Clock`](crate::Clock).
+    pub const RECOMMENDED_TIMEOUT: Duration = Duration::from_secs(30);
+
     /// Bounds for services that render untrusted documents: 2,000 pages and 2 GiB.
+    ///
+    /// Leaves `timeout` as `None` because a timeout requires a host [`Clock`](crate::Clock).
+    /// Call `.with_timeout(RenderLimits::RECOMMENDED_TIMEOUT)` and supply a clock via
+    /// [`Host::with_clock`](crate::Host::with_clock) to enforce a time limit.
     #[must_use]
     pub const fn recommended() -> Self {
         Self {
             max_pages: Some(2_000),
             max_memory_bytes: Some(2 * 1024 * 1024 * 1024),
+            timeout: None,
         }
+    }
+
+    /// Returns these limits with `timeout` configured.
+    #[must_use]
+    pub const fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
     }
 
     /// Rejects a page count above `max_pages` with `render.limit_exceeded`.
@@ -41,9 +73,7 @@ impl RenderLimits {
         {
             return Err(crate::PipelineError::new(
                 "render.limit_exceeded",
-                format!(
-                    "document has {page_count} page(s), exceeding render limit max_pages={max}"
-                ),
+                format!("render limit exceeded: max_pages={max}"),
                 2,
             ));
         }
@@ -61,9 +91,7 @@ impl RenderLimits {
         {
             return Err(crate::PipelineError::new(
                 "render.limit_exceeded",
-                format!(
-                    "estimated render memory {estimated_bytes} bytes exceeds limit max_memory_bytes={max}"
-                ),
+                format!("render limit exceeded: max_memory_bytes={max}"),
                 2,
             ));
         }

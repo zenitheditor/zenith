@@ -44,11 +44,12 @@
 use std::collections::BTreeMap;
 
 use zenith_core::{
-    Diagnostic, FontProvider, Node, ResolvedToken, Style, TableColumn, TableNode, TableRow,
+    Diagnostic, FontProvider, Node, RenderBudget, ResolvedToken, Style, TableColumn, TableNode,
+    TableRow,
 };
 use zenith_layout::RustybuzzEngine;
 
-use super::table::{GridDims, TableLayout, compute_table_layout, place_cells};
+use super::table::{GridDims, TableLayout, compute_table_layout_with_budget, place_cells};
 use super::text::MeasureEnv;
 use super::util::{resolve_geometry_px, resolve_property_dimension_px};
 
@@ -206,7 +207,7 @@ pub(super) fn resolve_table_flows<'a>(
     fonts: &dyn FontProvider,
     engine: &RustybuzzEngine,
     precomputed_layouts: &BTreeMap<String, (TableLayout, Vec<Diagnostic>)>,
-    diagnostics: &mut Vec<Diagnostic>,
+    (diagnostics, budget): (&mut Vec<Diagnostic>, &RenderBudget<'_>),
 ) -> TableFlowAssignments {
     let mut members: BTreeMap<String, Vec<Member<'a>>> = BTreeMap::new();
     for page in &doc.body.pages {
@@ -222,11 +223,14 @@ pub(super) fn resolve_table_flows<'a>(
 
     let mut assignments: TableFlowAssignments = BTreeMap::new();
     for (flow_id, flow_members) in &members {
+        if !budget.proceed() {
+            return assignments;
+        }
         distribute_one_flow(
             flow_members,
             env,
             precomputed_layouts.get(flow_id),
-            diagnostics,
+            (diagnostics, budget),
             &mut assignments,
         );
     }
@@ -271,7 +275,7 @@ fn distribute_one_flow(
     flow_members: &[Member<'_>],
     env: MeasureEnv,
     precomputed: Option<&(TableLayout, Vec<Diagnostic>)>,
-    diagnostics: &mut Vec<Diagnostic>,
+    (diagnostics, budget): (&mut Vec<Diagnostic>, &RenderBudget<'_>),
     assignments: &mut TableFlowAssignments,
 ) {
     let Some(source) = flow_members.first() else {
@@ -340,7 +344,7 @@ fn distribute_one_flow(
         } else {
             let total_rows = src.rows.len();
             let placed = place_cells(&src.rows, col_count, total_rows);
-            Some(compute_table_layout(
+            Some(compute_table_layout_with_budget(
                 &columns,
                 &placed,
                 GridDims {
@@ -352,7 +356,7 @@ fn distribute_one_flow(
                     table_h: source.h,
                 },
                 env,
-                diagnostics,
+                (diagnostics, budget),
                 header_rows,
                 src.header_style.as_deref(),
             ))
@@ -387,6 +391,9 @@ fn distribute_one_flow(
     let mut cursor = 0usize;
 
     for (mi, member) in flow_members.iter().enumerate() {
+        if !budget.proceed() {
+            return;
+        }
         let is_last = mi == last_index;
         let include_header = mi == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };
@@ -436,7 +443,7 @@ fn distribute_one_flow(
                 0
             } else {
                 let placed = place_cells(&candidate, col_count, row_count);
-                let layout = compute_table_layout(
+                let layout = compute_table_layout_with_budget(
                     &columns,
                     &placed,
                     GridDims {
@@ -448,7 +455,7 @@ fn distribute_one_flow(
                         table_h: member.h,
                     },
                     env,
-                    diagnostics,
+                    (diagnostics, budget),
                     eff_header_rows,
                     src.header_style.as_deref(),
                 );
@@ -520,7 +527,7 @@ fn distribute_one_flow(
                     let row_count = candidate.len();
                     let placed = place_cells(&candidate, col_count, row_count);
                     let mut scratch_diags = Vec::new();
-                    Some(compute_table_layout(
+                    Some(compute_table_layout_with_budget(
                         &columns,
                         &placed,
                         GridDims {
@@ -532,7 +539,7 @@ fn distribute_one_flow(
                             table_h: last_member.h,
                         },
                         env,
-                        &mut scratch_diags,
+                        (&mut scratch_diags, budget),
                         eff_header_rows,
                         src.header_style.as_deref(),
                     ))

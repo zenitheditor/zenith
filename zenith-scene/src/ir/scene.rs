@@ -104,9 +104,95 @@ impl Scene {
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
+
+    /// Deterministic estimate of memory retained by this scene in bytes.
+    ///
+    /// Counts `commands.len() * size_of::<SceneCommand>()` plus heap payloads
+    /// (glyphs, points, path segments, strings, shadows, filters, gradient stops).
+    #[must_use]
+    pub fn estimated_bytes(&self) -> u64 {
+        let mut total =
+            (self.commands.len() as u64).saturating_mul(std::mem::size_of::<SceneCommand>() as u64);
+        for cmd in &self.commands {
+            total = total.saturating_add(command_heap_bytes(cmd));
+        }
+        total
+    }
 }
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
+fn vec_bytes<T>(slice: &[T]) -> u64 {
+    (slice.len() as u64).saturating_mul(std::mem::size_of::<T>() as u64)
+}
+
+fn opt_str_bytes(s: &Option<String>) -> u64 {
+    s.as_ref().map_or(0, |v| v.len() as u64)
+}
+
+fn paint_heap_bytes(paint: &super::Paint) -> u64 {
+    match paint {
+        super::Paint::Solid { .. } => 0,
+        super::Paint::Gradient(g) => vec_bytes(&g.stops),
+    }
+}
+
+fn command_heap_bytes(cmd: &SceneCommand) -> u64 {
+    match cmd {
+        SceneCommand::FillRect { paint, .. }
+        | SceneCommand::FillRoundedRect { paint, .. }
+        | SceneCommand::FillEllipse { paint, .. } => paint_heap_bytes(paint),
+        SceneCommand::FillPolygon { points, paint, .. } => {
+            vec_bytes(points).saturating_add(paint_heap_bytes(paint))
+        }
+        SceneCommand::StrokePolyline { points, .. } => vec_bytes(points),
+        SceneCommand::FillPath {
+            segments, paint, ..
+        } => vec_bytes(segments).saturating_add(paint_heap_bytes(paint)),
+        SceneCommand::StrokePath { segments, .. } => vec_bytes(segments),
+        SceneCommand::DrawImage { asset_id, .. } => asset_id.len() as u64,
+        SceneCommand::DrawSvgAsset { asset, .. } => asset.len() as u64,
+        SceneCommand::DrawGlyphRun {
+            font_id,
+            link,
+            source_node_id,
+            glyphs,
+            ..
+        } => {
+            let mut total = (font_id.len() as u64)
+                .saturating_add(opt_str_bytes(link))
+                .saturating_add(opt_str_bytes(source_node_id))
+                .saturating_add(vec_bytes(glyphs));
+            for g in glyphs {
+                total = total.saturating_add(g.text.len() as u64);
+            }
+            total
+        }
+        SceneCommand::BeginShadow { shadows } => vec_bytes(shadows),
+        SceneCommand::BeginFilter { filters } => vec_bytes(filters),
+        SceneCommand::BeginNode { id, motion_key } => {
+            (id.len() as u64).saturating_add(opt_str_bytes(motion_key))
+        }
+        SceneCommand::StrokeRect { .. }
+        | SceneCommand::StrokeRoundedRect { .. }
+        | SceneCommand::StrokeEllipse { .. }
+        | SceneCommand::StrokeLine { .. }
+        | SceneCommand::PushClip { .. }
+        | SceneCommand::PushClipRoundedRect { .. }
+        | SceneCommand::PopClip
+        | SceneCommand::PushLayer { .. }
+        | SceneCommand::PopLayer
+        | SceneCommand::PushTransform { .. }
+        | SceneCommand::PushScaleTranslate { .. }
+        | SceneCommand::PushTransformMatrix { .. }
+        | SceneCommand::PopTransform
+        | SceneCommand::EndShadow
+        | SceneCommand::BeginBlur { .. }
+        | SceneCommand::EndBlur
+        | SceneCommand::EndFilter
+        | SceneCommand::BeginMask { .. }
+        | SceneCommand::EndMask
+        | SceneCommand::EndNode => 0,
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -17,11 +17,13 @@ use zenith_core::{
     TextNode, TextSpan, TocNode, format_data_value, try_format_data_value,
 };
 
+use super::super::util::estimated_row_bytes;
 use super::super::util::px;
 use super::delivery::{
     SubCtx, check_delivery_scalar, delivery_format_diag, delivery_missing_list_diag,
     delivery_null_diag, delivery_type_diag, missing_field_diag,
 };
+use zenith_core::RenderBudget;
 
 /// Substitute data references in `doc` against `ctx` under `mode`.
 /// When `only_components` is `Some(set)`, only components in `set` (plus pages
@@ -32,6 +34,7 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
     mode: DataMode,
     only_components: Option<&BTreeSet<String>>,
     include_pages: bool,
+    budget: &RenderBudget<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if let Some(tag) = doc.locale.as_deref()
@@ -61,6 +64,7 @@ pub(in crate::compile) fn substitute_data_refs_reachable(
         numbers,
         doc_locale: doc.locale.as_deref(),
         native_digits,
+        budget,
     };
     if include_pages {
         for page in &mut doc.body.pages {
@@ -449,7 +453,11 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
                     row_source_indices: ctx.ctx.row_source_indices.clone(),
                     list_item_errors: ctx.ctx.list_item_errors.clone(),
                 };
+                let row_bytes = estimated_row_bytes(&row);
                 for (pos, row_map) in row_slice.iter().enumerate() {
+                    if !ctx.budget.proceed() || !ctx.budget.charge(row_bytes) {
+                        break;
+                    }
                     let orig_idx = src_indices.and_then(|v| v.get(pos).copied()).unwrap_or(pos);
                     let mut cloned = row.clone();
                     cloned.repeat = None;
@@ -503,6 +511,7 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
                         numbers: ctx.numbers,
                         doc_locale: ctx.doc_locale,
                         native_digits: ctx.native_digits,
+                        budget: ctx.budget,
                     };
                     for cell in &mut cloned.cells {
                         for child in &mut cell.children {

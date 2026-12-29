@@ -351,6 +351,7 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             emit_node_groups: options.emit_node_groups,
             page_motion: (!page.motion.is_empty()).then_some(&page.motion),
             motion_states: motion_states.as_ref(),
+            budget: prep.budget,
         };
 
         let doc_dir = if crate::compile::util::doc_is_rtl(doc) {

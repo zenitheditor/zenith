@@ -17,7 +17,7 @@ use zenith_geometry::{
 use zenith_motion::{
     BoxBounds, MotionPlan, MotionQuery, TransformMorphDelta, plan_transform_morph,
 };
-use zenith_render::{RasterImage, composite_over, render_image_with};
+use zenith_render::{RasterImage, composite_over, render_image_with_budget};
 use zenith_scene::ir::PathSegment as ScenePathSegment;
 use zenith_scene::{CompileOptions, CompiledBox, PageCompiler, Scene, SceneCommand};
 
@@ -70,6 +70,10 @@ pub(super) fn prepare_transition(
     curr_page_idx: usize,
     curr_plan: &MotionPlan,
     kind: &str,
+    limits: (
+        &super::guard::LimitWatch<'_>,
+        &zenith_core::RenderBudget<'_>,
+    ),
 ) -> Result<(PreparedTransition, Vec<Diagnostic>), PipelineError> {
     let mut diags = Vec::new();
     let emit_groups = kind == "morph";
@@ -105,13 +109,19 @@ pub(super) fn prepare_transition(
     ));
 
     match kind {
-        "slide" => Ok((
-            PreparedTransition::Slide {
-                prev_scene: prev_compiled.scene,
-                curr_scene: curr_compiled.scene,
-            },
-            diags,
-        )),
+        "slide" => {
+            let (watch, budget) = limits;
+            let _ = budget.charge(prev_compiled.scene.estimated_bytes())
+                && budget.charge(curr_compiled.scene.estimated_bytes());
+            watch.check_budget(budget)?;
+            Ok((
+                PreparedTransition::Slide {
+                    prev_scene: prev_compiled.scene,
+                    curr_scene: curr_compiled.scene,
+                },
+                diags,
+            ))
+        }
         "morph" => {
             let prev_boxes = boxes_to_bounds(&ctx.compiler.compiled_boxes(prev_page_idx));
             let curr_boxes = boxes_to_bounds(&ctx.compiler.compiled_boxes(curr_page_idx));
@@ -147,8 +157,10 @@ pub(super) fn prepare_transition(
             }
 
             if matched_to_ids.is_empty() {
-                let prev_image = rasterize_scene(&prev_compiled.scene, ctx, "transition prev")?;
-                let curr_image = rasterize_scene(&curr_compiled.scene, ctx, "transition curr")?;
+                let prev_image =
+                    rasterize_endpoint(&prev_compiled.scene, ctx, "transition prev", limits)?;
+                let curr_image =
+                    rasterize_endpoint(&curr_compiled.scene, ctx, "transition curr", limits)?;
                 return Ok((
                     PreparedTransition::Fade {
                         prev_image,
@@ -160,8 +172,10 @@ pub(super) fn prepare_transition(
 
             let prev_unmatched_scene = strip_node_spans(&prev_compiled.scene, &matched_from_ids);
             let curr_unmatched_scene = strip_node_spans(&curr_compiled.scene, &matched_to_ids);
-            let prev_unmatched = rasterize_scene(&prev_unmatched_scene, ctx, "morph prev base")?;
-            let curr_unmatched = rasterize_scene(&curr_unmatched_scene, ctx, "morph curr base")?;
+            let prev_unmatched =
+                rasterize_endpoint(&prev_unmatched_scene, ctx, "morph prev base", limits)?;
+            let curr_unmatched =
+                rasterize_endpoint(&curr_unmatched_scene, ctx, "morph curr base", limits)?;
 
             Ok((
                 PreparedTransition::Morph {
@@ -176,8 +190,10 @@ pub(super) fn prepare_transition(
             ))
         }
         _ => {
-            let prev_image = rasterize_scene(&prev_compiled.scene, ctx, "transition prev")?;
-            let curr_image = rasterize_scene(&curr_compiled.scene, ctx, "transition curr")?;
+            let prev_image =
+                rasterize_endpoint(&prev_compiled.scene, ctx, "transition prev", limits)?;
+            let curr_image =
+                rasterize_endpoint(&curr_compiled.scene, ctx, "transition curr", limits)?;
             Ok((
                 PreparedTransition::Fade {
                     prev_image,
@@ -195,7 +211,12 @@ pub(super) fn rasterize_transition_frame(
     prepared: &PreparedTransition,
     eased_t: f64,
     frame_index: usize,
+    (watch, budget): (
+        &super::guard::LimitWatch<'_>,
+        &zenith_core::RenderBudget<'_>,
+    ),
 ) -> Result<RasterImage, PipelineError> {
+    watch.check_budget(budget)?;
     let image = match prepared {
         PreparedTransition::Fade {
             prev_image,
@@ -236,7 +257,7 @@ pub(super) fn rasterize_transition_frame(
                 commands,
                 trim: curr_scene.trim,
             };
-            rasterize_scene(&combined, ctx, "slide transition")?
+            rasterize_scene(&combined, ctx, "slide transition", (watch, budget))?
         }
         PreparedTransition::Morph {
             prev_unmatched,
@@ -254,7 +275,7 @@ pub(super) fn rasterize_transition_frame(
                 curr_boxes,
                 eased_t,
             );
-            let fg = rasterize_scene(&morph_scene, ctx, "morph foreground")?;
+            let fg = rasterize_scene(&morph_scene, ctx, "morph foreground", (watch, budget))?;
             composite_over(&mut base, &fg, 0, 0).map_err(|e| {
                 PipelineError::new(
                     "render.frame_failed",
@@ -269,24 +290,45 @@ pub(super) fn rasterize_transition_frame(
     Ok(image)
 }
 
+/// Rasterize a transition endpoint. The image is kept until the last frame of
+/// the transition is drawn, so it counts as retained memory.
+fn rasterize_endpoint(
+    scene: &Scene,
+    ctx: TransitionRenderCtx<'_>,
+    label: &str,
+    (watch, budget): (
+        &super::guard::LimitWatch<'_>,
+        &zenith_core::RenderBudget<'_>,
+    ),
+) -> Result<RasterImage, PipelineError> {
+    let image = rasterize_scene(scene, ctx, label, (watch, budget))?;
+    let bytes = u64::try_from(image.rgba.len()).unwrap_or(u64::MAX);
+    if !budget.charge(bytes) {
+        watch.check_budget(budget)?;
+    }
+    Ok(image)
+}
+
 fn rasterize_scene(
     scene: &Scene,
     ctx: TransitionRenderCtx<'_>,
     label: &str,
+    (watch, budget): (
+        &super::guard::LimitWatch<'_>,
+        &zenith_core::RenderBudget<'_>,
+    ),
 ) -> Result<RasterImage, PipelineError> {
-    render_image_with(
+    render_image_with_budget(
         scene,
         ctx.opts.scale,
         ctx.fonts,
         ctx.assets,
         super::frames::FRAME_RASTER,
+        budget,
     )
     .map_err(|e| {
-        PipelineError::new(
-            "render.frame_failed",
-            format!("{label} rasterization failed: {e}"),
-            2,
-        )
+        let context = format!("{label} rasterization failed: ");
+        watch.map_render_error(budget, e, "render.frame_failed", &context)
     })
 }
 

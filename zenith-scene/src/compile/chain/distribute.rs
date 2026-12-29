@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{Diagnostic, FontProvider, ResolvedToken, Style, TextNode};
 use zenith_layout::{RustybuzzEngine, TextDirection};
 
@@ -26,6 +27,7 @@ pub(super) struct ChainDocStyles<'a> {
     pub(super) style_map: &'a BTreeMap<&'a str, &'a Style>,
     pub(super) doc_block_styles: &'a [zenith_core::BlockStyle],
     pub(super) md_blocks: &'a MdBlockMap,
+    pub(super) budget: &'a RenderBudget<'a>,
 }
 
 /// Shared distributor: shape each chain's source once and pour its words greedily
@@ -46,6 +48,9 @@ pub(super) fn distribute_chains(
     let mut assignments: ChainAssignments = BTreeMap::new();
 
     for (chain_id, chain_members) in members {
+        if !doc_styles.budget.proceed() {
+            return assignments;
+        }
         // A chain with no span-bearing source emits nothing.
         let Some(src) = source.get(chain_id) else {
             continue;
@@ -127,6 +132,9 @@ pub(super) fn distribute_chains(
         let mut remaining = tokens;
         let last_member = chain_members.len().saturating_sub(1);
         for (mi, member) in chain_members.iter().enumerate() {
+            if !doc_styles.budget.proceed() {
+                return assignments;
+            }
             // Greedy-wrap the REMAINING words to THIS box's width.
             let mut lines = pack_lines(
                 remaining,

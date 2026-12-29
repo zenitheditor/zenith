@@ -37,8 +37,9 @@ pub use boxes::resolved_boxes;
 pub use error::{PipelineError, format_error_diag};
 pub use host::{ExtraFont, Host};
 pub use io::{
-    CollectWarnings, ConfigFile, ConfigSource, FsConfig, FsError, FsErrorKind, IgnoreWarnings,
-    LocalFontSource, MemFs, NoConfig, NoLocalFonts, PageRunner, Sequential, SourceFs, WarningSink,
+    Clock, CollectWarnings, ConfigFile, ConfigSource, FsConfig, FsError, FsErrorKind,
+    IgnoreWarnings, LocalFontSource, MemFs, NoConfig, NoLocalFonts, PageRunner, Sequential,
+    SourceFs, WarningSink,
 };
 pub use policy::PolicyFlags;
 pub use render::{

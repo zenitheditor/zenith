@@ -18,6 +18,7 @@ mod email;
 mod frame_events;
 mod frame_transitions;
 mod frames;
+pub(crate) mod guard;
 mod html;
 mod html_motion;
 mod impose;

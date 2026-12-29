@@ -67,6 +67,7 @@ pub(super) struct LayoutPassEnv<'a> {
     pub(super) components: &'a ComponentMap<'a>,
     pub(super) imports: &'a ImportScopes<'a>,
     pub(super) image_sizes: &'a ImageSizes,
+    pub(super) budget: &'a zenith_core::RenderBudget<'a>,
 }
 
 /// Lower every page of `doc` that holds a layout frame.
@@ -99,6 +100,9 @@ pub(super) fn lower_pages<'p>(doc: &'p Document, env: LayoutPassEnv<'_>) -> Page
         .zip(lowered.body.pages.iter_mut())
         .enumerate()
     {
+        if !env.budget.proceed() {
+            break;
+        }
         if !subtree_uses_layout(&page.children) {
             diagnostics.push(Vec::new());
             boxes.push(BTreeMap::new());
@@ -110,8 +114,10 @@ pub(super) fn lower_pages<'p>(doc: &'p Document, env: LayoutPassEnv<'_>) -> Page
         boxes.push(result.1);
         stats.push(result.2);
     }
-    for (page_diags, geometry) in diagnostics.iter_mut().zip(layout_geometry_checks(&lowered)) {
-        page_diags.extend(geometry);
+    if env.budget.proceed() {
+        for (page_diags, geometry) in diagnostics.iter_mut().zip(layout_geometry_checks(&lowered)) {
+            page_diags.extend(geometry);
+        }
     }
     PageLayouts {
         doc: Cow::Owned(lowered),

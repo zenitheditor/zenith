@@ -222,6 +222,86 @@ fn contract_05_render_page_limit_enforced() {
     );
 }
 
+struct ContractClock(std::sync::atomic::AtomicU64);
+
+impl zenith_pipeline::Clock for ContractClock {
+    fn now(&self) -> std::time::Duration {
+        let ms = self.0.fetch_add(100, std::sync::atomic::Ordering::SeqCst);
+        std::time::Duration::from_millis(ms)
+    }
+}
+
+#[test]
+fn contract_05_render_time_and_memory_limits_enforced() {
+    let fs = MemFs::new();
+    let flags = PolicyFlags::default();
+    let ctx = parse_data_context_json(&invoice_json(30)).unwrap();
+
+    // Timeout without a host clock must fail with render.clock_missing.
+    let err = render_pdf_pages(
+        Host::new(&fs, &NoConfig),
+        invoice_template(),
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery)
+            .with_limits(RenderLimits::default().with_timeout(std::time::Duration::from_secs(5))),
+    )
+    .expect_err("timeout without clock must fail");
+    assert!(
+        err.diagnostics
+            .iter()
+            .any(|d| d.code == "render.clock_missing"),
+        "expected render.clock_missing, got {:?}",
+        err.diagnostics
+    );
+
+    // Expired clock must fail with render.limit_exceeded.
+    let clock = ContractClock(std::sync::atomic::AtomicU64::new(0));
+    let err = render_pdf_pages(
+        Host::new(&fs, &NoConfig).with_clock(&clock),
+        invoice_template(),
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery)
+            .with_limits(
+                RenderLimits::default().with_timeout(std::time::Duration::from_millis(10)),
+            ),
+    )
+    .expect_err("expired clock must fail");
+    assert!(
+        err.diagnostics
+            .iter()
+            .any(|d| d.code == "render.limit_exceeded"),
+        "expected render.limit_exceeded, got {:?}",
+        err.diagnostics
+    );
+
+    // Tiny memory cap must fail with render.limit_exceeded.
+    let err = render_pdf_pages(
+        Host::new(&fs, &NoConfig),
+        invoice_template(),
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery)
+            .with_limits(RenderLimits {
+                max_pages: None,
+                max_memory_bytes: Some(16),
+                timeout: None,
+            }),
+    )
+    .expect_err("tiny memory cap must fail");
+    assert!(
+        err.diagnostics
+            .iter()
+            .any(|d| d.code == "render.limit_exceeded"),
+        "expected render.limit_exceeded, got {:?}",
+        err.diagnostics
+    );
+}
+
 #[test]
 fn contract_06_no_io_outside_host_traits() {
     let fs = MemFs::new();

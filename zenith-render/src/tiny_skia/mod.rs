@@ -45,7 +45,10 @@ pub(crate) use paths::build_rounded_rect_path;
 pub(crate) use raster::{
     crop_raster_image, crop_raster_rect, decode_raster_image as decode_raster_to_pixmap,
 };
-pub(crate) use region::{MAX_SURFACE_SIDE, Window, rasterize_window, rasterize_window_png};
+pub(crate) use region::{
+    MAX_SURFACE_SIDE, Window, rasterize_window, rasterize_window_png,
+    rasterize_window_png_with_budget,
+};
 pub(crate) use scale::{check_scale, page_px, scaled_px};
 
 pub use backend::TinySkiaBackend;

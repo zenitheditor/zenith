@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use zenith_core::Diagnostic;
-use zenith_render::{RasterImage, render_image_scaled};
+use zenith_render::RasterImage;
 use zenith_scene::Scene;
 
-use super::compile::{PageSelection, compile_pages};
+use super::compile::PageSelection;
 use super::options::RenderOptions;
 use crate::error::PipelineError;
 use crate::host::Host;
@@ -39,25 +39,57 @@ pub(crate) struct PageRasters {
 ///
 /// Every [`compile_pages`] error, a `choose_scale` error, or
 /// `render.raster_failed` (exit 2).
-pub(crate) fn rasterize_pages(
+pub(crate) fn rasterize_pages_with_budget(
     host: Host<'_>,
     src: &str,
     project_dir: Option<&Path>,
     selection: PageSelection,
     opts: RenderOptions<'_>,
     choose_scale: &dyn Fn(&[&Scene]) -> Result<f64, PipelineError>,
+    (watch, budget): (
+        &super::guard::LimitWatch<'_>,
+        &zenith_core::RenderBudget<'_>,
+    ),
 ) -> Result<PageRasters, PipelineError> {
-    let compiled = compile_pages(host, src, project_dir, selection, opts, false)?;
+    let compiled = super::compile::compile_pages_with_budget(
+        host,
+        src,
+        project_dir,
+        selection,
+        opts,
+        false,
+        (watch, budget),
+    )?;
     let scenes: Vec<&Scene> = compiled.pages.iter().map(|p| &p.scene).collect();
     let scale = choose_scale(&scenes)?;
     let fonts = &compiled.fonts;
     let assets = &compiled.assets;
     let rastered = map_slice(host.runner, &compiled.pages, |p| {
-        render_image_scaled(&p.scene, scale, fonts, assets)
+        if !budget.proceed() {
+            return None;
+        }
+        Some(zenith_render::render_image_retained_with_budget(
+            &p.scene,
+            scale,
+            fonts,
+            assets,
+            zenith_render::RasterOptions::default(),
+            budget,
+        ))
     });
+    watch.check_budget(budget)?;
     let mut images = Vec::with_capacity(rastered.len());
-    for (image, page) in rastered.into_iter().zip(&compiled.pages) {
+    for (maybe_image, page) in rastered.into_iter().zip(&compiled.pages) {
+        let Some(image) = maybe_image else {
+            return Err(
+                watch.limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time))
+            );
+        };
         images.push(image.map_err(|e| {
+            if e.is_budget_exceeded() || budget.tripped().is_some() {
+                return watch
+                    .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time));
+            }
             PipelineError::new(
                 "render.raster_failed",
                 format!("render error on page {}: {e}", page.page),

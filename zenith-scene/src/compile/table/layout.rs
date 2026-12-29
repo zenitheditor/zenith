@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{Diagnostic, FontProvider, Node, ResolvedToken, Style, TableColumn, dim_to_px};
 
 use super::super::text::{
@@ -54,12 +55,13 @@ pub(in crate::compile) struct TableLayout {
 ///
 /// `placed` must be the result of [`super::place::place_cells`] over the SAME
 /// `rows` slice so cell occupancy is byte-identical to the emit pass.
-pub(in crate::compile) fn compute_table_layout(
+/// Checks `budget` inside the per-cell loops and returns partial zeros when tripped.
+pub(in crate::compile) fn compute_table_layout_with_budget(
     columns: &[TableColumn],
     placed: &[PlacedCell<'_>],
     dims: GridDims,
     env: MeasureEnv,
-    diagnostics: &mut Vec<Diagnostic>,
+    (diagnostics, budget): (&mut Vec<Diagnostic>, &RenderBudget<'_>),
     header_rows: usize,
     header_style: Option<&str>,
 ) -> TableLayout {
@@ -92,6 +94,13 @@ pub(in crate::compile) fn compute_table_layout(
     // Natural content width demanded for each AUTO column.
     let mut auto_natural: Vec<f64> = vec![0.0; col_count];
     for pc in placed {
+        if !budget.proceed() {
+            return TableLayout {
+                col_widths: vec![0.0; col_count],
+                row_heights: vec![0.0; row_count],
+                row_natural: vec![0.0; row_count],
+            };
+        }
         // Header cells measure with `header_style` applied so their bold/styled
         // width matches what is rendered; non-header cells pass None.
         let eff_hs = if pc.row < header_rows {
@@ -151,6 +160,13 @@ pub(in crate::compile) fn compute_table_layout(
     // ── Row heights (CONTENT-BASED) ──────────────────────────────────────
     let mut row_natural: Vec<f64> = vec![0.0; row_count];
     for pc in placed {
+        if !budget.proceed() {
+            return TableLayout {
+                col_widths,
+                row_heights: vec![0.0; row_count],
+                row_natural,
+            };
+        }
         let mut span_w = 0.0;
         for c in pc.col..pc.col + pc.cs {
             span_w += col_widths.get(c).copied().unwrap_or(0.0);

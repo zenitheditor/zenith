@@ -137,10 +137,17 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                     components: &component_map,
                     imports: &import_scopes,
                     image_sizes: &prep.image_sizes,
+                    budget: prep.budget,
                 },
             );
-            let precomputed_table_layouts =
-                paginate_tables(&mut layouts, &prep.resolved, &style_map, dyn_fonts, &engine);
+            let precomputed_table_layouts = paginate_tables(
+                &mut layouts,
+                &prep.resolved,
+                &style_map,
+                dyn_fonts,
+                &engine,
+                prep.budget,
+            );
             if precomputed_table_layouts.is_some() {
                 page_index_by_node_id = build_page_index_map(&layouts.doc);
                 section_assignments =
@@ -156,7 +163,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                 dyn_fonts,
                 &engine,
                 &prep.md_blocks,
-                &mut page0_diagnostics,
+                (&mut page0_diagnostics, prep.budget),
             );
             let flows = resolve_table_flows(
                 lowered,
@@ -165,7 +172,7 @@ impl<'p, F: ?Sized + FontProvider> PageCompiler<'p, F> {
                 dyn_fonts,
                 &engine,
                 precomputed_ref,
-                &mut page0_diagnostics,
+                (&mut page0_diagnostics, prep.budget),
             );
             let table_sums =
                 compute_document_table_sums(lowered, &flows, prep.data, &mut page0_diagnostics);

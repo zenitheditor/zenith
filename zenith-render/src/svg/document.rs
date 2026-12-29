@@ -93,6 +93,22 @@ pub fn render_svg_with_prefix(
     options: SvgOptions,
     id_prefix: &str,
 ) -> Result<SvgOutput, RenderError> {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    render_svg_with_prefix_and_budget(scene, fonts, assets, options, id_prefix, &unlimited)
+}
+
+/// Same as [`render_svg_with_prefix`], enforcing a cooperative [`zenith_core::RenderBudget`].
+pub fn render_svg_with_prefix_and_budget(
+    scene: &Scene,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: SvgOptions,
+    id_prefix: &str,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<SvgOutput, RenderError> {
+    if !budget.proceed() {
+        return Err(RenderError::budget_exceeded());
+    }
     crate::raster_capture::check_scale(options.raster_scale)?;
     if !scene.width.is_finite()
         || !scene.height.is_finite()
@@ -104,18 +120,23 @@ pub fn render_svg_with_prefix(
             scene.width, scene.height
         )));
     }
-    let regions = scopes::plan(scene, fonts)?;
+    let regions = scopes::plan_with_budget(scene, fonts, budget)?;
     if !regions.is_empty() {
         crate::raster_capture::check_capture((scene.width, scene.height), options.raster_scale)?;
     }
     let mut writer = Writer::new_with_prefix(scene.width, scene.height, id_prefix);
     let mut index = 0;
     for region in &regions {
-        for command in scene
+        for (cmd_idx, command) in scene
             .commands
             .get(index..region.command_start)
             .ok_or_else(|| RenderError::new("invalid SVG command range"))?
+            .iter()
+            .enumerate()
         {
+            if (cmd_idx & 0xFF) == 0 && !budget.proceed() {
+                return Err(RenderError::budget_exceeded());
+            }
             writer.command(command, fonts, assets)?;
         }
         let mut part = Scene::new(scene.width, scene.height);
@@ -132,6 +153,9 @@ pub fn render_svg_with_prefix(
         )?;
         // The PNG backend skips unresolved resources. Check each fallback before rasterization.
         for (offset, command) in part.commands.iter().enumerate() {
+            if (offset & 0xFF) == 0 && !budget.proceed() {
+                return Err(RenderError::budget_exceeded());
+            }
             if let Some(capture) = writer.check_command(command, fonts, assets)? {
                 crate::raster_capture::check_svg_size(
                     capture.intrinsic,
@@ -167,7 +191,14 @@ pub fn render_svg_with_prefix(
                 };
             }
         }
-        let image = crate::render_image_scaled(&part, options.raster_scale, fonts, assets)?;
+        let image = crate::render_image_with_budget(
+            &part,
+            options.raster_scale,
+            fonts,
+            assets,
+            crate::RasterOptions::default(),
+            budget,
+        )?;
         drop(part);
         let width = f64::from(image.width) / options.raster_scale;
         let height = f64::from(image.height) / options.raster_scale;
@@ -186,11 +217,16 @@ pub fn render_svg_with_prefix(
         ));
         index = region.command_end;
     }
-    for command in scene
+    for (cmd_idx, command) in scene
         .commands
         .get(index..)
         .ok_or_else(|| RenderError::new("invalid SVG command range"))?
+        .iter()
+        .enumerate()
     {
+        if (cmd_idx & 0xFF) == 0 && !budget.proceed() {
+            return Err(RenderError::budget_exceeded());
+        }
         writer.command(command, fonts, assets)?;
     }
     Ok(SvgOutput {

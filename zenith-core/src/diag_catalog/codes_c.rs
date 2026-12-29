@@ -52,6 +52,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Serializing template field discovery JSON failed.",
     ),
     info(
+        "render.clock_missing",
+        Severity::Error,
+        "A render timeout was configured without a host clock.",
+    ),
+    info(
         "render.icc_read_failed",
         Severity::Error,
         "Reading the requested `--icc-profile` file failed.",
@@ -60,6 +65,11 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "render.invalid_language",
         Severity::Error,
         "Provided BCP 47 language tag is invalid.",
+    ),
+    info(
+        "render.limit_exceeded",
+        Severity::Error,
+        "Render exceeded a configured page, memory, or time limit.",
     ),
     info(
         "render.no_pages",

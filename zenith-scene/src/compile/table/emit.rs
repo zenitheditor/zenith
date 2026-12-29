@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{
     Diagnostic, FontProvider, Node, PropertyValue, ResolvedToken, Style, TableColumn, TableNode,
     TableRow,
@@ -26,7 +27,7 @@ use super::super::{ComponentMap, NodeCtx, RenderCtx, compile_node, style_enum, s
 
 use super::collapse::{EdgeKey, EdgeStyle, accumulate_cell_edges, resolve_border_width};
 use super::layout::{
-    GridDims, TableLayout, cached_families, compute_table_layout, header_styled_text,
+    GridDims, TableLayout, cached_families, compute_table_layout_with_budget, header_styled_text,
 };
 use super::place::{CellRect, child_declared_box, place_cells};
 
@@ -63,6 +64,8 @@ pub(in crate::compile) struct TableEmitCtx<'a> {
     pub(in crate::compile) boxes: Option<&'a BoxRecorder>,
     /// The backdrop the table draws over (see [`super::super::backdrop`]).
     pub(in crate::compile) backdrop: Color,
+    /// Cooperative time/memory budget for this render.
+    pub(in crate::compile) budget: &'a RenderBudget<'a>,
 }
 
 impl<'a> TableEmitCtx<'a> {
@@ -102,6 +105,7 @@ impl<'a> TableEmitCtx<'a> {
             emit_node_groups: false,
             page_motion: None,
             motion_states: None,
+            budget: self.budget,
         }
     }
 }
@@ -223,7 +227,7 @@ pub(in crate::compile) fn compile_table(
         .and_then(|a| a.precomputed_layout.as_ref())
     {
         Some(cached) => cached.clone(),
-        None => compute_table_layout(
+        None => compute_table_layout_with_budget(
             columns,
             &placed,
             GridDims {
@@ -235,7 +239,7 @@ pub(in crate::compile) fn compile_table(
                 table_h,
             },
             env,
-            diagnostics,
+            (diagnostics, cx.budget),
             header_rows,
             table.header_style.as_deref(),
         ),

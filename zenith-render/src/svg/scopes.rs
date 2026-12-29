@@ -4,15 +4,19 @@ use crate::scopes::{ScopeError, ScopeTracker};
 use zenith_core::FontProvider;
 use zenith_scene::{BlendMode, Scene, SceneCommand};
 
-pub(super) fn plan(
+pub(super) fn plan_with_budget(
     scene: &Scene,
     fonts: &dyn FontProvider,
+    budget: &zenith_core::RenderBudget<'_>,
 ) -> Result<Vec<SvgRasterizedRegion>, RenderError> {
     let mut tracker = ScopeTracker::default();
     let mut regions = Vec::new();
     let mut reason = None;
     let mut blend = false;
     for (index, command) in scene.commands.iter().enumerate() {
+        if (index & 0xFF) == 0 && !budget.proceed() {
+            return Err(RenderError::budget_exceeded());
+        }
         match command {
             SceneCommand::PushLayer {
                 blend_mode: Some(mode),

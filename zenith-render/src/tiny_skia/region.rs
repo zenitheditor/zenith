@@ -13,7 +13,6 @@ use tiny_skia::Pixmap;
 use zenith_core::{AssetProvider, FontProvider};
 use zenith_scene::Scene;
 
-use super::backend::rasterize_surface;
 use super::encode::{encode_premultiplied_rows, premultiplied_to_straight_rgba};
 use super::reach::effect_pad;
 use super::surface::Surface;
@@ -57,14 +56,27 @@ pub(crate) fn rasterize_window(
     fonts: &dyn FontProvider,
     assets: &dyn AssetProvider,
 ) -> Result<RasterImage, RenderError> {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    rasterize_window_with_budget(scene, scale, window, fonts, assets, &unlimited)
+}
+
+pub(crate) fn rasterize_window_with_budget(
+    scene: &Scene,
+    scale: f64,
+    window: Window,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<RasterImage, RenderError> {
     let surface = padded_surface(window, effect_pad(scene, scale));
-    let pixmap = rasterize_surface(
+    let pixmap = super::backend::rasterize_surface_with_budget(
         scene,
         scale,
         surface,
         fonts,
         assets,
         RasterOptions::default(),
+        budget,
     )?;
     cut(&pixmap, surface, window)
 }
@@ -83,15 +95,31 @@ pub(crate) fn rasterize_window_png(
     fonts: &dyn FontProvider,
     assets: &dyn AssetProvider,
 ) -> Result<Vec<u8>, RenderError> {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    rasterize_window_png_with_budget(scene, scale, window, fonts, assets, &unlimited)
+}
+
+pub(crate) fn rasterize_window_png_with_budget(
+    scene: &Scene,
+    scale: f64,
+    window: Window,
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<Vec<u8>, RenderError> {
     let surface = padded_surface(window, effect_pad(scene, scale));
-    let pixmap = rasterize_surface(
+    let pixmap = super::backend::rasterize_surface_with_budget(
         scene,
         scale,
         surface,
         fonts,
         assets,
         RasterOptions::default(),
+        budget,
     )?;
+    if !budget.proceed() {
+        return Err(RenderError::budget_exceeded());
+    }
     let rows = window_rows(&pixmap, surface, window)?;
     encode_premultiplied_rows(window.w, window.h, rows.into_iter())
 }

@@ -9,6 +9,7 @@
 
 pub mod asset;
 pub mod ast;
+pub mod budget;
 pub mod color;
 pub mod color_interp;
 pub mod data;
@@ -56,6 +57,7 @@ pub use ast::{
     resolve_geometry_px, strip_node_spans, strip_spans, style_enum_values, subtree_uses_layout,
     translate_node,
 };
+pub use budget::{BudgetTrip, RenderBudget};
 pub use color::{
     BlendMode, Cmyk, Color, GradientPaint, GradientStop, apca_lc, best_text_color, cmyk_to_hex,
     cmyk_to_srgb, contrast_ratio, parse_cmyk, parse_rgb, relative_luminance,

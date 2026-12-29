@@ -52,6 +52,9 @@ pub fn render_email(
     page: Option<usize>,
     opts: RenderOptions<'_>,
 ) -> Result<EmailArtifact, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     let ValidatedParts {
         mut doc,
         policy,
@@ -77,14 +80,18 @@ pub fn render_email(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_delivery(
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
         opts.data_mode,
         opts.link_policy,
+        &budget,
     );
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let page_index = resolve_email_page_index(prep.document(), page, &import_files)?;
 
     diagnostics.extend(govern_compile_diagnostics(
@@ -116,6 +123,9 @@ pub fn render_email(
         validated_lang.as_deref(),
         opts.direction,
     );
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let email_diags: Vec<Diagnostic> = if opts.data_mode == zenith_core::DataMode::Delivery {
         output
             .diagnostics
@@ -143,9 +153,14 @@ pub fn render_email(
         return Err(PipelineError::blocked(diagnostics, 2).with_import_files(import_files));
     }
 
+    let html = output.html.into_bytes();
+    let text = output.text.into_bytes();
+    watch
+        .charge_output(&budget, html.len().saturating_add(text.len()))
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     Ok(EmailArtifact {
-        html: output.html.into_bytes(),
-        text: output.text.into_bytes(),
+        html,
+        text,
         attachments: output.attachments,
         diagnostics,
         import_files,

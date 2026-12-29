@@ -41,11 +41,39 @@ pub(super) fn embed_strict(
     assets: &dyn AssetProvider,
     raster_scale: f64,
 ) -> Result<(), crate::RenderError> {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    embed_strict_with_budget(
+        content,
+        res,
+        sub_commands,
+        page,
+        fonts,
+        assets,
+        (raster_scale, &unlimited),
+    )
+}
+
+pub(super) fn embed_strict_with_budget(
+    content: &mut Content,
+    res: &mut PageResources,
+    sub_commands: &[SceneCommand],
+    page: (f64, f64),
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    (raster_scale, budget): (f64, &zenith_core::RenderBudget<'_>),
+) -> Result<(), crate::RenderError> {
     let (pw, ph) = page;
     crate::raster_capture::check_capture(page, raster_scale)?;
     let mut sub_scene = Scene::new(pw, ph);
     sub_scene.commands = sub_commands.to_vec();
-    let img = crate::render::render_image_scaled(&sub_scene, raster_scale, fonts, assets)?;
+    let img = crate::render::render_image_with_budget(
+        &sub_scene,
+        raster_scale,
+        fonts,
+        assets,
+        crate::RasterOptions::default(),
+        budget,
+    )?;
     drop(sub_scene);
     crop_and_embed(content, res, &img.rgba, img.width, img.height, raster_scale)
 }

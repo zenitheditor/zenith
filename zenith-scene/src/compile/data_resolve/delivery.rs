@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{
     DataContext, DataMode, DataValueKind, Diagnostic, Document, LinkPolicy, MdBlock, Node, TextSpan,
 };
@@ -27,6 +28,8 @@ pub(super) struct SubCtx<'a> {
     pub(super) doc_locale: Option<&'a str>,
     /// Single resolved document-level flag from `util::doc_uses_native_digits`.
     pub(super) native_digits: bool,
+    /// Cooperative time/memory budget for row-repeat expansion.
+    pub(super) budget: &'a RenderBudget<'a>,
 }
 
 /// Check a scalar lookup in `Delivery` mode before accepting a string value.

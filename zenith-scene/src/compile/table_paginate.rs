@@ -21,10 +21,12 @@ use zenith_core::{
 use zenith_layout::RustybuzzEngine;
 
 use super::session::layout::{LayoutStats, PageLayouts};
-use super::table::{GridDims, TableLayout, compute_table_layout, place_cells};
+use super::table::{GridDims, TableLayout, compute_table_layout_with_budget, place_cells};
 use super::table_flow::{GreedyCtx, block_height, greedy_take, member_box};
 use super::text::MeasureEnv;
+use super::util::estimated_nodes_bytes;
 use super::util::resolve_property_dimension_px;
+use zenith_core::RenderBudget;
 
 /// Precomputed layout and once-collected diagnostics for a paginated table.
 pub(super) type PrecomputedTable = (TableLayout, Vec<Diagnostic>);
@@ -40,6 +42,7 @@ pub(super) fn paginate_tables(
     style_map: &BTreeMap<&str, &Style>,
     fonts: &dyn FontProvider,
     engine: &RustybuzzEngine,
+    budget: &RenderBudget<'_>,
 ) -> Option<BTreeMap<String, PrecomputedTable>> {
     let has_candidate = layouts
         .doc
@@ -65,7 +68,10 @@ pub(super) fn paginate_tables(
     while let Some(page) = layouts.doc.body.pages.get(page_idx) {
         let mut plan: BTreeMap<String, (String, usize, TableLayout, Vec<Diagnostic>)> =
             BTreeMap::new();
-        collect_page_plans(&page.id, &page.children, env, &mut plan);
+        if !budget.proceed() {
+            return None;
+        }
+        collect_page_plans(&page.id, &page.children, env, budget, &mut plan);
 
         let max_pages = plan.values().map(|(_, n, _, _)| *n).max().unwrap_or(1);
         if max_pages < 2 {
@@ -92,9 +98,13 @@ pub(super) fn paginate_tables(
         let mut template_page = src_page;
         strip_paginated_rows(&mut template_page.children, &flow_by_table_id);
 
+        let page_bytes = estimated_nodes_bytes(&template_page.children);
         let extra = max_pages - 1;
         let mut clones: Vec<Page> = Vec::with_capacity(extra);
         for k in 0..extra {
+            if !budget.proceed() || !budget.charge(page_bytes) {
+                return None;
+            }
             let suffix = format!("_page_{}", k + 1);
             let mut cloned = template_page.clone();
             cloned.id = format!("{}{}", template_page.id, suffix);
@@ -182,15 +192,20 @@ fn collect_page_plans(
     page_id: &str,
     nodes: &[Node],
     env: MeasureEnv<'_>,
+    budget: &RenderBudget<'_>,
     out: &mut BTreeMap<String, (String, usize, TableLayout, Vec<Diagnostic>)>,
 ) {
     for node in nodes {
+        if !budget.proceed() {
+            return;
+        }
         match node {
             Node::Table(t) => {
                 let mut paginates = false;
                 if t.paginate == Some(true)
                     && t.flows.is_none()
-                    && let Some((pages_needed, layout, diags)) = measure_pages_needed(t, env)
+                    && let Some((pages_needed, layout, diags)) =
+                        measure_pages_needed(t, env, budget)
                     && pages_needed >= 2
                 {
                     let flow_id = format!("__paginate_{page_id}_{}", t.id);
@@ -200,14 +215,14 @@ fn collect_page_plans(
                 if !paginates {
                     for row in &t.rows {
                         for cell in &row.cells {
-                            collect_page_plans(page_id, &cell.children, env, out);
+                            collect_page_plans(page_id, &cell.children, env, budget, out);
                         }
                     }
                 }
             }
-            Node::Frame(f) => collect_page_plans(page_id, &f.children, env, out),
-            Node::Group(g) => collect_page_plans(page_id, &g.children, env, out),
-            Node::Unknown(u) => collect_page_plans(page_id, &u.children, env, out),
+            Node::Frame(f) => collect_page_plans(page_id, &f.children, env, budget, out),
+            Node::Group(g) => collect_page_plans(page_id, &g.children, env, budget, out),
+            Node::Unknown(u) => collect_page_plans(page_id, &u.children, env, budget, out),
             Node::Rect(_)
             | Node::Ellipse(_)
             | Node::Line(_)
@@ -234,6 +249,7 @@ fn collect_page_plans(
 fn measure_pages_needed(
     table: &TableNode,
     env: MeasureEnv<'_>,
+    budget: &RenderBudget<'_>,
 ) -> Option<(usize, TableLayout, Vec<Diagnostic>)> {
     let (w, h) = member_box(table, env.resolved)?;
     let gap = resolve_property_dimension_px(table.gap.as_ref(), env.resolved, 0.0).max(0.0);
@@ -258,7 +274,7 @@ fn measure_pages_needed(
     // Compute natural row heights ONCE for the whole table (O(N)) rather than
     // re-shaping every remaining row on every generated page (O(N^2)).
     let placed = place_cells(&table.rows, col_count, total_rows);
-    let layout = compute_table_layout(
+    let layout = compute_table_layout_with_budget(
         &table.columns,
         &placed,
         GridDims {
@@ -270,10 +286,13 @@ fn measure_pages_needed(
             table_h: h,
         },
         env,
-        &mut scratch_diags,
+        (&mut scratch_diags, budget),
         header_rows,
         table.header_style.as_deref(),
     );
+    if !budget.proceed() {
+        return None;
+    }
     let all_natural = &layout.row_natural;
     let full_header_h = block_height(all_natural, 0, header_rows, gap);
     let footer_h = block_height(all_natural, body_end, footer_rows, gap);
@@ -289,6 +308,9 @@ fn measure_pages_needed(
     let mut last_used = 0.0f64;
 
     while cursor < body.len() {
+        if !budget.proceed() {
+            return None;
+        }
         let remaining_body = body.get(cursor..).unwrap_or(&[]);
         let include_header = pages == 0 || repeat_header;
         let eff_header_rows = if include_header { header_rows } else { 0 };

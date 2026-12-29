@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use zenith_core::RenderBudget;
 use zenith_core::{Diagnostic, FontProvider, ResolvedToken, Style, TextNode};
 use zenith_layout::RustybuzzEngine;
 
@@ -30,7 +31,7 @@ pub(in crate::compile) fn resolve_chains_document<'a>(
     fonts: &dyn FontProvider,
     engine: &RustybuzzEngine,
     md_blocks: &MdBlockMap,
-    diagnostics: &mut Vec<Diagnostic>,
+    (diagnostics, budget): (&mut Vec<Diagnostic>, &RenderBudget<'_>),
 ) -> ChainAssignments {
     // Collect members + content sources across ALL pages in page-then-source
     // order. A `BTreeMap` per-chain member list preserves the push order, which
@@ -39,6 +40,9 @@ pub(in crate::compile) fn resolve_chains_document<'a>(
     let mut source: BTreeMap<String, &'a TextNode> = BTreeMap::new();
     let mut source_page_styles: BTreeMap<String, &'a [zenith_core::BlockStyle]> = BTreeMap::new();
     for page in &doc.body.pages {
+        if !budget.proceed() {
+            return BTreeMap::new();
+        }
         collect_chains(
             &page.children,
             &page.block_styles,
@@ -58,6 +62,7 @@ pub(in crate::compile) fn resolve_chains_document<'a>(
             style_map,
             doc_block_styles: &doc.body.block_styles,
             md_blocks,
+            budget,
         },
         fonts,
         engine,

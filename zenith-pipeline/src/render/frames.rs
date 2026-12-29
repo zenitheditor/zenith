@@ -13,7 +13,7 @@ use std::path::Path;
 use serde::Serialize;
 use zenith_core::{BytesAssetProvider, Diagnostic, Document};
 use zenith_motion::{MotionPlan, MotionQuery, compile_page_motion};
-use zenith_render::{RasterImage, RasterOptions, encode_png, render_image_with};
+use zenith_render::{RasterImage, RasterOptions, encode_png, render_image_with_budget};
 use zenith_scene::{CompileOptions, DocumentPrep, PageCompiler};
 
 use super::compile::compile_local_for_render_with_options;
@@ -253,6 +253,9 @@ pub fn render_frames(
     frames_opts: FramesOptions,
     on_frame: &mut dyn FnMut(FrameOutput) -> ControlFlow<()>,
 ) -> Result<FramesSummary, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     let ValidatedParts {
         mut doc,
         policy,
@@ -284,16 +287,27 @@ pub fn render_frames(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_delivery(
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(&budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
         opts.data_mode,
         opts.link_policy,
+        &budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let indices: Vec<usize> = match page {
         Some(p) => vec![
             resolve_page_index(compiler.document(), p)
@@ -312,6 +326,9 @@ pub fn render_frames(
             (0..page_count).collect()
         }
     };
+    watch
+        .check_pages(indices.len())
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(govern_compile_diagnostics(
         compiler.document_diagnostics(),
         &policy,
@@ -349,6 +366,9 @@ pub fn render_frames(
     };
 
     for &page_index in &indices {
+        watch
+            .check_budget(&budget)
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
         let Some(pg) = compiler.document().body.pages.get(page_index) else {
             continue;
         };
@@ -367,6 +387,7 @@ pub fn render_frames(
                 page_index,
                 &plan,
                 &tr.kind,
+                (&watch, &budget),
             )
             .map_err(|e| e.with_import_files(import_files.clone()))?;
             diagnostics.extend(trans_diags);
@@ -375,6 +396,13 @@ pub fn render_frames(
 
             clip_sec += tr.duration_ms / 1000.0;
             let trans_frames = frames_until(clip_sec, schedule.len());
+            let sched_bytes =
+                (trans_frames as u64).saturating_mul(std::mem::size_of::<FrameSpec>() as u64);
+            if !budget.proceed() || !budget.charge(sched_bytes) {
+                return Err(watch
+                    .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Memory))
+                    .with_import_files(import_files));
+            }
             events.push(super::frame_events::transition_event(
                 page_index,
                 &pg.id,
@@ -409,6 +437,13 @@ pub fn render_frames(
                 step_dwell_ms(active_ms, hold_ms, auto_advance_ms, frame_ms) / 1000.0;
             clip_sec += step_total_sec;
             let count = frames_until(clip_sec, schedule.len());
+            let sched_bytes =
+                (count as u64).saturating_mul(std::mem::size_of::<FrameSpec>() as u64);
+            if !budget.proceed() || !budget.charge(sched_bytes) {
+                return Err(watch
+                    .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Memory))
+                    .with_import_files(import_files));
+            }
             for local_idx in 0..count {
                 let frame_index = schedule.len();
                 let local_t_ms = (local_idx as f64) * 1000.0 / fps_f;
@@ -464,6 +499,9 @@ pub fn render_frames(
     let mut seen_diag_keys: BTreeMap<(usize, u32), ()> = BTreeMap::new();
 
     for chunk in schedule.chunks(batch_size) {
+        watch
+            .check_budget(&budget)
+            .map_err(|e| e.with_import_files(import_files.clone()))?;
         let mut to_render: Vec<FrameSpec> = Vec::new();
         for &spec in chunk {
             if let Some(key) = spec.kind.settled_key()
@@ -477,7 +515,18 @@ pub fn render_frames(
 
         let rendered: Vec<Result<(FrameOutput, Vec<Diagnostic>), PipelineError>> =
             map_slice(host.runner, &to_render, |spec| {
-                rasterize_single_frame(trans_ctx, &transitions, *spec, frames_opts.png)
+                if !budget.proceed() {
+                    return Err(watch
+                        .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time)));
+                }
+                rasterize_single_frame(
+                    trans_ctx,
+                    &transitions,
+                    *spec,
+                    frames_opts.png,
+                    &watch,
+                    &budget,
+                )
             });
 
         let mut rendered_by_idx: BTreeMap<usize, FrameOutput> = BTreeMap::new();
@@ -580,6 +629,9 @@ pub fn render_frame_at(
     time_sec: Option<f64>,
     opts: RenderOptions<'_>,
 ) -> Result<SingleFrameArtifact, PipelineError> {
+    let watch = super::guard::LimitWatch::start(host, opts.limits)?;
+    let stop = || watch.is_expired();
+    let budget = watch.make_budget(&stop);
     let ValidatedParts {
         mut doc,
         policy,
@@ -606,16 +658,27 @@ pub fn render_frame_at(
     ));
 
     let scene_imports = imports.to_scene_graph();
-    let prep = DocumentPrep::new_with_delivery(
+    let img_sizes = image_sizes(&doc, Some(&imports), &assets);
+    watch
+        .charge_image_sizes(&budget, &img_sizes)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
+    let prep = DocumentPrep::new_with_budget(
         &doc,
         opts.data,
         Some(&scene_imports),
         opts.token_overrides,
         opts.data_mode,
         opts.link_policy,
+        &budget,
     )
-    .with_image_sizes(image_sizes(&doc, Some(&imports), &assets));
+    .with_image_sizes(img_sizes);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let compiler = PageCompiler::new(&prep, &fonts);
+    watch
+        .check_budget(&budget)
+        .map_err(|e| e.with_import_files(import_files.clone()))?;
     let page_index = resolve_page_index(compiler.document(), page)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(govern_compile_diagnostics(
@@ -699,7 +762,7 @@ pub fn render_frame_at(
         policy: &policy,
         opts,
     };
-    let (frame, frame_diags) = rasterize_single_frame(trans_ctx, &[], spec, true)
+    let (frame, frame_diags) = rasterize_single_frame(trans_ctx, &[], spec, true, &watch, &budget)
         .map_err(|e| e.with_import_files(import_files.clone()))?;
     diagnostics.extend(frame_diags);
     let diagnostics = Diagnostic::dedup(diagnostics);
@@ -719,7 +782,10 @@ fn rasterize_single_frame(
     transitions: &[PreparedTransition],
     spec: FrameSpec,
     png: bool,
+    watch: &super::guard::LimitWatch<'_>,
+    budget: &zenith_core::RenderBudget<'_>,
 ) -> Result<(FrameOutput, Vec<Diagnostic>), PipelineError> {
+    watch.check_budget(budget)?;
     match spec.kind {
         FrameKind::Page { query, .. } => {
             let compile_opts = CompileOptions {
@@ -733,21 +799,28 @@ fn rasterize_single_frame(
                 ctx.opts,
                 compile_opts,
             );
+            watch.check_budget(budget)?;
             let governed = govern_compile_diagnostics(compiled.diagnostics, ctx.policy);
-            let image = render_image_with(
+            let image = render_image_with_budget(
                 &compiled.scene,
                 ctx.opts.scale,
                 ctx.fonts,
                 ctx.assets,
                 FRAME_RASTER,
+                budget,
             )
             .map_err(|e| {
+                if e.is_budget_exceeded() || budget.tripped().is_some() {
+                    return watch
+                        .limit_error(budget.tripped().unwrap_or(zenith_core::BudgetTrip::Time));
+                }
                 PipelineError::new(
                     "render.frame_failed",
                     format!("frame {} rasterization failed: {e}", spec.frame_index),
                     2,
                 )
             })?;
+            watch.check_budget(budget)?;
             Ok((frame_output(spec, image, png)?, governed))
         }
         FrameKind::Transition {
@@ -764,7 +837,13 @@ fn rasterize_single_frame(
                     2,
                 )
             })?;
-            let image = rasterize_transition_frame(ctx, prepared, eased_t, spec.frame_index)?;
+            let image = rasterize_transition_frame(
+                ctx,
+                prepared,
+                eased_t,
+                spec.frame_index,
+                (watch, budget),
+            )?;
             Ok((frame_output(spec, image, png)?, Vec::new()))
         }
     }

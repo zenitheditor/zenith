@@ -156,11 +156,30 @@ pub fn render_pdf_multi_report_with_options(
     assets: &dyn AssetProvider,
     options: PdfExportOptions,
 ) -> Result<PdfOutput, RenderError> {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    render_pdf_multi_report_with_budget(scenes, fonts, assets, options, &unlimited)
+}
+
+/// Same as [`render_pdf_multi_report_with_options`], enforcing a cooperative
+/// [`zenith_core::RenderBudget`] between pages and inside page command loops.
+pub fn render_pdf_multi_report_with_budget(
+    scenes: &[Scene],
+    fonts: &dyn FontProvider,
+    assets: &dyn AssetProvider,
+    options: PdfExportOptions,
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<PdfOutput, RenderError> {
     crate::raster_capture::check_scale(options.raster_scale)?;
     let mut raster_dimensions = super::numeric::RasterDimensions::new();
     for (index, scene) in scenes.iter().enumerate() {
+        if !budget.proceed() {
+            return Err(RenderError::budget_exceeded());
+        }
         super::numeric::check_scene(scene, index + 1)?;
         for (command, value) in scene.commands.iter().enumerate() {
+            if (command & 0xFF) == 0 && !budget.proceed() {
+                return Err(RenderError::budget_exceeded());
+            }
             super::numeric::check_image(value, index + 1, command, assets, &mut raster_dimensions)?;
         }
     }
@@ -168,6 +187,9 @@ pub fn render_pdf_multi_report_with_options(
     let mut plans = Vec::with_capacity(scenes.len());
     let mut rasterized_regions = Vec::new();
     for (index, scene) in scenes.iter().enumerate() {
+        if !budget.proceed() {
+            return Err(RenderError::budget_exceeded());
+        }
         let page = index + 1;
         preflight(
             scene,
@@ -232,6 +254,7 @@ pub fn render_pdf_multi_report_with_options(
                 raster_scale: options.raster_scale,
                 icc_profile: options.icc_profile.as_deref(),
                 metadata: options.metadata.as_ref(),
+                budget,
             },
         )?,
         rasterized_regions,

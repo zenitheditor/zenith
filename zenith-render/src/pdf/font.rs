@@ -85,10 +85,27 @@ impl FontPlan {
 
 /// Walk every selectable glyph run in `scenes` and accumulate per-font glyph
 /// usage with Unicode mappings, in deterministic (`BTreeMap`) order.
+#[cfg(test)]
 pub(super) fn collect_usage(scenes: &[Scene]) -> Usage {
+    let unlimited = zenith_core::RenderBudget::unlimited();
+    collect_usage_with_budget(scenes, &unlimited).unwrap_or_default()
+}
+
+/// Walk every selectable glyph run in `scenes` and accumulate per-font glyph
+/// usage with Unicode mappings, in deterministic (`BTreeMap`) order, checking `budget` per scene and every 256 commands.
+pub(super) fn collect_usage_with_budget(
+    scenes: &[Scene],
+    budget: &zenith_core::RenderBudget<'_>,
+) -> Result<Usage, crate::RenderError> {
     let mut usage: Usage = BTreeMap::new();
     for scene in scenes {
-        for cmd in &scene.commands {
+        if !budget.proceed() {
+            return Err(crate::RenderError::budget_exceeded());
+        }
+        for (idx, cmd) in scene.commands.iter().enumerate() {
+            if (idx & 0xFF) == 0 && !budget.proceed() {
+                return Err(crate::RenderError::budget_exceeded());
+            }
             let SceneCommand::DrawGlyphRun {
                 font_id,
                 selectable,
@@ -112,7 +129,7 @@ pub(super) fn collect_usage(scenes: &[Scene]) -> Usage {
             }
         }
     }
-    usage
+    Ok(usage)
 }
 
 /// Build the embedding plan from collected `usage`. When `subset` is true each
