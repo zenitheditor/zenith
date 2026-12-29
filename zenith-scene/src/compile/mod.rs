@@ -48,6 +48,7 @@ mod stroke_dash;
 mod table;
 mod table_flow;
 mod table_paginate;
+pub mod table_sums;
 mod text;
 mod toc;
 mod util;
