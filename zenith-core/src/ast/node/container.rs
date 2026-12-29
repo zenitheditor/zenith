@@ -287,12 +287,74 @@ pub struct TableCell {
     pub unknown_props: BTreeMap<String, UnknownProperty>,
 }
 
+/// Operation for a declared [`TableAggregate`].
+///
+/// `Sum` and `Count` are implemented today. `First`, `Last`, `Min`, and `Max`
+/// are reserved variants for future releases and rejected during validation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AggregateOp {
+    Sum,
+    Count,
+    First,
+    Last,
+    Min,
+    Max,
+}
+
+impl AggregateOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sum => "sum",
+            Self::Count => "count",
+            Self::First => "first",
+            Self::Last => "last",
+            Self::Min => "min",
+            Self::Max => "max",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "sum" => Some(Self::Sum),
+            "count" => Some(Self::Count),
+            "first" => Some(Self::First),
+            "last" => Some(Self::Last),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+}
+
+/// A declared aggregate on a [`TableNode`], independent of displayed columns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableAggregate {
+    pub id: String,
+    pub op: AggregateOp,
+    /// Record field name for `op="sum"` (absent for `op="count"`).
+    pub field: Option<String>,
+    pub source_span: Option<Span>,
+}
+
+/// A declared equality check comparing a table's final aggregate value
+/// against a caller-supplied bound data field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableVerify {
+    pub aggregate: String,
+    pub expected: String,
+    pub source_span: Option<Span>,
+}
+
 /// A single row in a [`TableNode`] (a `row` child), holding cells left→right.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableRow {
     /// Optional data-binding key for repeating this row over `DataContext::rows`
     /// (e.g. `repeat="items"`). `None` for ordinary static rows.
     pub repeat: Option<String>,
+    /// AST-only origin `(list_key, original_row_index)` stamped when `repeat`
+    /// expands a row. Never written to KDL. Used by table sums so repeated rows
+    /// resolve bound fields directly from `DataContext::rows`.
+    pub repeat_source: Option<(String, usize)>,
     /// Cells in source order (left→right).
     pub cells: Vec<TableCell>,
     /// Source declaration span, when available.
@@ -325,6 +387,10 @@ pub struct TableNode {
     pub columns: Vec<TableColumn>,
     /// Row declarations, order = top→bottom.
     pub rows: Vec<TableRow>,
+    /// Declared table aggregates (`aggregate id="..." op="sum|count" [field="..."]`).
+    pub aggregates: Vec<TableAggregate>,
+    /// Declared table equality checks (`verify aggregate="..." expected="..."`).
+    pub verifies: Vec<TableVerify>,
     /// First N rows are headers: styled via `header_fill`/`header_style` and
     /// repeated atop each page slice in multi-page flow.
     pub header_rows: Option<u32>,
@@ -347,9 +413,6 @@ pub struct TableNode {
     /// When `footer_rows` appear in multi-page flow: `"last"` (default) shows
     /// them only on the final page; `"every"` repeats them on every page.
     pub footer_show: Option<String>,
-    /// Optional `data-ref` path to the caller-supplied total; when set, the
-    /// final page's `running-sum` must equal this exact bound value.
-    pub verify_total: Option<String>,
     /// Uniform gutter between cells in px (token or literal).
     pub gap: Option<PropertyValue>,
     /// Inset inside each cell in px (token or literal).
