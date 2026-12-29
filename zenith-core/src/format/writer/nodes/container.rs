@@ -249,7 +249,6 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
         let _ = write!(out, " footer-rows={n}");
     }
     write_opt_str(out, "footer-show", &t.footer_show);
-    write_opt_str(out, "verify-total", &t.verify_total);
     write_opt_property_value(out, "gap", &t.gap);
     write_opt_property_value(out, "cell-padding", &t.cell_padding);
     write_opt_str(out, "border-collapse", &t.border_collapse);
@@ -278,6 +277,21 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
     }
 
     out.push_str(" {\n");
+    for agg in &t.aggregates {
+        indent(out, depth + 1);
+        out.push_str("aggregate");
+        write_opt_str(out, "id", &Some(agg.id.clone()));
+        write_opt_str(out, "op", &Some(agg.op.as_str().to_owned()));
+        write_opt_str(out, "field", &agg.field);
+        out.push('\n');
+    }
+    for v in &t.verifies {
+        indent(out, depth + 1);
+        out.push_str("verify");
+        write_opt_str(out, "aggregate", &Some(v.aggregate.clone()));
+        write_opt_str(out, "expected", &Some(v.expected.clone()));
+        out.push('\n');
+    }
     for col in &t.columns {
         indent(out, depth + 1);
         out.push_str("column");
