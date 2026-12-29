@@ -293,6 +293,10 @@ pub struct TableRow {
     /// Optional data-binding key for repeating this row over `DataContext::rows`
     /// (e.g. `repeat="items"`). `None` for ordinary static rows.
     pub repeat: Option<String>,
+    /// AST-only origin `(list_key, original_row_index)` stamped when `repeat`
+    /// expands a row. Never written to KDL. Used by table sums so repeated rows
+    /// resolve bound fields directly from `DataContext::rows`.
+    pub repeat_source: Option<(String, usize)>,
     /// Cells in source order (left→right).
     pub cells: Vec<TableCell>,
     /// Source declaration span, when available.

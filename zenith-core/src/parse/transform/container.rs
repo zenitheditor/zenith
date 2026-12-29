@@ -476,6 +476,7 @@ fn transform_row(node: &KdlNode, sink: &mut Vec<UnsupportedChild>) -> Result<Tab
     let unknown_props = collect_unknown_props(node, ROW_KNOWN_PROPS);
     Ok(TableRow {
         repeat: optional_string_prop(node, "repeat").map(str::to_owned),
+        repeat_source: None,
         cells,
         source_span: node_span(node),
         unknown_props,

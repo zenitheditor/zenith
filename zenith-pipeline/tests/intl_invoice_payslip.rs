@@ -2512,6 +2512,70 @@ fn z4_conflicting_verify_total_on_flow_errors_with_both_ids() {
 }
 
 #[test]
+fn z4_repeated_row_60_records_sums_and_verify_total() {
+    let mut items = Vec::new();
+    let mut total_minor: i128 = 0;
+    for i in 1..=60 {
+        let minor = (i as i128) * 1000;
+        total_minor += minor;
+        items.push(format!(
+            r#"{{"name":"Service {i}","amount":{{"amount_minor":"{minor}","currency":"MYR"}},"tax":{{"amount_minor":"{}","currency":"MYR"}}}}"#,
+            minor / 10
+        ));
+    }
+    let data_json = format!(
+        r#"{{"items":[{}],"grand_total":{{"amount_minor":"{total_minor}","currency":"MYR"}}}}"#,
+        items.join(",")
+    );
+    let src = r##"zenith version=1 locale="en-MY" numbers="auto" {
+  project id="z4.rep" name="Z4 repeated rows"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  document id="d" title="Z4 Repeat" {
+    page id="p1" w=(px)400 h=(px)320 background=(token)"color.bg" {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)220 paginate=#true repeat-header=#true header-rows=1 verify-total="grand_total" {
+        column width=(px)240
+        column width=(px)120
+        row {
+          cell { text id="h0" { span "Item" } }
+          cell h-align="end" { text id="h1" { span "Amount" } }
+        }
+        row repeat="items" {
+          cell { text id="rc0" { span "Sample" data-ref="item.name" } }
+          cell h-align="end" { text id="rc1" { span "0" data-ref="item.amount" format="currency" } }
+        }
+      }
+      field id="cs" type="carried-sum" target="tbl" column="amount" x=(px)20 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="ps" type="page-sum" target="tbl" column="amount" x=(px)140 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="rs" type="running-sum" target="tbl" column="amount" x=(px)260 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="tx" type="running-sum" target="tbl" column="tax" x=(px)20 y=(px)276 w=(px)140 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let ctx = parse_data_context_json(&data_json).unwrap();
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let pdf = render_pdf_pages(
+        host,
+        src,
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery),
+    );
+    assert!(
+        pdf.is_ok(),
+        "repeated-row 60-record sums must succeed in delivery: {:?}",
+        pdf.err().map(|e| e.diagnostics)
+    );
+}
+
+#[test]
 fn z4_zero_rows_keeps_header_and_footer_on_one_page() {
     let src = r##"zenith version=1 {
   project id="z4.empty" name="Z4 zero rows"

@@ -431,6 +431,7 @@ pub fn table_with_cell_text(
     };
     let row = TableRow {
         repeat: None,
+        repeat_source: None,
         cells: vec![cell],
         source_span: None,
         unknown_props: BTreeMap::new(),
