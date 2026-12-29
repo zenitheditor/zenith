@@ -453,6 +453,7 @@ pub fn table_with_cell_text(
         repeat_header: None,
         footer_rows: None,
         footer_show: None,
+        keep_with_total: None,
         aggregates: Vec::new(),
         verifies: Vec::new(),
         gap: None,

@@ -397,6 +397,8 @@ pub(crate) const TABLE_KNOWN_PROPS: &[&str] = &[
     "footer_rows",
     "footer-show",
     "footer_show",
+    "keep-with-total",
+    "keep_with_total",
     "gap",
     "cell-padding",
     "cell_padding",
@@ -560,6 +562,8 @@ pub(super) fn transform_table(
             .or_else(|| optional_u32_prop(node, "footer_rows")),
         footer_show: optional_string_prop_aliased(node, "footer-show", "footer_show")
             .map(str::to_owned),
+        keep_with_total: optional_u32_prop(node, "keep-with-total")
+            .or_else(|| optional_u32_prop(node, "keep_with_total")),
         gap: optional_property_value(node, "gap"),
         cell_padding: optional_property_value_aliased(node, "cell-padding", "cell_padding"),
         border_collapse: optional_string_prop_aliased(node, "border-collapse", "border_collapse")

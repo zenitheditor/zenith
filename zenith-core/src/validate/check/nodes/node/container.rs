@@ -585,6 +585,39 @@ pub(in crate::validate::check) fn check_table(
             .with_fix(replace_value_fix("border-collapse", bc, BORDER_COLLAPSES)),
         );
     }
+    if let Some(n) = t.keep_with_total {
+        if n == 0 {
+            diagnostics.push(Diagnostic::error(
+                "table.invalid_keep_with_total",
+                format!(
+                    "table '{}': invalid keep-with-total value 0 — must be a positive integer (>= 1)",
+                    t.id
+                ),
+                t.source_span,
+                Some(t.id.clone()),
+            ));
+        } else {
+            let has_footer = t.footer_rows.unwrap_or(0) >= 1;
+            let flows_or_paginates = t.paginate == Some(true) || t.flows.is_some();
+            if !has_footer || !flows_or_paginates {
+                let reason = match (has_footer, flows_or_paginates) {
+                    (false, false) => "has no footer-rows and neither paginates nor flows",
+                    (false, true) => "has no footer-rows (>= 1)",
+                    (true, false) => "neither paginates nor flows",
+                    (true, true) => "",
+                };
+                diagnostics.push(Diagnostic::warning(
+                    "table.keep_with_total_unused",
+                    format!(
+                        "table '{}': keep-with-total={n} has no effect because the table {reason}",
+                        t.id
+                    ),
+                    t.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+        }
+    }
 
     // Per-cell enum checks, mirroring the table-level checks.
     for row in &t.rows {

@@ -249,6 +249,9 @@ pub(super) fn write_table(t: &TableNode, out: &mut String, depth: usize) {
         let _ = write!(out, " footer-rows={n}");
     }
     write_opt_str(out, "footer-show", &t.footer_show);
+    if let Some(n) = t.keep_with_total {
+        let _ = write!(out, " keep-with-total={n}");
+    }
     write_opt_property_value(out, "gap", &t.gap);
     write_opt_property_value(out, "cell-padding", &t.cell_padding);
     write_opt_str(out, "border-collapse", &t.border_collapse);

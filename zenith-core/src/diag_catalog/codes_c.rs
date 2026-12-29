@@ -319,6 +319,21 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Table `footer-show` value is not recognized (allowed values: `last`, `every`).",
     ),
     info(
+        "table.invalid_keep_with_total",
+        Severity::Error,
+        "Table `keep-with-total` value must be a positive integer (>= 1).",
+    ),
+    info(
+        "table.keep_with_total_unmet",
+        Severity::Advisory,
+        "Table could not keep the requested number of body rows with the final footer.",
+    ),
+    info(
+        "table.keep_with_total_unused",
+        Severity::Warning,
+        "Table `keep-with-total` has no effect without `footer-rows >= 1` and `paginate=#true` or `flows`.",
+    ),
+    info(
         "table.invalid_v_align",
         Severity::Error,
         "Table `v-align` value is not recognized.",

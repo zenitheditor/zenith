@@ -478,19 +478,99 @@ fn distribute_one_flow(
         cursor = cursor.saturating_add(take);
     }
 
-    // Orphan-footer guard: when showing footer rows, avoid leaving a single
-    // lone body row (or zero body rows) with the final footer if the previous
-    // page has at least 3 rows so moving 1 row leaves >= 2 on both pages.
     if footer_rows > 0 && slices.len() >= 2 {
-        let last_idx = slices.len() - 1;
-        while slices[last_idx].1.saturating_sub(slices[last_idx].0) < 2
-            && slices[last_idx - 1]
-                .1
-                .saturating_sub(slices[last_idx - 1].0)
-                >= 3
-        {
-            slices[last_idx - 1].1 -= 1;
-            slices[last_idx].0 -= 1;
+        match src.keep_with_total {
+            None => {
+                // Default orphan-footer guard: avoid leaving a single lone body
+                // row (or zero body rows) with the final footer if the previous
+                // page has at least 3 rows so moving 1 row leaves >= 2 on both.
+                let last_idx = slices.len() - 1;
+                while slices[last_idx].1.saturating_sub(slices[last_idx].0) < 2
+                    && slices[last_idx - 1]
+                        .1
+                        .saturating_sub(slices[last_idx - 1].0)
+                        >= 3
+                {
+                    slices[last_idx - 1].1 -= 1;
+                    slices[last_idx].0 -= 1;
+                }
+            }
+            Some(0) => {}
+            Some(k) => {
+                let Some(last_member) = flow_members.last() else {
+                    return;
+                };
+                let (Some(prev_slice), Some(last_slice)) = (
+                    slices.len().checked_sub(2).and_then(|i| slices.get(i)),
+                    slices.last(),
+                ) else {
+                    return;
+                };
+                let eff_header_rows = if repeat_header { header_rows } else { 0 };
+                let prev_start = prev_slice.0;
+                let last_end = last_slice.1;
+                let fallback_layout = if shared_heights.is_none() {
+                    let mut candidate: Vec<TableRow> = if repeat_header {
+                        header.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    candidate.extend_from_slice(body.get(prev_start..last_end).unwrap_or(&[]));
+                    candidate.extend_from_slice(&footer);
+                    let row_count = candidate.len();
+                    let placed = place_cells(&candidate, col_count, row_count);
+                    let mut scratch_diags = Vec::new();
+                    Some(compute_table_layout(
+                        &columns,
+                        &placed,
+                        GridDims {
+                            col_count,
+                            row_count,
+                            gap: last_member.gap,
+                            pad: last_member.pad,
+                            table_w: last_member.w,
+                            table_h: last_member.h,
+                        },
+                        env,
+                        &mut scratch_diags,
+                        eff_header_rows,
+                        src.header_style.as_deref(),
+                    ))
+                } else {
+                    None
+                };
+                let (heights, body_idx_origin, body_idx_shift, footer_base) =
+                    if let Some(all_natural) = shared_heights {
+                        (all_natural, 0, header_rows, body_end)
+                    } else if let Some(layout) = &fallback_layout {
+                        (
+                            layout.row_natural.as_slice(),
+                            prev_start,
+                            eff_header_rows,
+                            eff_header_rows + last_end.saturating_sub(prev_start),
+                        )
+                    } else {
+                        (&[][..], 0, 0, 0)
+                    };
+                apply_keep_with_total(
+                    KeepWithTotalCtx {
+                        target: k as usize,
+                        header_rows: eff_header_rows,
+                        footer_rows,
+                        body_idx_origin,
+                        body_idx_shift,
+                        footer_base,
+                        gap: last_member.gap,
+                        avail: (last_member.h - 2.0 * last_member.pad).max(0.0),
+                        table_id: &src.id,
+                        source_span: src.source_span,
+                    },
+                    body,
+                    heights,
+                    &mut slices,
+                    diagnostics,
+                );
+            }
         }
     }
 
@@ -559,6 +639,100 @@ fn distribute_one_flow(
                 layout_dims: (member.w, member.h, member.gap, member.pad),
             },
         );
+    }
+}
+
+/// Scalar inputs for [`apply_keep_with_total`].
+#[derive(Clone, Copy)]
+struct KeepWithTotalCtx<'a> {
+    target: usize,
+    header_rows: usize,
+    footer_rows: usize,
+    body_idx_origin: usize,
+    body_idx_shift: usize,
+    footer_base: usize,
+    gap: f64,
+    avail: f64,
+    table_id: &'a str,
+    source_span: Option<zenith_core::Span>,
+}
+
+/// Move whole rowspan groups from the end of the penultimate member to the
+/// front of the final member so at least `ctx.target` body rows sit above the
+/// final footer, while keeping >= 1 whole group on the previous page and never
+/// exceeding `ctx.avail` on the last page. Emits one
+/// `table.keep_with_total_unmet` advisory when `target` cannot be reached.
+fn apply_keep_with_total(
+    ctx: KeepWithTotalCtx<'_>,
+    body: &[TableRow],
+    heights: &[f64],
+    slices: &mut [(usize, usize)],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some((last_slice, rest)) = slices.split_last_mut() else {
+        return;
+    };
+    let Some(prev_slice) = rest.last_mut() else {
+        return;
+    };
+    let prev_start = prev_slice.0;
+    let prev_end = prev_slice.1;
+    let last_end = last_slice.1;
+
+    if last_end.saturating_sub(last_slice.0) >= ctx.target {
+        return;
+    }
+
+    let header_h = block_height(heights, 0, ctx.header_rows, ctx.gap);
+    let footer_h = block_height(heights, ctx.footer_base, ctx.footer_rows, ctx.gap);
+
+    // Collect forward rowspan group boundaries within the penultimate slice so
+    // moves always respect whole groups and leave >= 1 whole group behind.
+    let mut group_starts: Vec<usize> = Vec::new();
+    let mut pos = prev_start;
+    while pos < prev_end {
+        group_starts.push(pos);
+        let ext = rowspan_extent(body, pos, prev_end - pos);
+        pos += ext;
+    }
+
+    while last_slice.1.saturating_sub(last_slice.0) < ctx.target && group_starts.len() > 1 {
+        let Some(&move_start) = group_starts.last() else {
+            break;
+        };
+        let body_count = last_end.saturating_sub(move_start);
+        let body_offset = ctx.body_idx_shift + move_start.saturating_sub(ctx.body_idx_origin);
+        let body_h = block_height(heights, body_offset, body_count, ctx.gap);
+        let header_gap = if ctx.header_rows > 0 && (body_count > 0 || ctx.footer_rows > 0) {
+            ctx.gap
+        } else {
+            0.0
+        };
+        let footer_gap = if body_count > 0 && ctx.footer_rows > 0 {
+            ctx.gap
+        } else {
+            0.0
+        };
+        let total_h = header_h + header_gap + body_h + footer_gap + footer_h;
+        if total_h > ctx.avail {
+            break;
+        }
+        group_starts.pop();
+        prev_slice.1 = move_start;
+        last_slice.0 = move_start;
+    }
+
+    let kept = last_slice.1.saturating_sub(last_slice.0);
+    if kept < ctx.target {
+        diagnostics.push(Diagnostic::advisory(
+            "table.keep_with_total_unmet",
+            format!(
+                "table '{}': keep-with-total={} could not be met; kept {kept} body row(s) with the final footer",
+                ctx.table_id, ctx.target
+            ),
+            ctx.source_span,
+            Some(ctx.table_id.to_owned()),
+        ));
     }
 }
 

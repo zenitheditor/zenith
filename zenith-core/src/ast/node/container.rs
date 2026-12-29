@@ -413,6 +413,9 @@ pub struct TableNode {
     /// When `footer_rows` appear in multi-page flow: `"last"` (default) shows
     /// them only on the final page; `"every"` repeats them on every page.
     pub footer_show: Option<String>,
+    /// Minimum number of body rows to keep with the final footer rows when the
+    /// table spans multiple pages. `None` keeps the default orphan-footer guard.
+    pub keep_with_total: Option<u32>,
     /// Uniform gutter between cells in px (token or literal).
     pub gap: Option<PropertyValue>,
     /// Inset inside each cell in px (token or literal).
