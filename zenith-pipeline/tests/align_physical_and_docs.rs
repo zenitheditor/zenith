@@ -101,13 +101,12 @@ fn extra_repo_zen_documents_compile_clean_with_pages() {
     let mut checked = 0usize;
     for path in &files {
         let src = std::fs::read_to_string(path).unwrap();
-        let rel_str = path.to_string_lossy();
         // Skip partial library fragments without a `document` block.
         if !src.contains("document ") {
             continue;
         }
         // Merge bench fixture references generated `photos/p01.png` not committed to git.
-        if rel_str.ends_with("bench/revision/merge/fixed/badge.zen") {
+        if path.ends_with("bench/revision/merge/fixed/badge.zen") {
             continue;
         }
         let mut fs = MemFs::new();
