@@ -306,3 +306,69 @@ fn paginate_suffixes_pattern_motif_ids_on_continuation_pages() {
     let _ = compiler.compile_page(0);
     let _ = compiler.compile_page(1);
 }
+
+#[test]
+fn paginate_three_page_diagnostic_parity() {
+    let src = r##"zenith version=1 {
+  project id="proj.diag" name="Diag"
+  tokens format="zenith-token-v1" {
+    token id="color.ink" type="color" value="#000000"
+  }
+  styles {}
+  document id="doc.diag" title="Diag" {
+    page id="page.1" w=(px)400 h=(px)400 {
+      table id="tbl" x=(px)20 y=(px)20 w=(px)160 h=(px)70 header-rows=1 paginate=#true cell-padding=(px)0 gap=(px)0 {
+        column width=(px)160
+        row { cell { text id="h" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "HEAD" } } }
+        row { cell { text id="b1" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "missing 𐐷 glyph" } } }
+        row { cell { text id="b2" x=(px)0 y=(px)0 font="NoSuchFontXYZ" fill=(token)"color.ink" { span "unknown font" } } }
+        row { cell { text id="b3" x=(px)0 y=(px)0 fill=(token)"color.missing" { span "bad token" } } }
+        row { cell { text id="b4" x=(px)0 y=(px)0 fill=(token)"color.ink" line-height=(px)6 { span "overflowing text line one two three four five" } } }
+        row { cell { text id="b5" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-5" } } }
+        row { cell { text id="b6" x=(px)0 y=(px)0 fill=(token)"color.ink" { span "row-6" } } }
+      }
+    }
+  }
+}"##;
+
+    let doc = parse(src);
+    let fonts = default_provider();
+    let prep = DocumentPrep::new(&doc, None, None);
+    let compiler = PageCompiler::new(&prep, &fonts);
+
+    let page_count = compiler.page_count();
+    assert!(page_count >= 3, "expected >= 3 pages, got {page_count}");
+
+    let mut diags: Vec<String> = Vec::new();
+    for d in compiler.document_diagnostics() {
+        diags.push(d.code.clone());
+    }
+    for i in 0..page_count {
+        let res = compiler.compile_page(i);
+        for d in &res.diagnostics {
+            diags.push(d.code.clone());
+        }
+    }
+    eprintln!("DIAGS({page_count} pages): {diags:?}");
+    assert!(
+        diags.iter().any(|c| c == "font.glyph_missing"),
+        "expected font.glyph_missing in {diags:?}"
+    );
+    assert_eq!(
+        diags,
+        vec![
+            "font.glyph_missing",
+            "table.flow_overflow",
+            "font.glyph_missing",
+            "table.flow_overflow",
+            "contrast.indeterminate_backdrop",
+            "contrast.indeterminate_backdrop",
+            "contrast.indeterminate_backdrop",
+            "contrast.indeterminate_backdrop",
+            "contrast.indeterminate_backdrop",
+            "contrast.indeterminate_backdrop",
+            "scene.unresolved_token",
+            "text.line_height_clips_glyphs",
+        ]
+    );
+}
