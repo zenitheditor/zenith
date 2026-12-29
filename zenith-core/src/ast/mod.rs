@@ -46,14 +46,15 @@ pub use motion::{
 pub use node::{
     AggregateOp, Anchor, AnchorEdge, AnchorKind, AnchorRefs, AnchorSiblings, AnchorView, ChartNode,
     ChartSeries, CodeNode, ConnectorAnchor, ConnectorAnchorParseError, ConnectorNode, EllipseNode,
-    FieldNode, FootnoteNode, FrameNode, GroupNode, ImageNode, InstanceNode, LayoutAlign,
-    LayoutContainer, LayoutItem, LayoutJustify, LayoutKind, LayoutPosition, LightNode, LineNode,
-    MeshNode, Node, ObjectPosition, Override, PLACEHOLDER_ROLE, PLACEHOLDER_TEXT, PathAnchor,
-    PathNode, PathSubpath, PathSubpathRef, PatternNode, Point, PolygonNode, PolylineNode,
-    ProtectedRegion, RectNode, ShapeNode, SizeKeyword, TableAggregate, TableCell, TableColumn,
-    TableNode, TableRow, TableVerify, TextNode, TextSpan, TocNode, UnknownNode, UnknownProperty,
-    UnknownValue, anchor_xy, derive_anchor_origin, parse_anchor, parse_anchor_edge,
-    parse_connector_anchor, resolve_geometry_px, subtree_uses_layout, translate_node,
+    FieldNode, FootnoteNode, FrameNode, GroupNode, GroupRowKind, GroupRowSource, ImageNode,
+    InstanceNode, LayoutAlign, LayoutContainer, LayoutItem, LayoutJustify, LayoutKind,
+    LayoutPosition, LightNode, LineNode, MeshNode, Node, ObjectPosition, Override,
+    PLACEHOLDER_ROLE, PLACEHOLDER_TEXT, PathAnchor, PathNode, PathSubpath, PathSubpathRef,
+    PatternNode, Point, PolygonNode, PolylineNode, ProtectedRegion, RectNode, ShapeNode,
+    SizeKeyword, TableAggregate, TableCell, TableColumn, TableNode, TableRow, TableVerify,
+    TextNode, TextSpan, TocNode, UnknownNode, UnknownProperty, UnknownValue, anchor_xy,
+    derive_anchor_origin, parse_anchor, parse_anchor_edge, parse_connector_anchor,
+    resolve_geometry_px, subtree_uses_layout, translate_node,
 };
 pub use policy::{DiagnosticPolicy, PolicyEntry, PolicyVerb};
 pub use provenance::ProvenanceDef;

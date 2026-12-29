@@ -363,7 +363,15 @@ pub(crate) const CELL_KNOWN_PROPS: &[&str] = &[
     "v_align",
 ];
 
-pub(crate) const ROW_KNOWN_PROPS: &[&str] = &["repeat"];
+pub(crate) const ROW_KNOWN_PROPS: &[&str] = &[
+    "repeat",
+    "group-by",
+    "group_by",
+    "group-header",
+    "group_header",
+    "group-footer",
+    "group_footer",
+];
 
 pub(crate) const COLUMN_KNOWN_PROPS: &[&str] = &["width"];
 
@@ -476,7 +484,13 @@ fn transform_row(node: &KdlNode, sink: &mut Vec<UnsupportedChild>) -> Result<Tab
     let unknown_props = collect_unknown_props(node, ROW_KNOWN_PROPS);
     Ok(TableRow {
         repeat: optional_string_prop(node, "repeat").map(str::to_owned),
+        group_by: optional_string_prop_aliased(node, "group-by", "group_by").map(str::to_owned),
+        group_header: optional_string_prop_aliased(node, "group-header", "group_header")
+            .map(str::to_owned),
+        group_footer: optional_string_prop_aliased(node, "group-footer", "group_footer")
+            .map(str::to_owned),
         repeat_source: None,
+        group_source: None,
         cells,
         source_span: node_span(node),
         unknown_props,

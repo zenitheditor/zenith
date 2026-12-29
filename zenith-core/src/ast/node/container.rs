@@ -345,16 +345,47 @@ pub struct TableVerify {
     pub source_span: Option<Span>,
 }
 
+/// Kind of row inside an expanded repeating group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupRowKind {
+    Header,
+    Record,
+    Footer,
+}
+
+/// AST-only group membership mark stamped on expanded group header, record, and
+/// footer rows. Never written to KDL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupRowSource {
+    /// Source table's list key (same as `repeat`).
+    pub list_key: String,
+    /// 0-based index of the group within the table's expanded repeating block.
+    pub group_index: usize,
+    /// Whether this row is a group header, a record, or a group footer.
+    pub kind: GroupRowKind,
+}
 /// A single row in a [`TableNode`] (a `row` child), holding cells left→right.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableRow {
     /// Optional data-binding key for repeating this row over `DataContext::rows`
     /// (e.g. `repeat="items"`). `None` for ordinary static rows.
     pub repeat: Option<String>,
+    /// Optional record field name to group consecutive repeated records by
+    /// (e.g. `group-by="department"`). Valid only when `repeat` is set.
+    pub group_by: Option<String>,
+    /// Optional list key for a group header row placed directly before a
+    /// `row repeat="<key>" group-by="..."`. Expands once per group.
+    pub group_header: Option<String>,
+    /// Optional list key for a group footer row placed directly after a
+    /// `row repeat="<key>" group-by="..."`. Expands once per group.
+    pub group_footer: Option<String>,
     /// AST-only origin `(list_key, original_row_index)` stamped when `repeat`
     /// expands a row. Never written to KDL. Used by table sums so repeated rows
     /// resolve bound fields directly from `DataContext::rows`.
     pub repeat_source: Option<(String, usize)>,
+    /// AST-only group mark stamped when `repeat` + `group-by` expands rows.
+    /// Never written to KDL.
+    pub group_source: Option<GroupRowSource>,
     /// Cells in source order (left→right).
     pub cells: Vec<TableCell>,
     /// Source declaration span, when available.

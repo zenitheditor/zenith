@@ -525,9 +525,24 @@ fn visit_table(n: &TableNode, outer_scope: Option<&str>, acc: &mut FieldAcc) {
         visit_prop(p, TemplateFieldKind::Dimension, &n.id, outer_scope, acc);
     }
     for row in &n.rows {
-        let row_scope = row.repeat.as_deref().or(outer_scope);
+        let row_scope = row
+            .repeat
+            .as_deref()
+            .or(row.group_header.as_deref())
+            .or(row.group_footer.as_deref())
+            .or(outer_scope);
         if let Some(key) = row.repeat.as_deref() {
             acc.record(key, TemplateFieldKind::List, &n.id, outer_scope);
+            if let Some(group_by) = row.group_by.as_deref()
+                && !group_by.is_empty()
+            {
+                acc.record(
+                    &format!("item.{group_by}"),
+                    TemplateFieldKind::Text,
+                    &n.id,
+                    Some(key),
+                );
+            }
         }
         for cell in &row.cells {
             visit_prop(&cell.fill, TemplateFieldKind::Color, &n.id, row_scope, acc);

@@ -22,7 +22,9 @@ pub(in crate::compile) use projection::{
     ConnectorTargetKind, PathConnectorGeometry, PortTarget, build_connector_targets,
     build_node_boxes, build_page_index_map, build_port_map, compute_live_area,
 };
-pub(in crate::compile) use resolve::{FieldCtx, TableSumMap, resolve_field_to_text};
+pub(in crate::compile) use resolve::{
+    FieldCtx, TableGroupSumMap, TableSumMap, resolve_field_to_text,
+};
 pub(in crate::compile) use section::{
     SectionAssignment, build_section_assignments, build_section_assignments_for,
 };

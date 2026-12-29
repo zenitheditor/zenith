@@ -524,3 +524,71 @@ fn contract_11_table_pagination_is_linear_in_rows() {
         large.pdf.len()
     );
 }
+
+#[test]
+fn contract_04_group_subtotals_across_pages() {
+    let src = r##"zenith version=1 locale="en-MY" {
+  project id="c04.groups" name="Group subtotals"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+    token id="space.zero" type="dimension" value=(px)0
+  }
+  styles {}
+  document id="d" title="Contract 04" {
+    page id="p1" w=(px)400 h=(px)300 background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)120 gap=(token)"space.zero" cell-padding=(token)"space.zero" paginate=#true header-rows=1 footer-rows=1 {
+        aggregate id="net" op="sum" field="net_amount"
+        column width=(px)180
+        column width=(px)180
+        row {
+          cell { rect id="h_r" x=(px)0 y=(px)0 w=(px)100 h=(px)20 fill=(token)"color.bg"; text id="h_l" font-size=(token)"type.body" fill=(token)"color.ink" { span "HDR" } }
+          cell { text id="h_a" font-size=(token)"type.body" fill=(token)"color.ink" { span "AMT" } }
+        }
+        row group-header="items" {
+          cell colspan=2 { rect id="gh_r" x=(px)0 y=(px)0 w=(px)100 h=(px)20 fill=(token)"color.bg"; text id="gh_l" font-size=(token)"type.body" fill=(token)"color.ink" { span "D" data-ref="item.dept" } }
+        }
+        row repeat="items" group-by="dept" {
+          cell { rect id="r_r" x=(px)0 y=(px)0 w=(px)100 h=(px)20 fill=(token)"color.bg"; text id="r_l" font-size=(token)"type.body" fill=(token)"color.ink" { span "I" data-ref="item.name" } }
+          cell { text id="r_a" font-size=(token)"type.body" fill=(token)"color.ink" { span "0" data-ref="item.net_amount" } }
+        }
+        row group-footer="items" {
+          cell { rect id="gf_r" x=(px)0 y=(px)0 w=(px)100 h=(px)20 fill=(token)"color.bg"; text id="gf_l" font-size=(token)"type.body" fill=(token)"color.ink" { span "SUB" } }
+          cell { field id="gf_s" type="aggregate" target="lines.net" scope="group" x=(px)0 y=(px)0 w=(px)160 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink" }
+        }
+        row {
+          cell { rect id="ft_r" x=(px)0 y=(px)0 w=(px)100 h=(px)20 fill=(token)"color.bg"; text id="ft_l" font-size=(token)"type.body" fill=(token)"color.ink" { span "GRAND" } }
+          cell { field id="ft_s" type="aggregate" target="lines.net" scope="running" x=(px)0 y=(px)0 w=(px)160 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink" }
+        }
+      }
+    }
+  }
+}"##;
+    let data = r#"{
+      "items": [
+        {"dept":"A","name":"R1","net_amount":"10.00"},
+        {"dept":"A","name":"R2","net_amount":"20.00"},
+        {"dept":"A","name":"R3","net_amount":"30.00"},
+        {"dept":"B","name":"R4","net_amount":"40.00"},
+        {"dept":"B","name":"R5","net_amount":"50.00"}
+      ]
+    }"#;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let ctx = parse_data_context_json(data).unwrap();
+    let opts = RenderOptions::new(&flags)
+        .with_data(Some(&ctx))
+        .with_data_mode(DataMode::Delivery);
+    let compiled = compile_pages(host, src, None, PageSelection::All, opts, false).unwrap();
+    assert!(compiled.page_count >= 2, "expected several pages");
+    let text: String = (0..compiled.pages.len())
+        .map(|i| page_texts(&compiled, i))
+        .collect();
+    for (sum, what) in [("60.00", "A"), ("90.00", "B"), ("150.00", "grand total")] {
+        assert_eq!(text.matches(sum).count(), 1, "{what} must be {sum}: {text}");
+    }
+    let rendered = render_pdf_pages(host, src, None, opts).unwrap();
+    assert!(!rendered.pdf.is_empty());
+}

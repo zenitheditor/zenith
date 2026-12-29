@@ -312,6 +312,8 @@ impl<F: ?Sized + FontProvider> PageCompiler<'_, F> {
             section_name: section_assign.map(|a| a.name),
             native_digits: super::super::util::doc_uses_native_digits(doc),
             table_sums: Some(&self.table_sums),
+            table_group_sums: Some(&self.table_group_sums),
+            group_index: None,
         };
 
         let motion_states = options.motion_query.and_then(|query| {

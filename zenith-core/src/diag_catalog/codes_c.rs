@@ -349,6 +349,16 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Table `v-align` value is not recognized.",
     ),
     info(
+        "table.group_invalid",
+        Severity::Error,
+        "Table grouping declaration (`group-by`, `group-header`, `group-footer`) is malformed or misplaced.",
+    ),
+    info(
+        "table.group_not_contiguous",
+        Severity::Warning,
+        "A table `group-by` value reappears later in the list and produces a second subtotal.",
+    ),
+    info(
         "table.sum_invalid_value",
         Severity::Error,
         "A row in a summed table column has missing or non-numeric bound data.",

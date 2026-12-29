@@ -11,6 +11,7 @@ mod delivery;
 mod fields;
 mod reach;
 mod substitute;
+mod table_rows;
 
 pub(super) use delivery::{validate_document_links_reachable, validate_md_blocks_links};
 pub(super) use fields::scan_for_data_refs;

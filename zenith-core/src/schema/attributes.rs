@@ -336,7 +336,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "footer-rows" => "integer",
         "footer-show" => "last | every",
         "keep-with-total" => "u32 (>= 1)",
-        "scope" => "page | running | brought-forward",
+        "scope" => "page | running | brought-forward | group",
 
         // ── Named enums (values confirmed in the validator) ───────────────
         "anchor" => {
@@ -388,6 +388,7 @@ fn attribute_type_generic(name: &str, fallback: &'static str) -> &'static str {
         "data-ref" => "string",
         "link-ref" => "string",
         "repeat" => "string",
+        "group-by" | "group-header" | "group-footer" => "string",
         // span data format; text `format` is overridden per kind above.
         "format" => "enum: currency|percent|number|date",
         "date-style" => "enum: short|medium|long",

@@ -229,8 +229,13 @@ fn node_to_outline(node: &Node, source: &str) -> OutlineNode {
                 for cell in &row.cells {
                     for child in &cell.children {
                         let mut item = node_to_outline(child, source);
-                        if row.repeat.is_some() {
-                            item.repeat.clone_from(&row.repeat);
+                        let rep = row
+                            .repeat
+                            .as_ref()
+                            .or(row.group_header.as_ref())
+                            .or(row.group_footer.as_ref());
+                        if rep.is_some() {
+                            item.repeat = rep.cloned();
                         }
                         children.push(item);
                     }

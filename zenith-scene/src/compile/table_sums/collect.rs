@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zenith_core::{
-    AggregateOp, Diagnostic, Document, Node, TableAggregate, TableNode, TableVerify,
+    AggregateOp, Diagnostic, Document, GroupRowKind, Node, TableAggregate, TableNode, TableVerify,
 };
 
 /// All aggregate and verify declarations gathered from a document.
@@ -29,6 +29,9 @@ pub(super) struct FieldRef {
     /// `Some(master_id)` when declared inside a master; `None` when placed directly on a page.
     pub(super) master_id: Option<String>,
     pub(super) span: Option<zenith_core::Span>,
+    /// `Some(table_id)` when the field sits inside a group header or footer row
+    /// of that table.
+    pub(super) in_group_row_table: Option<String>,
 }
 
 fn component_has_aggregate(nodes: &[Node]) -> bool {
@@ -73,6 +76,18 @@ pub(super) fn collect_aggregates(
     out: &mut CollectedAggregates,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    collect_aggregates_inner(doc, page_idx, master_id, None, nodes, out, diagnostics);
+}
+
+fn collect_aggregates_inner(
+    doc: &Document,
+    page_idx: usize,
+    master_id: Option<&str>,
+    in_group_row_table: Option<&str>,
+    nodes: &[Node],
+    out: &mut CollectedAggregates,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     for node in nodes {
         match node {
             Node::Field(f) if f.field_type == "aggregate" => {
@@ -88,6 +103,7 @@ pub(super) fn collect_aggregates(
                         page_idx,
                         master_id: master_id.map(str::to_owned),
                         span: f.source_span,
+                        in_group_row_table: in_group_row_table.map(str::to_owned),
                     });
                 } else {
                     let loc = match master_id {
@@ -167,11 +183,21 @@ pub(super) fn collect_aggregates(
                     }
                 }
                 for row in &t.rows {
+                    let row_group_table = row
+                        .group_source
+                        .as_ref()
+                        .filter(|g| matches!(g.kind, GroupRowKind::Header | GroupRowKind::Footer))
+                        .map(|_| t.id.as_str())
+                        .or_else(|| {
+                            (row.group_header.is_some() || row.group_footer.is_some())
+                                .then_some(t.id.as_str())
+                        });
                     for cell in &row.cells {
-                        collect_aggregates(
+                        collect_aggregates_inner(
                             doc,
                             page_idx,
                             master_id,
+                            row_group_table,
                             &cell.children,
                             out,
                             diagnostics,
@@ -180,13 +206,37 @@ pub(super) fn collect_aggregates(
                 }
             }
             Node::Frame(f) => {
-                collect_aggregates(doc, page_idx, master_id, &f.children, out, diagnostics);
+                collect_aggregates_inner(
+                    doc,
+                    page_idx,
+                    master_id,
+                    in_group_row_table,
+                    &f.children,
+                    out,
+                    diagnostics,
+                );
             }
             Node::Group(g) => {
-                collect_aggregates(doc, page_idx, master_id, &g.children, out, diagnostics);
+                collect_aggregates_inner(
+                    doc,
+                    page_idx,
+                    master_id,
+                    in_group_row_table,
+                    &g.children,
+                    out,
+                    diagnostics,
+                );
             }
             Node::Unknown(u) => {
-                collect_aggregates(doc, page_idx, master_id, &u.children, out, diagnostics);
+                collect_aggregates_inner(
+                    doc,
+                    page_idx,
+                    master_id,
+                    in_group_row_table,
+                    &u.children,
+                    out,
+                    diagnostics,
+                );
             }
             Node::Instance(inst) => {
                 if let Some(comp_id) = inst.component.as_deref()

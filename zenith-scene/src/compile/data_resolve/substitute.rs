@@ -8,21 +8,21 @@
 //! - F: color props resolve to `PropertyValue::Literal` (parsed as color, never
 //!   as a token id).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use zenith_core::{
     ChartNode, CodeNode, ConnectorNode, DataContext, DataFormat, DataMode, DataValueKind,
     Diagnostic, Document, EllipseNode, FieldNode, FootnoteNode, ImageNode, InstanceNode, LineNode,
-    Node, PatternNode, PropertyValue, RectNode, ShapeNode, TableCell, TableNode, TableRow,
-    TextNode, TextSpan, TocNode, format_data_value, try_format_data_value,
+    Node, PatternNode, PropertyValue, RectNode, ShapeNode, TableCell, TableNode, TextNode,
+    TextSpan, TocNode, format_data_value, try_format_data_value,
 };
 
-use super::super::util::estimated_row_bytes;
 use super::super::util::px;
 use super::delivery::{
     SubCtx, check_delivery_scalar, delivery_format_diag, delivery_missing_list_diag,
     delivery_null_diag, delivery_type_diag, missing_field_diag,
 };
+use super::table_rows::expand_table_rows;
 use zenith_core::RenderBudget;
 
 /// Substitute data references in `doc` against `ctx` under `mode`.
@@ -378,213 +378,10 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
     substitute_dim_prop_opt(&mut n.cell_padding, ctx, &id, "cell-padding", diagnostics);
     substitute_dim_prop_opt(&mut n.border_width, ctx, &id, "border-width", diagnostics);
 
-    let mut expanded: Vec<TableRow> = Vec::with_capacity(n.rows.len());
-    for mut row in std::mem::take(&mut n.rows) {
-        let Some(key) = row.repeat.as_deref() else {
-            for cell in &mut row.cells {
-                substitute_cell(cell, ctx, &id, diagnostics);
-            }
-            expanded.push(row);
-            continue;
-        };
-
-        // Report mixed-list wrong elements (null / scalar / array) with original indices.
-        if ctx.mode == DataMode::Delivery
-            && let Some(errors) = ctx.ctx.list_item_errors.get(key)
-        {
-            for &(orig_idx, kind) in errors {
-                let elem_path = format!("{key}[{orig_idx}]");
-                if kind == DataValueKind::Null {
-                    diagnostics.push(delivery_null_diag(
-                        &id,
-                        "row.repeat",
-                        &elem_path,
-                        Some(orig_idx),
-                    ));
-                } else {
-                    diagnostics.push(delivery_type_diag(
-                        &id,
-                        "row.repeat",
-                        &elem_path,
-                        "object row",
-                        Some(orig_idx),
-                    ));
-                }
-            }
-        }
-
-        match ctx.ctx.get_rows(key) {
-            None => {
-                if ctx.mode == DataMode::Delivery {
-                    if ctx.ctx.is_null(key) {
-                        diagnostics.push(delivery_null_diag(&id, "row.repeat", key, ctx.row_index));
-                    } else if ctx.ctx.value_kind(key).is_some() {
-                        diagnostics.push(delivery_type_diag(
-                            &id,
-                            "row.repeat",
-                            key,
-                            "list",
-                            ctx.row_index,
-                        ));
-                    } else {
-                        diagnostics.push(delivery_missing_list_diag(&id, "row.repeat", key));
-                    }
-                } else {
-                    diagnostics.push(missing_field_diag(&id, "row.repeat", key));
-                }
-                for cell in &mut row.cells {
-                    substitute_cell(cell, ctx, &id, diagnostics);
-                }
-                expanded.push(row);
-            }
-            Some(&[]) => {}
-            Some(row_slice) => {
-                let src_indices = ctx.ctx.row_source_indices.get(key);
-                let mut scoped_data = DataContext {
-                    fields: BTreeMap::new(),
-                    arrays: ctx.ctx.arrays.clone(),
-                    rows: ctx.ctx.rows.clone(),
-                    null_fields: BTreeSet::new(),
-                    value_kinds: BTreeMap::new(),
-                    null_row_fields: ctx.ctx.null_row_fields.clone(),
-                    row_value_kinds: ctx.ctx.row_value_kinds.clone(),
-                    null_array_items: ctx.ctx.null_array_items.clone(),
-                    array_item_kinds: ctx.ctx.array_item_kinds.clone(),
-                    row_source_indices: ctx.ctx.row_source_indices.clone(),
-                    list_item_errors: ctx.ctx.list_item_errors.clone(),
-                };
-                let row_bytes = estimated_row_bytes(&row);
-                for (pos, row_map) in row_slice.iter().enumerate() {
-                    if !ctx.budget.proceed() || !ctx.budget.charge(row_bytes) {
-                        break;
-                    }
-                    let orig_idx = src_indices.and_then(|v| v.get(pos).copied()).unwrap_or(pos);
-                    let mut cloned = row.clone();
-                    cloned.repeat = None;
-                    cloned.repeat_source = Some((key.to_owned(), orig_idx));
-
-                    scoped_data.fields.clone_from(&ctx.ctx.fields);
-                    scoped_data.null_fields.clone_from(&ctx.ctx.null_fields);
-                    scoped_data.value_kinds.clone_from(&ctx.ctx.value_kinds);
-
-                    if ctx.mode == DataMode::Delivery {
-                        scoped_data.fields.retain(|k, _| !k.starts_with("item."));
-                        scoped_data.null_fields.retain(|k| !k.starts_with("item."));
-                        scoped_data
-                            .value_kinds
-                            .retain(|k, _| !k.starts_with("item."));
-                    }
-
-                    for (col, val) in row_map {
-                        scoped_data
-                            .fields
-                            .insert(format!("item.{col}"), val.clone());
-                        scoped_data
-                            .fields
-                            .entry(col.clone())
-                            .or_insert_with(|| val.clone());
-                    }
-                    if let Some(nulls) = ctx.ctx.null_row_fields.get(key).and_then(|m| m.get(&pos))
-                    {
-                        for col in nulls {
-                            scoped_data.null_fields.insert(format!("item.{col}"));
-                            if !ctx.ctx.fields.contains_key(col) {
-                                scoped_data.null_fields.insert(col.clone());
-                            }
-                        }
-                    }
-                    if let Some(kinds) = ctx.ctx.row_value_kinds.get(key).and_then(|m| m.get(&pos))
-                    {
-                        for (col, &kind) in kinds {
-                            scoped_data.value_kinds.insert(format!("item.{col}"), kind);
-                            if !ctx.ctx.value_kinds.contains_key(col) {
-                                scoped_data.value_kinds.insert(col.clone(), kind);
-                            }
-                        }
-                    }
-
-                    let row_sc = SubCtx {
-                        ctx: &scoped_data,
-                        mode: ctx.mode,
-                        row_index: Some(orig_idx),
-                        in_row: true,
-                        numbers: ctx.numbers,
-                        doc_locale: ctx.doc_locale,
-                        native_digits: ctx.native_digits,
-                        budget: ctx.budget,
-                    };
-                    for cell in &mut cloned.cells {
-                        for child in &mut cell.children {
-                            suffix_node_id(child, pos);
-                        }
-                        substitute_cell(cell, row_sc, &id, diagnostics);
-                    }
-                    expanded.push(cloned);
-                }
-            }
-        }
-    }
-    n.rows = expanded;
+    let raw_rows = std::mem::take(&mut n.rows);
+    n.rows = expand_table_rows(&id, raw_rows, ctx, diagnostics);
 }
-
-fn suffix_node_id(node: &mut Node, idx: usize) {
-    match node {
-        Node::Rect(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Ellipse(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Line(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Text(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Code(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Image(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Polygon(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Polyline(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Path(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Instance(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Field(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Footnote(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Toc(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Shape(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Connector(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Chart(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Light(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Mesh(n) => n.id = format!("{}__{idx}", n.id),
-        Node::Frame(n) => {
-            n.id = format!("{}__{idx}", n.id);
-            for child in &mut n.children {
-                suffix_node_id(child, idx);
-            }
-        }
-        Node::Group(n) => {
-            n.id = format!("{}__{idx}", n.id);
-            for child in &mut n.children {
-                suffix_node_id(child, idx);
-            }
-        }
-        Node::Pattern(n) => {
-            n.id = format!("{}__{idx}", n.id);
-            suffix_node_id(&mut n.motif, idx);
-        }
-        Node::Table(n) => {
-            n.id = format!("{}__{idx}", n.id);
-            for row in &mut n.rows {
-                for cell in &mut row.cells {
-                    for child in &mut cell.children {
-                        suffix_node_id(child, idx);
-                    }
-                }
-            }
-        }
-        Node::Unknown(n) => {
-            if let Some(id) = &mut n.id {
-                *id = format!("{id}__{idx}");
-            }
-            for child in &mut n.children {
-                suffix_node_id(child, idx);
-            }
-        }
-    }
-}
-
-fn substitute_cell(
+pub(super) fn substitute_cell(
     cell: &mut TableCell,
     ctx: SubCtx<'_>,
     table_id: &str,

@@ -402,6 +402,7 @@ fn validate_pass(
                     in_container: false,
                     parent_box_known: false,
                     exempt: false,
+                    group_row_table: None,
                 },
                 &mut diagnostics,
             );
@@ -451,6 +452,7 @@ fn validate_pass(
                     in_container: false,
                     parent_box_known: false,
                     exempt: false,
+                    group_row_table: None,
                 },
                 &mut diagnostics,
             );
@@ -854,6 +856,7 @@ fn validate_pass(
                     in_container: false,
                     parent_box_known: false,
                     exempt: false,
+                    group_row_table: None,
                 },
                 &mut diagnostics,
             );

@@ -175,6 +175,8 @@ impl PageScope<'_> {
             section_name: section.map(|a| a.name),
             native_digits: super::super::util::doc_uses_native_digits(self.doc),
             table_sums: None,
+            table_group_sums: None,
+            group_index: None,
         }
     }
 

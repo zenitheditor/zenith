@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zenith_core::{AggregateOp, DataContext, Diagnostic, Document, TableRow};
+use zenith_core::{AggregateOp, DataContext, Diagnostic, Document, GroupRowKind, TableRow};
 
 use super::collect::{
     CollectedAggregates, collect_aggregates, find_flow_table_on_page, find_table_on_page,
 };
 use super::format::{format_bound_value, lookup_bound_value, parse_bound_value};
 use super::math::{BoundValue, SliceAggregate, compute_slice_aggregates, verify_aggregate_total};
-use crate::compile::field::TableSumMap;
+use crate::compile::field::{TableGroupSumMap, TableSumMap};
 use crate::compile::table_flow::TableFlowAssignments;
 
 fn read_record_field(
@@ -44,7 +44,7 @@ pub(in crate::compile) fn compute_document_table_sums(
     flows: &TableFlowAssignments,
     data: Option<&DataContext>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> TableSumMap {
+) -> (TableSumMap, TableGroupSumMap) {
     let mut collected = CollectedAggregates::default();
     let mut master_pages: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (page_idx, page) in doc.body.pages.iter().enumerate() {
@@ -77,7 +77,7 @@ pub(in crate::compile) fn compute_document_table_sums(
         && collected.verifies.is_empty()
         && collected.field_refs.is_empty()
     {
-        return BTreeMap::new();
+        return (BTreeMap::new(), BTreeMap::new());
     }
 
     // Without a DataContext, keep all declaration/name/target checks and skip
@@ -85,12 +85,13 @@ pub(in crate::compile) fn compute_document_table_sums(
     // Delivery mode still refuses missing data before/at render time.
     if data.is_none() {
         check_field_refs(doc, &collected, &master_pages, None, diagnostics);
-        return BTreeMap::new();
+        return (BTreeMap::new(), BTreeMap::new());
     }
 
     let locale = doc.locale.as_deref().and_then(zenith_intl::resolve_locale);
     let numbers = crate::compile::util::resolve_doc_numbers(doc);
     let mut out: TableSumMap = BTreeMap::new();
+    let mut group_out: TableGroupSumMap = BTreeMap::new();
     let mut raw_by_key: BTreeMap<(String, String), Vec<SliceAggregate>> = BTreeMap::new();
 
     for ((table_id, agg_id), agg) in &collected.aggregates {
@@ -114,6 +115,7 @@ pub(in crate::compile) fn compute_document_table_sums(
 
         let mut page_indices: Vec<usize> = Vec::new();
         let mut slices: Vec<Vec<Option<BoundValue>>> = Vec::new();
+        let mut group_slices: BTreeMap<usize, Vec<Option<BoundValue>>> = BTreeMap::new();
 
         for (page_idx, page) in doc.body.pages.iter().enumerate() {
             let member = if flow_id.is_empty() {
@@ -149,6 +151,13 @@ pub(in crate::compile) fn compute_document_table_sums(
             let mut slice_vals = Vec::with_capacity(end - start);
 
             for (r_idx, row) in rows[start..end].iter().enumerate() {
+                // Group header/footer rows are not records: skip them without
+                // including them in page/running/brought-forward/verify.
+                if let Some(gs) = row.group_source.as_ref()
+                    && matches!(gs.kind, GroupRowKind::Header | GroupRowKind::Footer)
+                {
+                    continue;
+                }
                 // Every body row in a table with aggregates (including op="count")
                 // must come from `row repeat`.
                 let Some((list_key, orig_idx)) = row.repeat_source.as_ref() else {
@@ -164,13 +173,11 @@ pub(in crate::compile) fn compute_document_table_sums(
                     slice_vals.push(None);
                     continue;
                 };
-                match agg.op {
-                    AggregateOp::Count => {
-                        slice_vals.push(Some(BoundValue::Decimal {
-                            scaled: 1,
-                            scale: 0,
-                        }));
-                    }
+                let val = match agg.op {
+                    AggregateOp::Count => Some(BoundValue::Decimal {
+                        scaled: 1,
+                        scale: 0,
+                    }),
                     AggregateOp::Sum
                     | AggregateOp::First
                     | AggregateOp::Last
@@ -180,8 +187,8 @@ pub(in crate::compile) fn compute_document_table_sums(
                             slice_vals.push(None);
                             continue;
                         };
-                        let val = read_record_field(data, list_key, *orig_idx, field_name);
-                        if val.is_none() {
+                        let v = read_record_field(data, list_key, *orig_idx, field_name);
+                        if v.is_none() {
                             diagnostics.push(Diagnostic::error(
                                 "table.sum_invalid_value",
                                 format!(
@@ -191,9 +198,18 @@ pub(in crate::compile) fn compute_document_table_sums(
                                 Some(table_id.to_owned()),
                             ));
                         }
-                        slice_vals.push(val);
+                        v
                     }
+                };
+                if let Some(gs) = row.group_source.as_ref()
+                    && gs.kind == GroupRowKind::Record
+                {
+                    group_slices
+                        .entry(gs.group_index)
+                        .or_default()
+                        .push(val.clone());
                 }
+                slice_vals.push(val);
             }
             page_indices.push(page_idx);
             slices.push(slice_vals);
@@ -262,6 +278,32 @@ pub(in crate::compile) fn compute_document_table_sums(
                 }
                 if fmt_ok {
                     raw_by_key.insert((table_id.to_owned(), agg_id.to_owned()), aggs);
+                    for (gidx, gvals) in group_slices {
+                        match compute_slice_aggregates(agg.op, table_id, agg_id, &[gvals], None) {
+                            Ok(gaggs) => {
+                                if let Some(val) = gaggs.first().and_then(|s| s.page.as_ref()) {
+                                    match format_bound_value(table_id, agg_id, val, locale, numbers)
+                                    {
+                                        Ok(formatted) => {
+                                            group_out.insert(
+                                                (table_id.to_owned(), agg_id.to_owned(), gidx),
+                                                formatted,
+                                            );
+                                        }
+                                        Err(_) => diagnostics.push(Diagnostic::error(
+                                            "table.sum_invalid_value",
+                                            format!(
+                                                "table '{table_id}' aggregate '{agg_id}': failed to format group result"
+                                            ),
+                                            agg.source_span,
+                                            Some(table_id.to_owned()),
+                                        )),
+                                    }
+                                }
+                            }
+                            Err(d) => diagnostics.push(d),
+                        }
+                    }
                 }
             }
             Err(d) => diagnostics.push(d),
@@ -307,7 +349,7 @@ pub(in crate::compile) fn compute_document_table_sums(
     }
 
     check_field_refs(doc, &collected, &master_pages, Some(&out), diagnostics);
-    out
+    (out, group_out)
 }
 
 fn check_field_refs(
@@ -348,6 +390,22 @@ fn check_field_refs(
                 fref.span,
                 Some(fref.field_id.clone()),
             ));
+            continue;
+        }
+        if fref.scope.as_deref() == Some("group") {
+            let in_own_group_row = fref.master_id.is_none()
+                && fref.in_group_row_table.as_deref() == Some(&fref.table_id);
+            if !in_own_group_row {
+                diagnostics.push(Diagnostic::error(
+                    "table.sum_invalid_value",
+                    format!(
+                        "{loc}: scope \"group\" is only valid inside a group-header or group-footer row of table '{}'",
+                        fref.table_id
+                    ),
+                    fref.span,
+                    Some(fref.field_id.clone()),
+                ));
+            }
             continue;
         }
 

@@ -98,12 +98,21 @@ pub(crate) struct FieldCtx<'a> {
     /// holding `(brought_forward, page, running)`. `None` indicates the scope has no value yet
     /// on that page (for example `brought-forward` on page 1 for `first`/`last`/`min`/`max`).
     pub(in crate::compile) table_sums: Option<&'a TableSumMap>,
+    /// Precomputed formatted group aggregate strings keyed by
+    /// `(table_id, agg_id, group_index)`.
+    pub(in crate::compile) table_group_sums: Option<&'a TableGroupSumMap>,
+    /// Active 0-based group index when compiling a cell inside a group header
+    /// or group footer row. `None` everywhere else.
+    pub(in crate::compile) group_index: Option<usize>,
 }
 
 /// Formatted `(brought_forward, page, running)` keyed by
 /// `(table_id, agg_id, page_index_0based)`.
 pub(in crate::compile) type TableSumMap =
     BTreeMap<(String, String, usize), (Option<String>, Option<String>, Option<String>)>;
+
+/// Formatted aggregate string keyed by `(table_id, agg_id, group_index)`.
+pub(in crate::compile) type TableGroupSumMap = BTreeMap<(String, String, usize), String>;
 
 /// Resolve a [`FieldNode`] against the page context into a concrete single-line
 /// [`TextNode`], or `None` when the field resolves to nothing (an absent
@@ -187,15 +196,25 @@ pub(in crate::compile) fn resolve_field_to_text(
             let target = field.target.as_deref()?;
             let (table_id, agg_id) = target.split_once('.')?;
             let scope = field.scope.as_deref()?;
-            let page0 = ctx.page_index_1based.saturating_sub(1);
-            let map = ctx.table_sums?;
-            let (brought_forward, page, running) =
-                map.get(&(table_id.to_owned(), agg_id.to_owned(), page0))?;
             let s = match scope {
-                "brought-forward" => brought_forward.as_deref()?,
-                "page" => page.as_deref()?,
-                "running" => running.as_deref()?,
-                _ => return None,
+                "group" => {
+                    let gidx = ctx.group_index?;
+                    let gmap = ctx.table_group_sums?;
+                    gmap.get(&(table_id.to_owned(), agg_id.to_owned(), gidx))?
+                        .as_str()
+                }
+                _ => {
+                    let page0 = ctx.page_index_1based.saturating_sub(1);
+                    let map = ctx.table_sums?;
+                    let (brought_forward, page, running) =
+                        map.get(&(table_id.to_owned(), agg_id.to_owned(), page0))?;
+                    match scope {
+                        "brought-forward" => brought_forward.as_deref()?,
+                        "page" => page.as_deref()?,
+                        "running" => running.as_deref()?,
+                        _ => return None,
+                    }
+                }
             };
             (s.to_owned(), "end")
         }
@@ -440,6 +459,8 @@ mod tests {
             section_name: None,
             native_digits: false,
             table_sums: None,
+            table_group_sums: None,
+            group_index: None,
         };
         let text = resolve_field_to_text(&page_count_field(), &ctx)
             .expect("a page-count field must resolve to a text node");
@@ -533,6 +554,8 @@ mod tests {
             section_name: None,
             native_digits: false,
             table_sums: None,
+            table_group_sums: None,
+            group_index: None,
         }
     }
 
@@ -757,6 +780,8 @@ mod tests {
             section_name: sec.name,
             native_digits: false,
             table_sums: None,
+            table_group_sums: None,
+            group_index: None,
         }
     }
 

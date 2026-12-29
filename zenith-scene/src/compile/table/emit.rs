@@ -347,11 +347,34 @@ pub(in crate::compile) fn compile_table(
             suppress_cell_borders,
         };
 
+        let mut row_field_ctx = *cx.field_ctx;
+        row_field_ctx.group_index = rows
+            .get(pc.row)
+            .and_then(|r| r.group_source.as_ref())
+            .filter(|g| {
+                matches!(
+                    g.kind,
+                    zenith_core::GroupRowKind::Header | zenith_core::GroupRowKind::Footer
+                )
+            })
+            .map(|g| g.group_index);
+        let row_cx = TableEmitCtx {
+            field_ctx: &row_field_ctx,
+            ..cx
+        };
         let cmd_start = commands.len();
         if collapse_mode {
             // Accumulate this cell's four edges into the dedup map; fill and
             // content are still emitted immediately via emit_cell_no_border.
-            emit_cell_no_border(pc.cell, &rect, cell_emit, cx, commands, diagnostics, ctx);
+            emit_cell_no_border(
+                pc.cell,
+                &rect,
+                cell_emit,
+                row_cx,
+                commands,
+                diagnostics,
+                ctx,
+            );
             accumulate_cell_edges(
                 table,
                 pc.cell,
@@ -362,7 +385,15 @@ pub(in crate::compile) fn compile_table(
                 &mut edge_acc,
             );
         } else {
-            emit_cell(pc.cell, &rect, cell_emit, cx, commands, diagnostics, ctx);
+            emit_cell(
+                pc.cell,
+                &rect,
+                cell_emit,
+                row_cx,
+                commands,
+                diagnostics,
+                ctx,
+            );
         }
         let cmd_end = commands.len();
         if pc.rs == 1 {

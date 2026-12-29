@@ -319,6 +319,9 @@ fn write_table_row(r: &TableRow, out: &mut String, depth: usize) {
     indent(out, depth);
     out.push_str("row");
     write_opt_str(out, "repeat", &r.repeat);
+    write_opt_str(out, "group-by", &r.group_by);
+    write_opt_str(out, "group-header", &r.group_header);
+    write_opt_str(out, "group-footer", &r.group_footer);
 
     // Unknown properties in sorted key order (BTreeMap iteration is sorted).
     for (key, prop) in &r.unknown_props {

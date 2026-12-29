@@ -269,6 +269,70 @@ fn rowspan_extent(body: &[TableRow], i: usize, remaining: usize) -> usize {
     span.clamp(1, remaining.max(1))
 }
 
+/// Atomic body-row extent starting at `i` within `body` (clamped to `[1, remaining]`).
+///
+/// Used identically by both `table_paginate::measure_pages_needed` and
+/// `table_flow::distribute_one_flow` (via [`greedy_take`]) plus final-footer
+/// guards (`keep-with-total` and the default orphan guard). Keeps:
+/// - `rowspan > 1` groups whole
+/// - every group's `Header` row(s) with its first `Record` row
+/// - every group's last `Record` row with its `Footer` row(s)
+pub(super) fn block_extent(body: &[TableRow], i: usize, remaining: usize) -> usize {
+    let limit = (i + remaining).min(body.len());
+    if i >= limit {
+        return 0;
+    }
+    let mut end = (i + rowspan_extent(body, i, limit - i)).min(limit);
+    let mut scan = i;
+    while scan < end {
+        let Some(row) = body.get(scan) else {
+            break;
+        };
+        let rs = row
+            .cells
+            .iter()
+            .map(|c| c.rowspan.max(1) as usize)
+            .max()
+            .unwrap_or(1);
+        let rs_end = (scan + rs).min(limit);
+        if rs_end > end {
+            end = rs_end;
+        }
+        if let Some(gs) = row.group_source.as_ref() {
+            match gs.kind {
+                zenith_core::GroupRowKind::Header => {
+                    if scan + 1 == end
+                        && end < limit
+                        && let Some(next_gs) = body.get(end).and_then(|r| r.group_source.as_ref())
+                        && next_gs.group_index == gs.group_index
+                        && matches!(
+                            next_gs.kind,
+                            zenith_core::GroupRowKind::Header | zenith_core::GroupRowKind::Record
+                        )
+                    {
+                        end += 1;
+                    }
+                }
+                zenith_core::GroupRowKind::Record => {
+                    if scan + 1 == end {
+                        while end < limit
+                            && let Some(next_gs) =
+                                body.get(end).and_then(|r| r.group_source.as_ref())
+                            && next_gs.group_index == gs.group_index
+                            && next_gs.kind == zenith_core::GroupRowKind::Footer
+                        {
+                            end += 1;
+                        }
+                    }
+                }
+                zenith_core::GroupRowKind::Footer => {}
+            }
+        }
+        scan += 1;
+    }
+    (end - i).clamp(1, remaining.max(1))
+}
+
 /// Distribute one flow group's source body rows across its members, writing a
 /// [`TableFlowAssignment`] per member into `assignments`.
 fn distribute_one_flow(
@@ -486,97 +550,101 @@ fn distribute_one_flow(
     }
 
     if footer_rows > 0 && slices.len() >= 2 {
-        match src.keep_with_total {
-            None => {
-                // Default orphan-footer guard: avoid leaving a single lone body
-                // row (or zero body rows) with the final footer if the previous
-                // page has at least 3 rows so moving 1 row leaves >= 2 on both.
+        let has_groups = body.iter().any(|r| r.group_source.is_some());
+        let orphan_blocks = match src.keep_with_total {
+            None if !has_groups => {
+                // Exact pre-group orphan-footer guard: byte-identical for tables without groups.
                 let last_idx = slices.len() - 1;
-                while slices[last_idx].1.saturating_sub(slices[last_idx].0) < 2
-                    && slices[last_idx - 1]
-                        .1
-                        .saturating_sub(slices[last_idx - 1].0)
-                        >= 3
-                {
-                    slices[last_idx - 1].1 -= 1;
-                    slices[last_idx].0 -= 1;
+                while let (Some(prev), Some(last)) = (
+                    slices.get(last_idx - 1).copied(),
+                    slices.get(last_idx).copied(),
+                ) {
+                    if last.1.saturating_sub(last.0) < 2 && prev.1.saturating_sub(prev.0) >= 3 {
+                        if let Some(p) = slices.get_mut(last_idx - 1) {
+                            p.1 -= 1;
+                        }
+                        if let Some(l) = slices.get_mut(last_idx) {
+                            l.0 -= 1;
+                        }
+                    } else {
+                        break;
+                    }
                 }
+                None
             }
-            Some(0) => {}
-            Some(k) => {
-                let Some(last_member) = flow_members.last() else {
-                    return;
-                };
-                let (Some(prev_slice), Some(last_slice)) = (
-                    slices.len().checked_sub(2).and_then(|i| slices.get(i)),
-                    slices.last(),
-                ) else {
-                    return;
-                };
-                let eff_header_rows = if repeat_header { header_rows } else { 0 };
-                let prev_start = prev_slice.0;
-                let last_end = last_slice.1;
-                let fallback_layout = if shared_heights.is_none() {
-                    let mut candidate: Vec<TableRow> = if repeat_header {
-                        header.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    candidate.extend_from_slice(body.get(prev_start..last_end).unwrap_or(&[]));
-                    candidate.extend_from_slice(&footer);
-                    let row_count = candidate.len();
-                    let placed = place_cells(&candidate, col_count, row_count);
-                    let mut scratch_diags = Vec::new();
-                    Some(compute_table_layout_with_budget(
-                        &columns,
-                        &placed,
-                        GridDims {
-                            col_count,
-                            row_count,
-                            gap: last_member.gap,
-                            pad: last_member.pad,
-                            table_w: last_member.w,
-                            table_h: last_member.h,
-                        },
-                        env,
-                        (&mut scratch_diags, budget),
-                        eff_header_rows,
-                        src.header_style.as_deref(),
-                    ))
+            Some(0) => None,
+            None => Some(None),
+            Some(k) => Some(Some(k as usize)),
+        };
+
+        if let Some(target_opt) = orphan_blocks
+            && let Some(last_member) = flow_members.last()
+            && let (Some(prev_slice), Some(last_slice)) = (
+                slices.len().checked_sub(2).and_then(|i| slices.get(i)),
+                slices.last(),
+            )
+        {
+            let eff_header_rows = if repeat_header { header_rows } else { 0 };
+            let prev_start = prev_slice.0;
+            let last_end = last_slice.1;
+            let fallback_layout = if shared_heights.is_none() {
+                let mut candidate: Vec<TableRow> = if repeat_header {
+                    header.clone()
                 } else {
-                    None
+                    Vec::new()
                 };
-                let (heights, body_idx_origin, body_idx_shift, footer_base) =
-                    if let Some(all_natural) = shared_heights {
-                        (all_natural, 0, header_rows, body_end)
-                    } else if let Some(layout) = &fallback_layout {
-                        (
-                            layout.row_natural.as_slice(),
-                            prev_start,
-                            eff_header_rows,
-                            eff_header_rows + last_end.saturating_sub(prev_start),
-                        )
-                    } else {
-                        (&[][..], 0, 0, 0)
-                    };
-                apply_keep_with_total(
-                    KeepWithTotalCtx {
-                        target: k as usize,
-                        header_rows: eff_header_rows,
-                        footer_rows,
-                        body_idx_origin,
-                        body_idx_shift,
-                        footer_base,
+                candidate.extend_from_slice(body.get(prev_start..last_end).unwrap_or(&[]));
+                candidate.extend_from_slice(&footer);
+                let row_count = candidate.len();
+                let placed = place_cells(&candidate, col_count, row_count);
+                let mut scratch_diags = Vec::new();
+                Some(compute_table_layout_with_budget(
+                    &columns,
+                    &placed,
+                    GridDims {
+                        col_count,
+                        row_count,
                         gap: last_member.gap,
-                        avail: (last_member.h - 2.0 * last_member.pad).max(0.0),
-                        table_id: &src.id,
-                        source_span: src.source_span,
+                        pad: last_member.pad,
+                        table_w: last_member.w,
+                        table_h: last_member.h,
                     },
-                    body,
-                    heights,
-                    &mut slices,
-                    diagnostics,
-                );
+                    env,
+                    (&mut scratch_diags, budget),
+                    eff_header_rows,
+                    src.header_style.as_deref(),
+                ))
+            } else {
+                None
+            };
+            let (heights, body_idx_origin, body_idx_shift, footer_base) =
+                if let Some(all_natural) = shared_heights {
+                    (all_natural, 0, header_rows, body_end)
+                } else if let Some(layout) = &fallback_layout {
+                    (
+                        layout.row_natural.as_slice(),
+                        prev_start,
+                        eff_header_rows,
+                        eff_header_rows + last_end.saturating_sub(prev_start),
+                    )
+                } else {
+                    (&[][..], 0, 0, 0)
+                };
+            let kwt_ctx = KeepWithTotalCtx {
+                target: target_opt.unwrap_or(2),
+                header_rows: eff_header_rows,
+                footer_rows,
+                body_idx_origin,
+                body_idx_shift,
+                footer_base,
+                gap: last_member.gap,
+                avail: (last_member.h - 2.0 * last_member.pad).max(0.0),
+                table_id: &src.id,
+                source_span: src.source_span,
+            };
+            match target_opt {
+                Some(_) => apply_keep_with_total(kwt_ctx, body, heights, &mut slices, diagnostics),
+                None => apply_group_orphan_guard(kwt_ctx, body, heights, &mut slices),
             }
         }
     }
@@ -699,7 +767,7 @@ fn apply_keep_with_total(
     let mut pos = prev_start;
     while pos < prev_end {
         group_starts.push(pos);
-        let ext = rowspan_extent(body, pos, prev_end - pos);
+        let ext = block_extent(body, pos, prev_end - pos);
         pos += ext;
     }
 
@@ -740,6 +808,62 @@ fn apply_keep_with_total(
             ctx.source_span,
             Some(ctx.table_id.to_owned()),
         ));
+    }
+}
+
+/// Default orphan-footer guard for tables with groups: move whole atomic blocks
+/// from the end of the penultimate page to the front of the last page while the
+/// last page has `< 2` rows, the penultimate page has `>= 3` blocks, AND the
+/// candidate last page still fits within `ctx.avail`.
+fn apply_group_orphan_guard(
+    ctx: KeepWithTotalCtx<'_>,
+    body: &[TableRow],
+    heights: &[f64],
+    slices: &mut [(usize, usize)],
+) {
+    let Some((last_slice, rest)) = slices.split_last_mut() else {
+        return;
+    };
+    let Some(prev_slice) = rest.last_mut() else {
+        return;
+    };
+    let prev_start = prev_slice.0;
+    let prev_end = prev_slice.1;
+    let last_end = last_slice.1;
+
+    let header_h = block_height(heights, 0, ctx.header_rows, ctx.gap);
+    let footer_h = block_height(heights, ctx.footer_base, ctx.footer_rows, ctx.gap);
+
+    let mut block_starts: Vec<usize> = Vec::new();
+    let mut pos = prev_start;
+    while pos < prev_end {
+        block_starts.push(pos);
+        pos += block_extent(body, pos, prev_end - pos);
+    }
+
+    while last_slice.1.saturating_sub(last_slice.0) < 2 && block_starts.len() >= 3 {
+        let Some(&move_start) = block_starts.last() else {
+            break;
+        };
+        let body_count = last_end.saturating_sub(move_start);
+        let body_offset = ctx.body_idx_shift + move_start.saturating_sub(ctx.body_idx_origin);
+        let body_h = block_height(heights, body_offset, body_count, ctx.gap);
+        let header_gap = if ctx.header_rows > 0 && (body_count > 0 || ctx.footer_rows > 0) {
+            ctx.gap
+        } else {
+            0.0
+        };
+        let footer_gap = if body_count > 0 && ctx.footer_rows > 0 {
+            ctx.gap
+        } else {
+            0.0
+        };
+        if header_h + header_gap + body_h + footer_gap + footer_h > ctx.avail {
+            break;
+        }
+        block_starts.pop();
+        prev_slice.1 = move_start;
+        last_slice.0 = move_start;
     }
 }
 
@@ -789,7 +913,7 @@ pub(super) fn greedy_take(
     let mut taken = 0usize;
     while taken < body.len() {
         let remaining = body.len() - taken;
-        let extent = rowspan_extent(body, taken, remaining);
+        let extent = block_extent(body, taken, remaining);
         // Height of this group within the candidate layout's natural rows.
         let group_h = block_height(row_natural, header_rows + taken, extent, gap);
         // The inter-row gap that would precede this group (if rows precede it).

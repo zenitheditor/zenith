@@ -47,6 +47,7 @@ pub(in crate::validate::check) fn check_field(
     seen_ids: &mut BTreeSet<String>,
     referenced_token_ids: &mut BTreeSet<String>,
     parent_ctx: AnchorParentCtx,
+    group_row_table: Option<&str>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let WalkCtx {
@@ -141,19 +142,29 @@ pub(in crate::validate::check) fn check_field(
         }
         match field.scope.as_deref() {
             Some("page" | "running" | "brought-forward") => {}
-            Some("group") => diagnostics.push(Diagnostic::error(
-                "table.sum_invalid_value",
-                format!(
-                    "field '{}': scope \"group\" is reserved and not yet supported",
-                    field.id
-                ),
-                field.source_span,
-                Some(field.id.clone()),
-            )),
+            Some("group") => {
+                let target_table = field
+                    .target
+                    .as_deref()
+                    .and_then(|t| t.split_once('.'))
+                    .map(|(tbl, _)| tbl);
+                let valid = target_table.is_some() && group_row_table == target_table;
+                if !valid {
+                    diagnostics.push(Diagnostic::error(
+                        "table.sum_invalid_value",
+                        format!(
+                            "field '{}': scope \"group\" is only valid inside a group-header or group-footer row of the target table",
+                            field.id
+                        ),
+                        field.source_span,
+                        Some(field.id.clone()),
+                    ));
+                }
+            }
             Some(other) => diagnostics.push(Diagnostic::error(
                 "table.sum_invalid_value",
                 format!(
-                    "field '{}': unknown scope {other:?} (allowed: page, running, brought-forward)",
+                    "field '{}': unknown scope {other:?} (allowed: page, running, brought-forward, group)",
                     field.id
                 ),
                 field.source_span,
@@ -162,7 +173,7 @@ pub(in crate::validate::check) fn check_field(
             None => diagnostics.push(Diagnostic::error(
                 "table.sum_invalid_value",
                 format!(
-                    "field '{}': type=\"aggregate\" requires scope (page, running, or brought-forward)",
+                    "field '{}': type=\"aggregate\" requires scope (page, running, brought-forward, or group)",
                     field.id
                 ),
                 field.source_span,
