@@ -453,6 +453,7 @@ fn substitute_table(n: &mut TableNode, ctx: SubCtx<'_>, diagnostics: &mut Vec<Di
                     let orig_idx = src_indices.and_then(|v| v.get(pos).copied()).unwrap_or(pos);
                     let mut cloned = row.clone();
                     cloned.repeat = None;
+                    cloned.repeat_source = Some((key.to_owned(), orig_idx));
 
                     scoped_data.fields.clone_from(&ctx.ctx.fields);
                     scoped_data.null_fields.clone_from(&ctx.ctx.null_fields);

@@ -2089,72 +2089,72 @@ fn z4_two_line_arabic_clipped_cell_errors_in_delivery() {
 }
 
 #[test]
-fn z4_end_to_end_page_sum_running_sum_carried_sum_and_verify_total() {
-    let mut rows = String::from(
-        r#"        row {
-          cell { text id="h0" { span "Item" } }
-          cell h-align="end" { text id="h1" { span "Amount" } }
-        }"#,
-    );
-    let mut data_entries = Vec::new();
-    let mut total_minor: i128 = 0;
+fn z5_repeated_rows_aggregates_standalone_and_multi_verify() {
+    let mut items = Vec::new();
+    let mut total_net: i128 = 0;
+    let mut total_tax: i128 = 0;
     for i in 1..=60 {
-        let minor = (i as i128) * 1000;
-        total_minor += minor;
-        data_entries.push(format!(
-            r#""amt_{i}": {{"amount_minor": "{minor}", "currency": "MYR"}}"#
-        ));
-        rows.push_str(&format!(
-            "\n        row {{\n          cell {{ text id=\"r{i}c0\" {{ span \"Service item {i}\" }} }}\n          cell h-align=\"end\" {{ text id=\"r{i}c1\" {{ span \"0\" data-ref=\"amt_{i}\" format=\"currency\" }} }}\n        }}"
+        let net = (i as i128) * 1000;
+        let tax = net / 10;
+        total_net += net;
+        total_tax += tax;
+        items.push(format!(
+            r#"{{"name":"Service {i}","net_amount":{{"amount_minor":"{net}","currency":"MYR"}},"tax_amount":{{"amount_minor":"{tax}","currency":"MYR"}}}}"#
         ));
     }
-    rows.push_str(
-        r#"
-        row {
-          cell { text id="ft0" { span "Grand Total" } }
-          cell h-align="end" { text id="ft1" { span "0" data-ref="grand_total" format="currency" } }
-        }"#,
-    );
-    let src = format!(
-        r##"zenith version=1 locale="en-MY" numbers="auto" {{
-  project id="z4.e2e" name="Z4 e2e sums"
-  tokens format="zenith-token-v1" {{
+    let src = r##"zenith version=1 locale="en-MY" numbers="auto" {
+  project id="z5.e2e" name="Z5 aggregates"
+  tokens format="zenith-token-v1" {
     token id="color.bg" type="color" value="#ffffff"
     token id="color.ink" type="color" value="#18181b"
     token id="type.body" type="dimension" value=(px)10
-  }}
-  styles {{}}
-  document id="d" title="Z4 E2E" {{
-    page id="p1" w=(px)400 h=(px)320 background=(token)"color.bg" {{
-      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)220 paginate=#true repeat-header=#true header-rows=1 footer-rows=1 footer-show="last" verify-total="grand_total" {{
+  }
+  styles {}
+  document id="d" title="Z5 E2E" {
+    page id="p1" w=(px)400 h=(px)340 background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)220 paginate=#true repeat-header=#true header-rows=1 {
+        aggregate id="net" op="sum" field="net_amount"
+        aggregate id="tax" op="sum" field="tax_amount"
+        aggregate id="items_n" op="count"
+        verify aggregate="net" expected="expected_net"
+        verify aggregate="tax" expected="expected_tax"
         column width=(px)240
         column width=(px)120
-{rows}
-      }}
-      field id="cs" type="carried-sum" target="tbl" column="1" x=(px)20 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
-      field id="ps" type="page-sum" target="tbl" column="1" x=(px)140 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
-      field id="rs" type="running-sum" target="tbl" column="1" x=(px)260 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
-    }}
-  }}
-}}"##
+        row {
+          cell { text id="h0" { span "Item" } }
+          cell h-align="end" { text id="h1" { span "Net" } }
+        }
+        row repeat="items" {
+          cell { text id="rc0" { span "Sample" data-ref="item.name" } }
+          cell h-align="end" { text id="rc1" { span "0" data-ref="item.net_amount" format="currency" } }
+        }
+      }
+      field id="bf" type="aggregate" target="lines.net" scope="brought-forward" x=(px)20 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="pg" type="aggregate" target="lines.net" scope="page" x=(px)140 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="rn" type="aggregate" target="lines.net" scope="running" x=(px)260 y=(px)252 w=(px)110 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="cnt" type="aggregate" target="lines.items_n" scope="running" x=(px)20 y=(px)276 w=(px)80 h=(px)18 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let good_json = format!(
+        r#"{{"items":[{}],"expected_net":{{"amount_minor":"{total_net}","currency":"MYR"}},"expected_tax":{{"amount_minor":"{total_tax}","currency":"MYR"}}}}"#,
+        items.join(",")
     );
-    let good_data = format!(
-        r#"{{{},"grand_total": {{"amount_minor": "{total_minor}", "currency": "MYR"}}}}"#,
-        data_entries.join(",")
+    let bad_tax_json = format!(
+        r#"{{"items":[{}],"expected_net":{{"amount_minor":"{total_net}","currency":"MYR"}},"expected_tax":{{"amount_minor":"{}","currency":"MYR"}}}}"#,
+        items.join(","),
+        total_tax - 1
     );
-    let bad_total = total_minor - 1;
-    let bad_data = format!(
-        r#"{{{},"grand_total": {{"amount_minor": "{bad_total}", "currency": "MYR"}}}}"#,
-        data_entries.join(",")
-    );
-    let good_ctx = parse_data_context_json(&good_data).unwrap();
-    let bad_ctx = parse_data_context_json(&bad_data).unwrap();
+    let good_ctx = parse_data_context_json(&good_json).unwrap();
+    let bad_ctx = parse_data_context_json(&bad_tax_json).unwrap();
     let fs = MemFs::new();
     let host = Host::new(&fs, &NoConfig);
     let flags = PolicyFlags::default();
+
+    // Good data passes both net and unprinted tax verify rules.
     let pdf_ok = render_pdf_pages(
         host,
-        &src,
+        src,
         None,
         RenderOptions::new(&flags)
             .with_data(Some(&good_ctx))
@@ -2162,33 +2162,33 @@ fn z4_end_to_end_page_sum_running_sum_carried_sum_and_verify_total() {
     );
     assert!(
         pdf_ok.is_ok(),
-        "matching verify-total must succeed in delivery: {:?}",
+        "valid Z5 aggregates must pass delivery PDF: {:?}",
         pdf_ok.err().map(|e| e.diagnostics)
     );
 
-    // Wrong total (off by 1 cent) MUST refuse PDF in delivery mode!
+    // P0 #1 + #2 + #4: standalone second verify (tax, not displayed) MUST fail
+    // AND must NOT print monetary values in diagnostics.
     let pdf_bad = render_pdf_pages(
         host,
-        &src,
+        src,
         None,
         RenderOptions::new(&flags)
             .with_data(Some(&bad_ctx))
             .with_data_mode(DataMode::Delivery),
     );
-    assert!(
-        pdf_bad.is_err()
-            && pdf_bad
-                .unwrap_err()
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "table.verify_total_mismatch"),
-        "wrong verify-total must refuse delivery PDF with table.verify_total_mismatch"
-    );
+    let diags = pdf_bad.expect_err("wrong tax verify must fail").diagnostics;
+    let mismatch = diags
+        .iter()
+        .find(|d| d.code == "table.verify_total_mismatch")
+        .expect("expected table.verify_total_mismatch");
+    assert!(mismatch.message.contains("tax"));
+    assert!(!mismatch.message.contains(&total_tax.to_string()));
+    assert!(!mismatch.message.contains(&(total_tax - 1).to_string()));
 
-    // Verify rendered carried-sum(n) == running-sum(n-1) and final running-sum == total.
+    // Verify brought-forward(n) == running(n-1) and final running == RM 18,300.00.
     let compiled = compile_pages(
         host,
-        &src,
+        src,
         None,
         PageSelection::All,
         RenderOptions::new(&flags)
@@ -2198,13 +2198,14 @@ fn z4_end_to_end_page_sum_running_sum_carried_sum_and_verify_total() {
     )
     .unwrap();
     assert!(compiled.pages.len() >= 2);
-    let extract_y252 = |page: &zenith_pipeline::CompiledPage| -> Vec<(f64, String)> {
-        let mut items: Vec<(f64, String)> = page
+    let mut prev_run = None::<String>;
+    for (idx, p) in compiled.pages.iter().enumerate() {
+        let mut row_items: Vec<(f64, String)> = p
             .scene
             .commands
             .iter()
             .filter_map(|c| match c {
-                SceneCommand::DrawGlyphRun { x, y, glyphs, .. } if *y > 248.0 && *y < 275.0 => {
+                SceneCommand::DrawGlyphRun { x, y, glyphs, .. } if *y > 248.0 && *y < 274.0 => {
                     Some((
                         *x,
                         glyphs.iter().map(|g| g.text.as_str()).collect::<String>(),
@@ -2213,78 +2214,93 @@ fn z4_end_to_end_page_sum_running_sum_carried_sum_and_verify_total() {
                 _ => None,
             })
             .collect();
-        items.sort_by(|a, b| a.0.total_cmp(&b.0));
-        items
-    };
-    let mut prev_running = None::<String>;
-    for (idx, p) in compiled.pages.iter().enumerate() {
-        let items = extract_y252(p);
-        assert_eq!(
-            items.len(),
-            3,
-            "page {} expected 3 sum fields (cs, ps, rs), got {items:?}",
-            idx + 1
-        );
-        let cs = &items[0].1;
-        let rs = &items[2].1;
-        if let Some(prev_rs) = &prev_running {
+        row_items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(row_items.len(), 3, "page {} expected 3 net fields", idx + 1);
+        if let Some(prev) = &prev_run {
             assert_eq!(
-                cs,
-                prev_rs,
-                "page {}: carried-sum {cs:?} != prev running-sum {prev_rs:?}",
+                &row_items[0].1,
+                prev,
+                "page {}: brought-forward mismatch",
                 idx + 1
             );
         }
-        prev_running = Some(rs.clone());
+        prev_run = Some(row_items[2].1.clone());
     }
+    assert!(prev_run.as_deref().unwrap_or("").contains("18,300.00"));
+}
+
+#[test]
+fn z5_handwritten_body_row_in_aggregate_table_errors_with_row_number() {
+    let src = r##"zenith version=1 locale="en-MY" {
+  project id="z5.hw" name="Hand-written row error"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+  }
+  styles {}
+  document id="d" title="hw" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 {
+        aggregate id="net" op="sum" field="net_amount"
+        column width=(px)240
+        column width=(px)120
+        row { cell { text id="h0" { span "H" } }; cell { text id="h1" { span "A" } } }
+        row { cell { text id="r1c0" { span "Manual" } }; cell { text id="r1c1" { span "10.00" } } }
+      }
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let empty_ctx = parse_data_context_json(r#"{"items":[]}"#).unwrap();
+    let res = render_pdf_pages(
+        host,
+        src,
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&empty_ctx))
+            .with_data_mode(DataMode::Delivery),
+    );
+    let diags = res.expect_err("hand-written row must fail").diagnostics;
     assert!(
-        prev_running.as_deref().unwrap_or("").contains("18,300.00"),
-        "final running-sum must equal 18,300.00, got {prev_running:?}"
+        diags
+            .iter()
+            .any(|d| d.code == "table.sum_invalid_value" && d.message.contains("row 1")),
+        "expected row number in diagnostic, got {diags:?}"
     );
 }
 
 #[test]
-fn z4_invoice_page_id_still_enforces_verify_total() {
+fn z5_email_rejects_aggregate_field_in_delivery() {
     let src = r##"zenith version=1 locale="en-MY" {
-  project id="z4.idname" name="Z4 table id with _page"
+  project id="z5.email" name="Aggregate in email"
   tokens format="zenith-token-v1" {
     token id="color.bg" type="color" value="#ffffff"
     token id="color.ink" type="color" value="#18181b"
     token id="type.body" type="dimension" value=(px)10
   }
   styles {}
-  document id="d" title="idname" {
+  document id="d" title="email" {
     page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
-      table id="invoice_page" x=(px)20 y=(px)20 w=(px)360 h=(px)120 paginate=#true header-rows=1 verify-total="total" {
-        column width=(px)240
-        column width=(px)120
-        row {
-          cell { text id="h0" { span "Item" } }
-          cell { text id="h1" { span "Amount" } }
-        }
-        row {
-          cell { text id="r1c0" { span "A" } }
-          cell { text id="r1c1" { span "0" data-ref="a" format="currency" } }
-        }
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)80 header-rows=1 {
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)360
+        row { cell { text id="h0" { span "H" } } }
+        row repeat="items" { cell { text id="rc0" { span "0" data-ref="item.amt" format="currency" } } }
       }
-      field id="ps" type="page-sum" target="invoice_page" column="1" x=(px)20 y=(px)160 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="ag" type="aggregate" target="lines.net" scope="page" x=(px)20 y=(px)120 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
     }
   }
 }"##;
-    let bad = parse_data_context_json(
-        r#"{"a":{"amount_minor":"1000","currency":"MYR"},"total":{"amount_minor":"999","currency":"MYR"}}"#,
-    )
-    .unwrap();
     let fs = MemFs::new();
     let host = Host::new(&fs, &NoConfig);
     let flags = PolicyFlags::default();
-    let res = render_pdf_pages(
+    let res = render_email(
         host,
         src,
         None,
-        RenderOptions::new(&flags)
-            .with_data(Some(&bad))
-            .with_data_mode(DataMode::Delivery),
+        None,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Delivery),
     );
     assert!(
         res.is_err()
@@ -2292,203 +2308,32 @@ fn z4_invoice_page_id_still_enforces_verify_total() {
                 .unwrap_err()
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "table.verify_total_mismatch"),
-        "table named 'invoice_page' MUST still enforce verify-total"
+                .any(|d| d.code == "email.delivery_unsupported_node"),
+        "aggregate field must be rejected in delivery email"
     );
 }
 
 #[test]
-fn z4_sum_cell_rejects_missing_and_duplicate_data_refs() {
-    let missing_src = r##"zenith version=1 locale="en-MY" {
-  project id="z4.nodr" name="No data-ref"
-  tokens format="zenith-token-v1" {
-    token id="color.bg" type="color" value="#ffffff"
-    token id="color.ink" type="color" value="#18181b"
-    token id="type.body" type="dimension" value=(px)10
-  }
-  styles {}
-  document id="d" title="nodr" {
-    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
-      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 {
-        column width=(px)240
-        column width=(px)120
-        row {
-          cell { text id="h0" { span "Item" } }
-          cell { text id="h1" { span "Amount" } }
-        }
-        row {
-          cell { text id="r1c0" { span "Manual" } }
-          cell { text id="r1c1" { span "10.00" } }
-        }
-      }
-      field id="ps" type="page-sum" target="tbl" column="1" x=(px)20 y=(px)160 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
-    }
-  }
-}"##;
-    let dup_src = r##"zenith version=1 locale="en-MY" {
-  project id="z4.dupdr" name="Two data-refs"
-  tokens format="zenith-token-v1" {
-    token id="color.bg" type="color" value="#ffffff"
-    token id="color.ink" type="color" value="#18181b"
-    token id="type.body" type="dimension" value=(px)10
-  }
-  styles {}
-  document id="d" title="dupdr" {
-    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
-      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 {
-        column width=(px)240
-        column width=(px)120
-        row {
-          cell { text id="h0" { span "Item" } }
-          cell { text id="h1" { span "Amount" } }
-        }
-        row {
-          cell { text id="r1c0" { span "Two" } }
-          cell { text id="r1c1" { span "0" data-ref="a" format="currency"; span "0" data-ref="b" format="currency" } }
-        }
-      }
-      field id="ps" type="page-sum" target="tbl" column="1" x=(px)20 y=(px)160 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
-    }
-  }
-}"##;
-    let data = parse_data_context_json(
-        r#"{"a":{"amount_minor":"100","currency":"MYR"},"b":{"amount_minor":"200","currency":"MYR"}}"#,
-    )
-    .unwrap();
-    let fs = MemFs::new();
-    let host = Host::new(&fs, &NoConfig);
-    let flags = PolicyFlags::default();
-
-    let r_miss = render_pdf_pages(
-        host,
-        missing_src,
-        None,
-        RenderOptions::new(&flags)
-            .with_data(Some(&data))
-            .with_data_mode(DataMode::Delivery),
-    );
-    assert!(
-        r_miss.is_err()
-            && r_miss
-                .unwrap_err()
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "table.sum_invalid_value" && d.message.contains("row 1")),
-        "cell without data-ref must fail with row number"
-    );
-
-    let r_dup = render_pdf_pages(
-        host,
-        dup_src,
-        None,
-        RenderOptions::new(&flags)
-            .with_data(Some(&data))
-            .with_data_mode(DataMode::Delivery),
-    );
-    assert!(
-        r_dup.is_err()
-            && r_dup
-                .unwrap_err()
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "table.sum_invalid_value" && d.message.contains("row 1")),
-        "cell with two data-refs must fail with row number"
-    );
-}
-
-#[test]
-fn z4_decimal_sum_in_ar_sa_uses_native_digits_and_grouping() {
-    let src = r##"zenith version=1 locale="ar-SA" numbers="auto" {
-  project id="z4.dec_ar" name="Decimal sum ar-SA"
-  tokens format="zenith-token-v1" {
-    token id="color.bg" type="color" value="#ffffff"
-    token id="color.ink" type="color" value="#18181b"
-    token id="type.body" type="dimension" value=(px)10
-  }
-  styles {}
-  document id="d" title="dec_ar" {
-    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
-      table id="tbl" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 {
-        column width=(px)240
-        column width=(px)120
-        row {
-          cell { text id="h0" { span "البند" } }
-          cell { text id="h1" { span "الساعات" } }
-        }
-        row {
-          cell { text id="r1c0" { span "أ" } }
-          cell { text id="r1c1" { span "0" data-ref="h_a" format="number" precision=2 } }
-        }
-        row {
-          cell { text id="r2c0" { span "ب" } }
-          cell { text id="r2c1" { span "0" data-ref="h_b" format="number" precision=2 } }
-        }
-      }
-      field id="ps" type="page-sum" target="tbl" column="1" x=(px)20 y=(px)160 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
-    }
-  }
-}"##;
-    let data = parse_data_context_json(r#"{"h_a":"1000.25","h_b":"234.25"}"#).unwrap();
-    let fs = MemFs::new();
-    let host = Host::new(&fs, &NoConfig);
-    let flags = PolicyFlags::default();
-    let compiled = compile_pages(
-        host,
-        src,
-        None,
-        PageSelection::All,
-        RenderOptions::new(&flags)
-            .with_data(Some(&data))
-            .with_data_mode(DataMode::Delivery),
-        false,
-    )
-    .unwrap();
-    let sum_text: String = compiled.pages[0]
-        .scene
-        .commands
-        .iter()
-        .filter_map(|c| match c {
-            SceneCommand::DrawGlyphRun { y, glyphs, .. } if *y > 155.0 => {
-                Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
-            }
-            _ => None,
-        })
-        .collect();
-    assert!(
-        sum_text.contains('١') && sum_text.contains('٢') && sum_text.contains('٣'),
-        "expected Arabic-Indic digits in ar-SA decimal sum, got {sum_text:?}"
-    );
-}
-
-#[test]
-fn z4_conflicting_verify_total_on_flow_errors_with_both_ids() {
+fn z5_validate_rejects_bad_aggregate_declarations() {
     let src = r##"zenith version=1 locale="en-MY" {
-  project id="z4.conflict" name="Conflicting verify-total"
+  project id="z5.bad" name="Bad aggregates"
   tokens format="zenith-token-v1" {
     token id="color.bg" type="color" value="#ffffff"
   }
   styles {}
-  document id="d" title="conflict" {
+  document id="d" title="bad" {
     page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
-      table id="t1" x=(px)20 y=(px)20 w=(px)360 h=(px)120 flows="f" header-rows=1 verify-total="tot_a" {
-        column width=(px)240
-        column width=(px)120
-        row { cell { text id="h0" { span "H" } }; cell { text id="h1" { span "A" } } }
-        row { cell { text id="r1c0" { span "1" } }; cell { text id="r1c1" { span "0" data-ref="a" format="currency" } } }
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 {
+        aggregate id="dup" op="sum"
+        aggregate id="dup" op="count" field="should_not_exist"
+        verify aggregate="missing_agg" expected="tot"
+        column width=(px)360
+        row { cell { text id="h0" { span "H" } } }
       }
-    }
-    page id="p2" w=(px)400 h=(px)220 background=(token)"color.bg" {
-      table id="t2" x=(px)20 y=(px)20 w=(px)360 h=(px)120 flows="f" verify-total="tot_b" {
-        column width=(px)240
-        column width=(px)120
-      }
+      field id="grp" type="aggregate" target="lines.dup" scope="group" x=(px)20 y=(px)160 w=(px)100 h=(px)20
     }
   }
 }"##;
-    let data = parse_data_context_json(
-        r#"{"a":{"amount_minor":"100","currency":"MYR"},"tot_a":{"amount_minor":"100","currency":"MYR"},"tot_b":{"amount_minor":"200","currency":"MYR"}}"#,
-    )
-    .unwrap();
     let fs = MemFs::new();
     let host = Host::new(&fs, &NoConfig);
     let flags = PolicyFlags::default();
@@ -2496,18 +2341,583 @@ fn z4_conflicting_verify_total_on_flow_errors_with_both_ids() {
         host,
         src,
         None,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Delivery),
+    );
+    let diags = res.expect_err("bad declarations must fail").diagnostics;
+    assert!(diags.iter().any(|d| d.code == "id.duplicate"));
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "table.sum_invalid_value" && d.message.contains("requires a field"))
+    );
+    assert!(diags.iter().any(
+        |d| d.code == "table.sum_invalid_value" && d.message.contains("does not take a field")
+    ));
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "table.sum_invalid_value" && d.message.contains("group"))
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "table.verify_total_mismatch" && d.message.contains("missing_agg"))
+    );
+}
+
+#[test]
+fn z5_empty_list_count_is_zero_and_sum_errors_without_currency() {
+    let count_src = r##"zenith version=1 locale="en-MY" {
+  project id="z5.ec" name="Empty count"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  document id="d" title="ec" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)120 header-rows=1 {
+        aggregate id="n" op="count"
+        column width=(px)360
+        row { cell { text id="h0" { span "H" } } }
+        row repeat="items" { cell { text id="rc0" { span "x" data-ref="item.name" } } }
+      }
+      field id="cnt" type="aggregate" target="lines.n" scope="running" x=(px)20 y=(px)160 w=(px)80 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let sum_src = count_src
+        .replace(
+            r#"aggregate id="n" op="count""#,
+            r#"aggregate id="n" op="sum" field="net""#,
+        )
+        .replace(r#"expected="tot""#, "");
+    let ctx = parse_data_context_json(r#"{"items":[]}"#).unwrap();
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+
+    let count_pdf = render_pdf_pages(
+        host,
+        count_src,
+        None,
         RenderOptions::new(&flags)
-            .with_data(Some(&data))
+            .with_data(Some(&ctx))
             .with_data_mode(DataMode::Delivery),
     );
-    let diags = res.expect_err("must fail").diagnostics;
     assert!(
-        diags.iter().any(|d| {
-            d.code == "table.verify_total_mismatch"
-                && d.message.contains("t1")
-                && d.message.contains("t2")
-        }),
-        "conflicting verify-total on flow must fail naming both table ids, got: {diags:?}"
+        count_pdf.is_ok(),
+        "empty list op=count should succeed with 0: {:?}",
+        count_pdf.err().map(|e| e.diagnostics)
+    );
+    let sum_pdf = render_pdf_pages(
+        host,
+        &sum_src,
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery),
+    );
+    assert!(
+        sum_pdf.is_err()
+            && sum_pdf
+                .unwrap_err()
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "table.sum_invalid_value"),
+        "empty list op=sum without known currency must fail with table.sum_invalid_value"
+    );
+}
+
+#[test]
+fn z5_aggregate_overflow_fails_in_delivery_latin_arabic_negative() {
+    for (name, locale, minor) in [
+        ("latin", "en-MY", "9999999999"),
+        ("arabic", "ar-SA", "9999999999"),
+        ("negative", "en-MY", "-9999999999"),
+    ] {
+        let src = format!(
+            r##"zenith version=1 locale="{locale}" numbers="auto" {{
+  project id="z5.ov" name="Overflow {name}"
+  tokens format="zenith-token-v1" {{
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)14
+  }}
+  styles {{}}
+  document id="d" title="ov" {{
+    page id="p1" w=(px)200 h=(px)160 background=(token)"color.bg" {{
+      table id="lines" x=(px)10 y=(px)10 w=(px)180 h=(px)80 header-rows=1 {{
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)180
+        row {{ cell {{ text id="h0" {{ span "H" }} }} }}
+        row repeat="items" {{ cell {{ text id="rc0" {{ span "0" data-ref="item.amt" format="currency" }} }} }}
+      }}
+      field id="tot" type="aggregate" target="lines.net" scope="running" x=(px)10 y=(px)110 w=(px)30 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }}
+  }}
+}}"##
+        );
+        let cur = if locale == "ar-SA" { "SAR" } else { "MYR" };
+        let data =
+            format!(r#"{{"items":[{{"amt":{{"amount_minor":"{minor}","currency":"{cur}"}}}}]}}"#);
+        let ctx = parse_data_context_json(&data).unwrap();
+        let fs = MemFs::new();
+        let host = Host::new(&fs, &NoConfig);
+        let flags = PolicyFlags::default();
+        let res = render_pdf_pages(
+            host,
+            &src,
+            None,
+            RenderOptions::new(&flags)
+                .with_data(Some(&ctx))
+                .with_data_mode(DataMode::Delivery),
+        );
+        assert!(
+            res.is_err()
+                && res
+                    .unwrap_err()
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code == "text.fit_failed"),
+            "{name}: oversized aggregate field must refuse delivery PDF"
+        );
+    }
+}
+
+#[test]
+fn z5_validate_rejects_bad_aggregate_field_targets() {
+    let src = r##"zenith version=1 locale="en-MY" {
+  project id="z5.targets" name="Bad aggregate targets"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+  }
+  styles {}
+  document id="d" title="targets" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      field id="f_missing" type="aggregate" scope="page" x=(px)10 y=(px)10 w=(px)80 h=(px)20
+      field id="f_nodot" type="aggregate" target="lines" scope="page" x=(px)10 y=(px)40 w=(px)80 h=(px)20
+      field id="f_notbl" type="aggregate" target="ghost.net" scope="page" x=(px)10 y=(px)70 w=(px)80 h=(px)20
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+    let diags = render_pdf_pages(
+        host,
+        src,
+        None,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Delivery),
+    )
+    .expect_err("bad targets must fail")
+    .diagnostics;
+    for fid in ["f_missing", "f_nodot", "f_notbl"] {
+        assert!(
+            diags.iter().any(
+                |d| d.code == "table.sum_invalid_value" && d.subject_id.as_deref() == Some(fid)
+            ),
+            "expected table.sum_invalid_value for field {fid}, got {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn z5_aggregate_field_unknown_name_nontable_and_wrong_page_error() {
+    let wrong_agg = r##"zenith version=1 locale="en-MY" {
+  project id="z5.wagg" name="Wrong agg name"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  document id="d" title="wagg" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)80 header-rows=1 {
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)360
+        row { cell { text id="h0" { span "H" } } }
+        row repeat="items" { cell { text id="rc0" { span "0" data-ref="item.amt" format="currency" } } }
+      }
+      field id="bad" type="aggregate" target="lines.nett" scope="page" x=(px)20 y=(px)120 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let non_table = r##"zenith version=1 locale="en-MY" {
+  project id="z5.nt" name="Non-table target"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  document id="d" title="nt" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      text id="lbl" x=(px)20 y=(px)20 w=(px)100 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink" { span "Hi" }
+      field id="bad" type="aggregate" target="lbl.net" scope="page" x=(px)20 y=(px)60 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let wrong_page = r##"zenith version=1 locale="en-MY" {
+  project id="z5.wp" name="Wrong page"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  document id="d" title="wp" {
+    page id="p1" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)80 header-rows=1 {
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)360
+        row { cell { text id="h0" { span "H" } } }
+        row repeat="items" { cell { text id="rc0" { span "0" data-ref="item.amt" format="currency" } } }
+      }
+    }
+    page id="p2" w=(px)400 h=(px)220 background=(token)"color.bg" {
+      field id="bad" type="aggregate" target="lines.net" scope="page" x=(px)20 y=(px)20 w=(px)120 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let ctx =
+        parse_data_context_json(r#"{"items":[{"amt":{"amount_minor":"100","currency":"MYR"}}]}"#)
+            .unwrap();
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+
+    for (label, src, expect_sub) in [
+        ("wrong_agg", wrong_agg, "nett"),
+        ("non_table", non_table, "lbl"),
+        ("wrong_page", wrong_page, "page 2"),
+    ] {
+        let res = render_pdf_pages(
+            host,
+            src,
+            None,
+            RenderOptions::new(&flags)
+                .with_data(Some(&ctx))
+                .with_data_mode(DataMode::Delivery),
+        );
+        let diags = res.expect_err(&format!("{label} must fail")).diagnostics;
+        assert!(
+            diags.iter().any(|d| d.code == "table.sum_invalid_value"
+                && d.subject_id.as_deref() == Some("bad")
+                && d.message.contains(expect_sub)),
+            "{label}: expected table.sum_invalid_value mentioning {expect_sub:?}, got {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn master_aggregate_ok_typo_and_cover_pages() {
+    let ok = r##"zenith version=1 locale="en-MY" {
+  project id="p" name="m"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  masters {
+    master id="m" {
+      field id="foot" type="aggregate" target="lines.net" scope="running" x=(px)200 y=(px)290 w=(px)180 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+  document id="d" title="m" {
+    page id="p1" w=(px)400 h=(px)320 master="m" background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)240 paginate=#true repeat-header=#true header-rows=1 {
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)360
+        row { cell { text id="h0" fill=(token)"color.ink" font-size=(token)"type.body" { span "Net" } } }
+        row repeat="items" { cell { text id="c0" fill=(token)"color.ink" font-size=(token)"type.body" { span "0" data-ref="item.amt" format="currency" } } }
+      }
+    }
+  }
+}"##;
+    let typo = ok.replace("lines.net", "lines.nett");
+    let cover = r##"zenith version=1 locale="en-MY" {
+  project id="p" name="m"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  masters {
+    master id="m" {
+      field id="foot" type="aggregate" target="lines.net" scope="running" x=(px)200 y=(px)290 w=(px)180 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+  document id="d" title="m" {
+    page id="p0" w=(px)400 h=(px)320 master="m" background=(token)"color.bg" {
+      text id="t0" x=(px)20 y=(px)20 w=(px)200 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink" { span "Cover" }
+    }
+    page id="p1" w=(px)400 h=(px)320 master="m" background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)240 paginate=#true repeat-header=#true header-rows=1 {
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)360
+        row { cell { text id="h0" fill=(token)"color.ink" font-size=(token)"type.body" { span "Net" } } }
+        row repeat="items" { cell { text id="c0" fill=(token)"color.ink" font-size=(token)"type.body" { span "0" data-ref="item.amt" format="currency" } } }
+      }
+    }
+  }
+}"##;
+    let ctx = parse_data_context_json(
+        r#"{"items":[{"amt":{"amount_minor":"1000","currency":"MYR"}},{"amt":{"amount_minor":"2000","currency":"MYR"}}]}"#,
+    )
+    .unwrap();
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+
+    // ok.zen: compiles cleanly and renders "30.00" in master footer.
+    let ok_res = compile_pages(
+        host,
+        ok,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery),
+        false,
+    )
+    .expect("ok.zen must compile");
+    let ok_text = ok_res.pages[0]
+        .scene
+        .commands
+        .iter()
+        .filter_map(|op| match op {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        ok_text.contains("30.00"),
+        "ok.zen master footer must contain 30.00, got: {ok_text}"
+    );
+
+    // typo.zen: fails with ONE error naming master 'm' and field 'foot'.
+    let typo_err = render_pdf_pages(
+        host,
+        &typo,
+        None,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery),
+    )
+    .expect_err("typo.zen must refuse PDF");
+    let typo_errs: Vec<_> = typo_err
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "table.sum_invalid_value" && d.severity == Severity::Error)
+        .collect();
+    assert_eq!(
+        typo_errs.len(),
+        1,
+        "expected exactly 1 master error, got: {typo_errs:?}"
+    );
+    assert!(
+        typo_errs[0].message.contains("master 'm'")
+            && typo_errs[0].message.contains("field 'foot'")
+            && typo_errs[0].message.contains("nett"),
+        "unexpected typo error message: {:?}",
+        typo_errs[0]
+    );
+
+    // cover.zen: cover page has NO sum & NO error (one advisory); table page has 30.00.
+    let cover_res = compile_pages(
+        host,
+        cover,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags)
+            .with_data(Some(&ctx))
+            .with_data_mode(DataMode::Delivery),
+        false,
+    )
+    .expect("cover.zen must compile");
+    assert!(
+        !cover_res
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "table.sum_invalid_value" && d.severity == Severity::Error),
+        "cover.zen must have no aggregate error, got: {:?}",
+        cover_res.diagnostics
+    );
+    assert_eq!(
+        cover_res
+            .diagnostics
+            .iter()
+            .filter(
+                |d| d.code == "table.aggregate_absent_on_page" && d.severity == Severity::Advisory
+            )
+            .count(),
+        1,
+        "cover.zen must emit exactly 1 advisory for skipped cover page"
+    );
+    let p0_text = cover_res.pages[0]
+        .scene
+        .commands
+        .iter()
+        .filter_map(|op| match op {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let p1_text = cover_res.pages[1]
+        .scene
+        .commands
+        .iter()
+        .filter_map(|op| match op {
+            SceneCommand::DrawGlyphRun { glyphs, .. } => {
+                Some(glyphs.iter().map(|g| g.text.as_str()).collect::<String>())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        !p0_text.contains("30.00"),
+        "cover page must not draw sum: {p0_text}"
+    );
+    assert!(
+        p1_text.contains("30.00"),
+        "table page must draw 30.00: {p1_text}"
+    );
+}
+
+#[test]
+fn validate_without_data_skips_sum_calculation_but_keeps_name_checks() {
+    let ok = r##"zenith version=1 locale="en-MY" {
+  project id="p" name="m"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)10
+  }
+  styles {}
+  masters {
+    master id="m" {
+      field id="foot" type="aggregate" target="lines.net" scope="running" x=(px)200 y=(px)290 w=(px)180 h=(px)20 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+  document id="d" title="m" {
+    page id="p1" w=(px)400 h=(px)320 master="m" background=(token)"color.bg" {
+      table id="lines" x=(px)20 y=(px)20 w=(px)360 h=(px)240 paginate=#true repeat-header=#true header-rows=1 {
+        aggregate id="net" op="sum" field="amt"
+        column width=(px)360
+        row { cell { text id="h0" fill=(token)"color.ink" font-size=(token)"type.body" { span "Net" } } }
+        row repeat="items" { cell { text id="c0" fill=(token)"color.ink" font-size=(token)"type.body" { span "0" data-ref="item.amt" format="currency" } } }
+      }
+    }
+  }
+}"##;
+    let typo = ok.replace("lines.net", "lines.nett");
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+
+    let ok_res = compile_pages(
+        host,
+        ok,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Preview),
+        false,
+    )
+    .expect("ok.zen without data must not error");
+    assert!(
+        !ok_res
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "table.sum_invalid_value" && d.severity == Severity::Error),
+        "ok.zen without data must have zero table.sum_invalid_value errors, got: {:?}",
+        ok_res.diagnostics
+    );
+
+    let typo_res = compile_pages(
+        host,
+        &typo,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Preview),
+        false,
+    )
+    .expect("typo.zen in preview compiles with diagnostics");
+    assert!(
+        typo_res
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "table.sum_invalid_value"
+                && d.severity == Severity::Error
+                && d.message.contains("nett")),
+        "typo.zen without data must still report unknown aggregate nett, got: {:?}",
+        typo_res.diagnostics
+    );
+}
+
+#[test]
+fn page_number_and_page_count_overflow_warns_in_preview_errors_in_delivery() {
+    let src = r##"zenith version=1 locale="en-MY" {
+  project id="p" name="pf"
+  tokens format="zenith-token-v1" {
+    token id="color.bg" type="color" value="#ffffff"
+    token id="color.ink" type="color" value="#18181b"
+    token id="type.body" type="dimension" value=(px)12
+  }
+  styles {}
+  document id="d" title="pf" {
+    page id="p1" w=(px)200 h=(px)100 background=(token)"color.bg" {
+      field id="pn" type="page-number" x=(px)10 y=(px)10 w=(px)4 h=(px)16 font-size=(token)"type.body" fill=(token)"color.ink"
+      field id="pc" type="page-count" x=(px)30 y=(px)10 w=(px)4 h=(px)16 font-size=(token)"type.body" fill=(token)"color.ink"
+    }
+  }
+}"##;
+    let fs = MemFs::new();
+    let host = Host::new(&fs, &NoConfig);
+    let flags = PolicyFlags::default();
+
+    let prev = compile_pages(
+        host,
+        src,
+        None,
+        PageSelection::All,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Preview),
+        false,
+    )
+    .expect("preview must succeed with warning");
+    assert!(
+        prev.diagnostics
+            .iter()
+            .any(|d| d.code == "text.overflow" && d.severity == Severity::Warning),
+        "preview must warn text.overflow, got: {:?}",
+        prev.diagnostics
+    );
+
+    let deliv = render_pdf_pages(
+        host,
+        src,
+        None,
+        RenderOptions::new(&flags).with_data_mode(DataMode::Delivery),
+    )
+    .expect_err("delivery must refuse clipped page-number/page-count");
+    assert!(
+        deliv
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "text.overflow" && d.severity == Severity::Error),
+        "delivery must elevate text.overflow to Error, got: {:?}",
+        deliv.diagnostics
     );
 }
 

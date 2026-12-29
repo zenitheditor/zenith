@@ -684,6 +684,81 @@ pub(in crate::validate::check) fn check_table(
         }
     }
 
+    // ── Table aggregates & verify declarations ─────────────────────
+    {
+        let mut agg_ids: BTreeSet<&str> = BTreeSet::new();
+        for agg in &t.aggregates {
+            if !agg_ids.insert(agg.id.as_str()) {
+                diagnostics.push(Diagnostic::error(
+                    "id.duplicate",
+                    format!(
+                        "table '{}' declares duplicate aggregate id '{}'",
+                        t.id, agg.id
+                    ),
+                    agg.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+            match agg.op {
+                crate::ast::node::AggregateOp::Sum => {
+                    if agg.field.as_deref().is_none_or(str::is_empty) {
+                        diagnostics.push(Diagnostic::error(
+                            "table.sum_invalid_value",
+                            format!(
+                                "table '{}' aggregate '{}': op=\"sum\" requires a field name",
+                                t.id, agg.id
+                            ),
+                            agg.source_span,
+                            Some(t.id.clone()),
+                        ));
+                    }
+                }
+                crate::ast::node::AggregateOp::Count => {
+                    if agg.field.is_some() {
+                        diagnostics.push(Diagnostic::error(
+                            "table.sum_invalid_value",
+                            format!(
+                                "table '{}' aggregate '{}': op=\"count\" does not take a field attribute",
+                                t.id, agg.id
+                            ),
+                            agg.source_span,
+                            Some(t.id.clone()),
+                        ));
+                    }
+                }
+                crate::ast::node::AggregateOp::First
+                | crate::ast::node::AggregateOp::Last
+                | crate::ast::node::AggregateOp::Min
+                | crate::ast::node::AggregateOp::Max => {
+                    diagnostics.push(Diagnostic::error(
+                        "table.sum_invalid_value",
+                        format!(
+                            "table '{}' aggregate '{}': op=\"{}\" is reserved and not yet supported",
+                            t.id,
+                            agg.id,
+                            agg.op.as_str()
+                        ),
+                        agg.source_span,
+                        Some(t.id.clone()),
+                    ));
+                }
+            }
+        }
+        for v in &t.verifies {
+            if !agg_ids.contains(v.aggregate.as_str()) {
+                diagnostics.push(Diagnostic::error(
+                    "table.verify_total_mismatch",
+                    format!(
+                        "table '{}': verify references unknown aggregate '{}'",
+                        t.id, v.aggregate
+                    ),
+                    v.source_span,
+                    Some(t.id.clone()),
+                ));
+            }
+        }
+    }
+
     // ── Cell-span consistency ──────────────────────────────────────
     // HTML-table cell flow: place each cell in the next free column of
     // its row, honoring colspan/rowspan via a BTreeSet occupancy grid

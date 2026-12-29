@@ -349,9 +349,14 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
         "Exact `i128` addition overflowed while summing a table column.",
     ),
     info(
+        "table.aggregate_absent_on_page",
+        Severity::Advisory,
+        "A master aggregate field was skipped on a page that does not contain its target table.",
+    ),
+    info(
         "table.verify_total_mismatch",
         Severity::Error,
-        "Final page `running-sum` does not equal the caller-supplied total.",
+        "Final table aggregate value does not equal the caller-supplied expected value.",
     ),
     info(
         "text-exclusion.unresolved_ref",
