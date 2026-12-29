@@ -8,7 +8,7 @@ use super::collect::{
     CollectedAggregates, collect_aggregates, find_flow_table_on_page, find_table_on_page,
 };
 use super::format::{format_bound_value, lookup_bound_value, parse_bound_value};
-use super::math::{BoundValue, SliceSums, compute_slice_sums, verify_total};
+use super::math::{BoundValue, SliceAggregate, compute_slice_aggregates, verify_aggregate_total};
 use crate::compile::field::TableSumMap;
 use crate::compile::table_flow::TableFlowAssignments;
 
@@ -34,8 +34,8 @@ fn read_record_field(
     m.get(field_key).and_then(|raw| parse_bound_value(raw))
 }
 
-/// Compute all declared table aggregates (`Sum` and `Count`) and check
-/// every declared `verify` rule across the document after table pagination.
+/// Compute all declared table aggregates and check every declared `verify`
+/// rule across the document after table pagination.
 ///
 /// Standalone `verify` rules run even when no `field type="aggregate"`
 /// displays the aggregate. Diagnostics never include monetary/data values.
@@ -91,7 +91,7 @@ pub(in crate::compile) fn compute_document_table_sums(
     let locale = doc.locale.as_deref().and_then(zenith_intl::resolve_locale);
     let numbers = crate::compile::util::resolve_doc_numbers(doc);
     let mut out: TableSumMap = BTreeMap::new();
-    let mut raw_by_key: BTreeMap<(String, String), Vec<SliceSums>> = BTreeMap::new();
+    let mut raw_by_key: BTreeMap<(String, String), Vec<SliceAggregate>> = BTreeMap::new();
 
     for ((table_id, agg_id), agg) in &collected.aggregates {
         let Some(source_table) = doc
@@ -171,7 +171,11 @@ pub(in crate::compile) fn compute_document_table_sums(
                             scale: 0,
                         }));
                     }
-                    AggregateOp::Sum => {
+                    AggregateOp::Sum
+                    | AggregateOp::First
+                    | AggregateOp::Last
+                    | AggregateOp::Min
+                    | AggregateOp::Max => {
                         let Some(field_name) = agg.field.as_deref() else {
                             slice_vals.push(None);
                             continue;
@@ -189,37 +193,56 @@ pub(in crate::compile) fn compute_document_table_sums(
                         }
                         slice_vals.push(val);
                     }
-                    AggregateOp::First
-                    | AggregateOp::Last
-                    | AggregateOp::Min
-                    | AggregateOp::Max => {
-                        slice_vals.push(None);
-                    }
                 }
             }
             page_indices.push(page_idx);
             slices.push(slice_vals);
         }
 
-        if agg.op == AggregateOp::Sum && slices.iter().all(Vec::is_empty) {
-            diagnostics.push(Diagnostic::error(
-                "table.sum_invalid_value",
-                format!(
-                    "table '{table_id}' aggregate '{agg_id}': cannot sum empty list without a known currency"
-                ),
-                agg.source_span,
-                Some(table_id.to_owned()),
-            ));
-            continue;
+        if slices.iter().all(Vec::is_empty) {
+            match agg.op {
+                AggregateOp::Sum => {
+                    diagnostics.push(Diagnostic::error(
+                        "table.sum_invalid_value",
+                        format!(
+                            "table '{table_id}' aggregate '{agg_id}': cannot sum empty list without a known currency"
+                        ),
+                        agg.source_span,
+                        Some(table_id.to_owned()),
+                    ));
+                    continue;
+                }
+                AggregateOp::First | AggregateOp::Last | AggregateOp::Min | AggregateOp::Max => {
+                    diagnostics.push(Diagnostic::error(
+                        "table.sum_invalid_value",
+                        format!(
+                            "table '{table_id}' aggregate '{agg_id}': op=\"{}\" has no value for an empty list",
+                            agg.op.as_str()
+                        ),
+                        agg.source_span,
+                        Some(table_id.to_owned()),
+                    ));
+                    continue;
+                }
+                AggregateOp::Count => {}
+            }
         }
-        match compute_slice_sums(table_id, agg_id, &slices, None) {
-            Ok(sums) => {
+        match compute_slice_aggregates(agg.op, table_id, agg_id, &slices, None) {
+            Ok(aggs) => {
                 let mut fmt_ok = true;
-                for (page_idx, s) in page_indices.iter().zip(&sums) {
+                let fmt_opt = |v: Option<&BoundValue>| -> Result<Option<String>, Diagnostic> {
+                    match v {
+                        Some(val) => {
+                            format_bound_value(table_id, agg_id, val, locale, numbers).map(Some)
+                        }
+                        None => Ok(None),
+                    }
+                };
+                for (page_idx, s) in page_indices.iter().zip(&aggs) {
                     let (Ok(bf), Ok(p), Ok(r)) = (
-                        format_bound_value(table_id, agg_id, &s.carried, locale, numbers),
-                        format_bound_value(table_id, agg_id, &s.page, locale, numbers),
-                        format_bound_value(table_id, agg_id, &s.running, locale, numbers),
+                        fmt_opt(s.carried.as_ref()),
+                        fmt_opt(s.page.as_ref()),
+                        fmt_opt(s.running.as_ref()),
                     ) else {
                         diagnostics.push(Diagnostic::error(
                             "table.sum_invalid_value",
@@ -238,7 +261,7 @@ pub(in crate::compile) fn compute_document_table_sums(
                     );
                 }
                 if fmt_ok {
-                    raw_by_key.insert((table_id.to_owned(), agg_id.to_owned()), sums);
+                    raw_by_key.insert((table_id.to_owned(), agg_id.to_owned()), aggs);
                 }
             }
             Err(d) => diagnostics.push(d),
@@ -273,7 +296,12 @@ pub(in crate::compile) fn compute_document_table_sums(
             ));
             continue;
         };
-        if let Err(d) = verify_total(table_id, &v.aggregate, sums, &expected) {
+        let op = collected
+            .aggregates
+            .get(&key)
+            .map(|a| a.op)
+            .unwrap_or(AggregateOp::Sum);
+        if let Err(d) = verify_aggregate_total(op, table_id, &v.aggregate, sums, &expected) {
             diagnostics.push(d);
         }
     }
@@ -290,7 +318,7 @@ fn check_field_refs(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let mut emitted_master_err: BTreeSet<(String, String, String, String)> = BTreeSet::new();
-    let mut emitted_master_info: BTreeSet<(String, String, String, String)> = BTreeSet::new();
+    let mut emitted_absent_field: BTreeSet<String> = BTreeSet::new();
 
     for fref in &collected.field_refs {
         let key = (fref.table_id.clone(), fref.agg_id.clone());
@@ -335,6 +363,28 @@ fn check_field_refs(
                 .is_some_and(|p| find_table_on_page(&p.children, &fref.table_id).is_some()),
         };
         if on_page {
+            if let Some(out) = computed
+                && let Some((bf, p, r)) =
+                    out.get(&(fref.table_id.clone(), fref.agg_id.clone(), fref.page_idx))
+            {
+                let scope_missing = match fref.scope.as_deref() {
+                    Some("brought-forward") => bf.is_none(),
+                    Some("page") => p.is_none(),
+                    Some("running") => r.is_none(),
+                    _ => false,
+                };
+                if scope_missing && emitted_absent_field.insert(fref.field_id.clone()) {
+                    diagnostics.push(Diagnostic::advisory(
+                        "table.aggregate_absent_on_page",
+                        format!(
+                            "{loc}: aggregate '{}.{}' has no value on this page",
+                            fref.table_id, fref.agg_id
+                        ),
+                        fref.span,
+                        Some(fref.field_id.clone()),
+                    ));
+                }
+            }
             continue;
         }
 
@@ -368,7 +418,7 @@ fn check_field_refs(
                         Some(fref.field_id.clone()),
                     ));
                 }
-            } else if emitted_master_info.insert(dkey) {
+            } else if emitted_absent_field.insert(fref.field_id.clone()) {
                 diagnostics.push(Diagnostic::advisory(
                     "table.aggregate_absent_on_page",
                     format!("{loc}: skipped on pages without table '{}'", fref.table_id),
@@ -394,8 +444,8 @@ fn check_field_refs(
 
 #[cfg(test)]
 mod tests {
+    use super::super::math::{compute_slice_sums, verify_total};
     use super::*;
-
     fn money(minor: i128, currency: &str) -> Option<BoundValue> {
         Some(BoundValue::Money {
             minor,
@@ -541,5 +591,275 @@ mod tests {
                 currency: "EUR".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn first_last_min_max_across_slices_with_empty_middle_and_negatives() {
+        let slices = vec![
+            vec![money(250, "EUR"), money(-100, "EUR"), money(500, "EUR")],
+            vec![],
+            vec![money(-400, "EUR"), money(150, "EUR")],
+            vec![money(900, "EUR"), money(300, "EUR")],
+        ];
+        let m = |minor: i128| {
+            Some(BoundValue::Money {
+                minor,
+                currency: "EUR".to_owned(),
+            })
+        };
+
+        let first =
+            compute_slice_aggregates(AggregateOp::First, "tbl", "amt", &slices, None).unwrap();
+        assert_eq!(
+            first[0],
+            SliceAggregate {
+                carried: None,
+                page: m(250),
+                running: m(250)
+            }
+        );
+        assert_eq!(
+            first[1],
+            SliceAggregate {
+                carried: m(250),
+                page: None,
+                running: m(250)
+            }
+        );
+        assert_eq!(
+            first[2],
+            SliceAggregate {
+                carried: m(250),
+                page: m(-400),
+                running: m(250)
+            }
+        );
+        assert_eq!(
+            first[3],
+            SliceAggregate {
+                carried: m(250),
+                page: m(900),
+                running: m(250)
+            }
+        );
+
+        let last =
+            compute_slice_aggregates(AggregateOp::Last, "tbl", "amt", &slices, None).unwrap();
+        assert_eq!(
+            last[0],
+            SliceAggregate {
+                carried: None,
+                page: m(500),
+                running: m(500)
+            }
+        );
+        assert_eq!(
+            last[1],
+            SliceAggregate {
+                carried: m(500),
+                page: None,
+                running: m(500)
+            }
+        );
+        assert_eq!(
+            last[2],
+            SliceAggregate {
+                carried: m(500),
+                page: m(150),
+                running: m(150)
+            }
+        );
+        assert_eq!(
+            last[3],
+            SliceAggregate {
+                carried: m(150),
+                page: m(300),
+                running: m(300)
+            }
+        );
+
+        let min = compute_slice_aggregates(AggregateOp::Min, "tbl", "amt", &slices, None).unwrap();
+        assert_eq!(
+            min[0],
+            SliceAggregate {
+                carried: None,
+                page: m(-100),
+                running: m(-100)
+            }
+        );
+        assert_eq!(
+            min[1],
+            SliceAggregate {
+                carried: m(-100),
+                page: None,
+                running: m(-100)
+            }
+        );
+        assert_eq!(
+            min[2],
+            SliceAggregate {
+                carried: m(-100),
+                page: m(-400),
+                running: m(-400)
+            }
+        );
+        assert_eq!(
+            min[3],
+            SliceAggregate {
+                carried: m(-400),
+                page: m(300),
+                running: m(-400)
+            }
+        );
+
+        let max = compute_slice_aggregates(AggregateOp::Max, "tbl", "amt", &slices, None).unwrap();
+        assert_eq!(
+            max[0],
+            SliceAggregate {
+                carried: None,
+                page: m(500),
+                running: m(500)
+            }
+        );
+        assert_eq!(
+            max[1],
+            SliceAggregate {
+                carried: m(500),
+                page: None,
+                running: m(500)
+            }
+        );
+        assert_eq!(
+            max[2],
+            SliceAggregate {
+                carried: m(500),
+                page: m(150),
+                running: m(500)
+            }
+        );
+        assert_eq!(
+            max[3],
+            SliceAggregate {
+                carried: m(500),
+                page: m(900),
+                running: m(900)
+            }
+        );
+
+        for (op, agg, expected) in [
+            (AggregateOp::First, &first, 250),
+            (AggregateOp::Last, &last, 300),
+            (AggregateOp::Min, &min, -400),
+            (AggregateOp::Max, &max, 900),
+        ] {
+            verify_aggregate_total(
+                op,
+                "tbl",
+                "amt",
+                agg,
+                &BoundValue::Money {
+                    minor: expected,
+                    currency: "EUR".to_owned(),
+                },
+            )
+            .unwrap();
+            let err = verify_aggregate_total(
+                op,
+                "tbl",
+                "amt",
+                agg,
+                &BoundValue::Money {
+                    minor: expected + 1,
+                    currency: "EUR".to_owned(),
+                },
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "table.verify_total_mismatch");
+            assert!(!err.message.contains(&expected.to_string()));
+        }
+    }
+
+    #[test]
+    fn first_last_min_max_beyond_f64_precision() {
+        let a = 9_007_199_254_740_992i128;
+        let b = 9_007_199_254_740_993i128;
+        let c = 9_007_199_254_740_995i128;
+        let slices = vec![vec![dec(b, 2), dec(a, 2), dec(c, 2)]];
+        let min = compute_slice_aggregates(AggregateOp::Min, "tbl", "q", &slices, None).unwrap();
+        let max = compute_slice_aggregates(AggregateOp::Max, "tbl", "q", &slices, None).unwrap();
+        let first =
+            compute_slice_aggregates(AggregateOp::First, "tbl", "q", &slices, None).unwrap();
+        let last = compute_slice_aggregates(AggregateOp::Last, "tbl", "q", &slices, None).unwrap();
+        assert_eq!(
+            min[0].running,
+            Some(BoundValue::Decimal {
+                scaled: a,
+                scale: 2
+            })
+        );
+        assert_eq!(
+            max[0].running,
+            Some(BoundValue::Decimal {
+                scaled: c,
+                scale: 2
+            })
+        );
+        assert_eq!(
+            first[0].running,
+            Some(BoundValue::Decimal {
+                scaled: b,
+                scale: 2
+            })
+        );
+        assert_eq!(
+            last[0].running,
+            Some(BoundValue::Decimal {
+                scaled: c,
+                scale: 2
+            })
+        );
+    }
+
+    #[test]
+    fn first_last_min_max_reject_mixed_kinds_and_mid_column_invalid() {
+        for op in [
+            AggregateOp::First,
+            AggregateOp::Last,
+            AggregateOp::Min,
+            AggregateOp::Max,
+        ] {
+            let mixed_kind = vec![vec![money(100, "MYR"), dec(100, 2)]];
+            assert_eq!(
+                compute_slice_aggregates(op, "tbl", "col", &mixed_kind, None)
+                    .unwrap_err()
+                    .code,
+                "table.sum_mixed_kind"
+            );
+            let mixed_cur = vec![vec![money(100, "MYR"), money(100, "USD")]];
+            assert_eq!(
+                compute_slice_aggregates(op, "tbl", "col", &mixed_cur, None)
+                    .unwrap_err()
+                    .code,
+                "table.sum_mixed_currency"
+            );
+            let mixed_scale = vec![vec![dec(100, 2), dec(10, 1)]];
+            assert_eq!(
+                compute_slice_aggregates(op, "tbl", "col", &mixed_scale, None)
+                    .unwrap_err()
+                    .code,
+                "table.sum_mixed_scale"
+            );
+            let mid_missing = vec![
+                vec![money(10, "MYR")],
+                vec![money(20, "MYR"), None, money(30, "MYR")],
+                vec![money(40, "MYR")],
+            ];
+            assert_eq!(
+                compute_slice_aggregates(op, "tbl", "col", &mid_missing, None)
+                    .unwrap_err()
+                    .code,
+                "table.sum_invalid_value"
+            );
+        }
     }
 }

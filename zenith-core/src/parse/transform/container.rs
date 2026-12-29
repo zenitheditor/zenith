@@ -511,7 +511,7 @@ pub(super) fn transform_table(
                             node_span(child),
                             ParseErrorCode::InvalidPropertyValue,
                             format!(
-                                "aggregate '{agg_id}': unknown op {op_str:?} (allowed: sum, count)"
+                                "aggregate '{agg_id}': unknown op {op_str:?} (allowed: sum, count, first, last, min, max)"
                             ),
                         )
                     })?;

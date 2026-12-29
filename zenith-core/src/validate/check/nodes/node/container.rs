@@ -733,13 +733,19 @@ pub(in crate::validate::check) fn check_table(
                 ));
             }
             match agg.op {
-                crate::ast::node::AggregateOp::Sum => {
+                crate::ast::node::AggregateOp::Sum
+                | crate::ast::node::AggregateOp::First
+                | crate::ast::node::AggregateOp::Last
+                | crate::ast::node::AggregateOp::Min
+                | crate::ast::node::AggregateOp::Max => {
                     if agg.field.as_deref().is_none_or(str::is_empty) {
                         diagnostics.push(Diagnostic::error(
                             "table.sum_invalid_value",
                             format!(
-                                "table '{}' aggregate '{}': op=\"sum\" requires a field name",
-                                t.id, agg.id
+                                "table '{}' aggregate '{}': op=\"{}\" requires a field name",
+                                t.id,
+                                agg.id,
+                                agg.op.as_str()
                             ),
                             agg.source_span,
                             Some(t.id.clone()),
@@ -758,22 +764,6 @@ pub(in crate::validate::check) fn check_table(
                             Some(t.id.clone()),
                         ));
                     }
-                }
-                crate::ast::node::AggregateOp::First
-                | crate::ast::node::AggregateOp::Last
-                | crate::ast::node::AggregateOp::Min
-                | crate::ast::node::AggregateOp::Max => {
-                    diagnostics.push(Diagnostic::error(
-                        "table.sum_invalid_value",
-                        format!(
-                            "table '{}' aggregate '{}': op=\"{}\" is reserved and not yet supported",
-                            t.id,
-                            agg.id,
-                            agg.op.as_str()
-                        ),
-                        agg.source_span,
-                        Some(t.id.clone()),
-                    ));
                 }
             }
         }

@@ -24,6 +24,7 @@ pub(super) struct FieldRef {
     pub(super) field_id: String,
     pub(super) table_id: String,
     pub(super) agg_id: String,
+    pub(super) scope: Option<String>,
     pub(super) page_idx: usize,
     /// `Some(master_id)` when declared inside a master; `None` when placed directly on a page.
     pub(super) master_id: Option<String>,
@@ -83,6 +84,7 @@ pub(super) fn collect_aggregates(
                         field_id: f.id.clone(),
                         table_id: t.to_owned(),
                         agg_id: a.to_owned(),
+                        scope: f.scope.clone(),
                         page_idx,
                         master_id: master_id.map(str::to_owned),
                         span: f.source_span,
@@ -110,13 +112,19 @@ pub(super) fn collect_aggregates(
                 if is_source {
                     for agg in &t.aggregates {
                         match agg.op {
-                            AggregateOp::Sum => {
+                            AggregateOp::Sum
+                            | AggregateOp::First
+                            | AggregateOp::Last
+                            | AggregateOp::Min
+                            | AggregateOp::Max => {
                                 if agg.field.as_deref().is_none_or(str::is_empty) {
                                     diagnostics.push(Diagnostic::error(
                                         "table.sum_invalid_value",
                                         format!(
-                                            "table '{}' aggregate '{}': op=\"sum\" requires a field name",
-                                            t.id, agg.id
+                                            "table '{}' aggregate '{}': op=\"{}\" requires a field name",
+                                            t.id,
+                                            agg.id,
+                                            agg.op.as_str()
                                         ),
                                         agg.source_span,
                                         Some(t.id.clone()),
@@ -135,22 +143,6 @@ pub(super) fn collect_aggregates(
                                         Some(t.id.clone()),
                                     ));
                                 }
-                            }
-                            AggregateOp::First
-                            | AggregateOp::Last
-                            | AggregateOp::Min
-                            | AggregateOp::Max => {
-                                diagnostics.push(Diagnostic::error(
-                                    "table.sum_invalid_value",
-                                    format!(
-                                        "table '{}' aggregate '{}': op=\"{}\" is reserved and not yet supported",
-                                        t.id,
-                                        agg.id,
-                                        agg.op.as_str()
-                                    ),
-                                    agg.source_span,
-                                    Some(t.id.clone()),
-                                ));
                             }
                         }
                         let key = (t.id.clone(), agg.id.clone());

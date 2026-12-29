@@ -289,8 +289,8 @@ pub struct TableCell {
 
 /// Operation for a declared [`TableAggregate`].
 ///
-/// `Sum` and `Count` are implemented today. `First`, `Last`, `Min`, and `Max`
-/// are reserved variants for future releases and rejected during validation.
+/// All six operations (`Sum`, `Count`, `First`, `Last`, `Min`, and `Max`) are
+/// supported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AggregateOp {
     Sum,
@@ -331,7 +331,7 @@ impl AggregateOp {
 pub struct TableAggregate {
     pub id: String,
     pub op: AggregateOp,
-    /// Record field name for `op="sum"` (absent for `op="count"`).
+    /// Record field name for `sum`, `first`, `last`, `min`, and `max` (absent for `count`).
     pub field: Option<String>,
     pub source_span: Option<Span>,
 }
@@ -387,7 +387,7 @@ pub struct TableNode {
     pub columns: Vec<TableColumn>,
     /// Row declarations, order = top→bottom.
     pub rows: Vec<TableRow>,
-    /// Declared table aggregates (`aggregate id="..." op="sum|count" [field="..."]`).
+    /// Declared table aggregates (`aggregate id="..." op="sum|count|first|last|min|max" [field="..."]`).
     pub aggregates: Vec<TableAggregate>,
     /// Declared table equality checks (`verify aggregate="..." expected="..."`).
     pub verifies: Vec<TableVerify>,

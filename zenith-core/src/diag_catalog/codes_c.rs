@@ -366,7 +366,7 @@ pub(super) const CODES: &[DiagnosticCodeInfo] = &[
     info(
         "table.aggregate_absent_on_page",
         Severity::Advisory,
-        "A master aggregate field was skipped on a page that does not contain its target table.",
+        "A table aggregate field was skipped on a page without its target table, or had no value yet on that page (such as brought-forward on page 1 or page on an empty slice).",
     ),
     info(
         "table.verify_total_mismatch",

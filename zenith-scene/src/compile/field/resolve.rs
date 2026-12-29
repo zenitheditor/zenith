@@ -94,15 +94,16 @@ pub(crate) struct FieldCtx<'a> {
     /// True when the root document sets `numbers="native"`, rendering numeric
     /// page/section folios with Eastern Arabic-Indic digits (`٠..=٩`).
     pub(in crate::compile) native_digits: bool,
-    /// Precomputed formatted sum strings keyed by `(table_id, column, page_index_0based)`
-    /// holding `(carried_sum, page_sum, running_sum)`.
+    /// Precomputed formatted aggregate strings keyed by `(table_id, agg_id, page_index_0based)`
+    /// holding `(brought_forward, page, running)`. `None` indicates the scope has no value yet
+    /// on that page (for example `brought-forward` on page 1 for `first`/`last`/`min`/`max`).
     pub(in crate::compile) table_sums: Option<&'a TableSumMap>,
 }
 
-/// Formatted `(carried_sum, page_sum, running_sum)` keyed by
-/// `(table_id, column, page_index_0based)`.
+/// Formatted `(brought_forward, page, running)` keyed by
+/// `(table_id, agg_id, page_index_0based)`.
 pub(in crate::compile) type TableSumMap =
-    BTreeMap<(String, String, usize), (String, String, String)>;
+    BTreeMap<(String, String, usize), (Option<String>, Option<String>, Option<String>)>;
 
 /// Resolve a [`FieldNode`] against the page context into a concrete single-line
 /// [`TextNode`], or `None` when the field resolves to nothing (an absent
@@ -191,12 +192,12 @@ pub(in crate::compile) fn resolve_field_to_text(
             let (brought_forward, page, running) =
                 map.get(&(table_id.to_owned(), agg_id.to_owned(), page0))?;
             let s = match scope {
-                "brought-forward" => brought_forward,
-                "page" => page,
-                "running" => running,
+                "brought-forward" => brought_forward.as_deref()?,
+                "page" => page.as_deref()?,
+                "running" => running.as_deref()?,
                 _ => return None,
             };
-            (s.clone(), "end")
+            (s.to_owned(), "end")
         }
         "section-page-number" => {
             // Resolve a section-relative folio. Effective style: field's own
